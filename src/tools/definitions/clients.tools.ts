@@ -13,6 +13,7 @@
  */
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
+import { callToolInstruction } from '../serving-view.js';
 import { includeContactsArg } from '../contacts.js';
 import * as clients from '../../capabilities/clients/use-cases.js';
 import { clientFiltersSchema } from './client-filters.schema.js';
@@ -103,7 +104,21 @@ export const clientsSearchTool = defineTool({
     pagination: paginationOutput,
     filters_applied: { type: 'object' as const },
   }),
-  handler: async ({ input, client }) => clients.searchClients(client, input),
+  handler: async ({ input, client }) => {
+    const result = await clients.searchClients(client, input);
+    return {
+      ...result,
+      nextStep: result.structuredContent.items.length
+        ? callToolInstruction(
+            'clients_get_card',
+            `with location_id=${input.location_id} and client_id from the chosen items[].id for their full profile`
+          )
+        : callToolInstruction(
+            'clients_search',
+            'with broader filters or page=1'
+          ),
+    };
+  },
 });
 
 // ========== clients_get_segment_report ==========
@@ -408,7 +423,21 @@ export const clientsLookupTool = defineTool({
     },
     pagination: paginationOutput,
   }),
-  handler: async ({ input, client }) => clients.lookupClients(client, input),
+  handler: async ({ input, client }) => {
+    const result = await clients.lookupClients(client, input);
+    return {
+      ...result,
+      nextStep: result.structuredContent.items.length
+        ? callToolInstruction(
+            'clients_get_card',
+            `with location_id=${input.location_id} and client_id from the chosen items[].id`
+          )
+        : callToolInstruction(
+            'clients_lookup',
+            'with the same location_id and a shorter name fragment as query'
+          ),
+    };
+  },
 });
 
 // ========== clients_delete ==========

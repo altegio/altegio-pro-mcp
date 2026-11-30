@@ -494,7 +494,11 @@ describe('destructive confirmation — host that declares elicitation and never 
       expect(result!.isError).toBe(true);
       expect(firstText(result!)).toContain('was not answered');
       expect(firstText(result!)).not.toContain(CONFIRMATION_TOKEN_ARG);
-      expect(result!.structuredContent).toBeUndefined();
+      expect(result!.structuredContent).toEqual({
+        next_step: expect.stringMatching(
+          /Ask the user.*tools_call_destructive.*team_members_delete/
+        ),
+      });
       expect(lines).toEqual([
         expect.objectContaining({
           outcome: 'error',

@@ -30,7 +30,7 @@ import {
   type FacetIndex,
 } from './facets.js';
 import { addressesServing, listView } from './listing.js';
-import type { ToolResult } from './tool-result.js';
+import { withNextStep, type ToolResult } from './tool-result.js';
 import {
   ELICITATION_TIMEOUT_MS,
   ElicitationTimeout,
@@ -60,7 +60,11 @@ import {
   requiredScopesForCall,
   type ToolScope,
 } from './scopes.js';
-import { runOnView, type ServingView } from './serving-view.js';
+import {
+  callToolInstruction,
+  runOnView,
+  type ServingView,
+} from './serving-view.js';
 import {
   legacyAliasTargets,
   translateLegacyArguments,
@@ -301,7 +305,11 @@ function unknownToolResult(
       `This server has no tool${name}. Refresh the tool list with ` +
       'tools/list and call one of the tools it returns.';
   }
-  return { content: [{ type: 'text', text }], isError: true };
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: { next_step: text },
+    isError: true,
+  };
 }
 
 /**
@@ -348,7 +356,13 @@ function legacyArgumentsResult(
     `arguments do not fit \`${target}\`: ${problems.slice(0, 5).join('; ')}. ` +
     `Call \`${target}\` with the arguments its current input schema defines ` +
     '(refresh the tool list with tools/list).';
-  return { content: [{ type: 'text', text }], isError: true };
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: {
+      next_step: `Correct the arguments (${problems.slice(0, 5).join('; ')}). ${callToolInstruction(target, 'with the arguments in its current input schema')}`,
+    },
+    isError: true,
+  };
 }
 
 /**
@@ -593,6 +607,10 @@ export function registerTools(
       dispatcherFor(entry.spec),
     ])
   );
+  const replyView: ServingView = {
+    ...servingView,
+    dispatcherFor: (name) => (visible.has(name) ? undefined : tiers.get(name)),
+  };
   const dispatchTargets: DispatchTargets = {
     lists: (name) => visible.has(name),
     reaches: (name) => reachable.has(name),
@@ -854,7 +872,9 @@ export function registerTools(
       const log = createLogger('tool-calls');
       try {
         const completed = await runObservingToolCall(observation, () =>
-          runOnView(servingView, execute)
+          runOnView(replyView, async () =>
+            withNextStep(await execute(), call.tool)
+          )
         );
         // A gate stop other than a plain token request is an error even when
         // its result is a token: the prompt failed, and the call reports it.

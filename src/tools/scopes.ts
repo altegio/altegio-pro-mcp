@@ -772,6 +772,9 @@ export function checkToolScopes(options: {
         text: scopeRefusalMessage(toolName, missing, granted),
       },
     ],
+    structuredContent: {
+      next_step: `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')} and reconnect before calling ${toolName} again.`,
+    },
     isError: true,
   };
 }

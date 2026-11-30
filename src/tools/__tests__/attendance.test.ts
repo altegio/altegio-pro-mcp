@@ -112,6 +112,9 @@ describe('attendance preview', () => {
         { id: 3, visit_id: null, status: 'confirmed' },
       ],
       groups: ['visit:21', 'appointment:3'],
+      next_step: expect.stringMatching(
+        /appointments_apply_attendance.*location_id.*preview_token/
+      ),
       permission_check: {
         status: 'ok',
         can_open_appointment_form: true,
@@ -143,6 +146,17 @@ describe('attendance preview', () => {
 describe('attendance apply', () => {
   const one = { appointment_ids: [1], target_status: 'arrived' };
 
+  it('accepts an in-band confirmation request under the apply output contract', () => {
+    expectOutputContract(appointmentsApplyAttendanceTool, {
+      structuredContent: {
+        status: 'confirmation_required',
+        changed: false,
+        confirmation_token: 'token',
+        next_step: 'Ask the user before repeating the call.',
+      },
+    });
+  });
+
   it('refuses a stale preview before any write', async () => {
     const { client, postJson, appointments } = location({
       1: { visit_id: 21, attendance: 0 },
@@ -166,6 +180,11 @@ describe('attendance apply', () => {
       token
     );
     expect(result.isError).toBe(true);
+    expect(content(result)).toEqual({
+      next_step: expect.stringMatching(
+        /appointments_preview_attendance.*appointment_ids.*preview_token/
+      ),
+    });
     expect(postJson).not.toHaveBeenCalled();
   });
 
@@ -181,6 +200,7 @@ describe('attendance apply', () => {
     expect(result.isError).toBeUndefined();
     expect(content(result)).toEqual({
       location_id: 7,
+      next_step: null,
       target_status: 'arrived',
       complete: true,
       outcomes: [

@@ -183,9 +183,17 @@ MCP resources.
 
 ## Tool contracts
 
-Tool inputs and structured outputs are published as JSON Schema. Curated tools
-reject unknown top-level arguments rather than silently discarding misspelled
-filters or update fields. Expected execution failures use MCP `isError` results.
+Tool input and output contracts use JSON Schema. Curated tools reject unknown
+top-level arguments. Expected execution failures use MCP `isError` results.
+
+Every tool result includes `structuredContent.next_step` as a required
+`string | null`. A string names the follow-up tool and the arguments or
+prerequisites needed to proceed, or explains how to recover from a refusal.
+`null` means the server has no follow-up to recommend. For example, a paged
+`appointments_list` result can recommend calling `appointments_list` again with
+`page=2`, the returned `page_size` and the same filters. A
+`confirmation_required` result uses the same field to explain how to proceed
+after the user explicitly agrees.
 
 The public vocabulary is **location**, **team member**, **appointment**,
 **event**, **client**, **service** and **resource**. Team-member tools are

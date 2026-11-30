@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
+import { callToolInstruction } from '../serving-view.js';
 import { loginOutput } from '../output-schemas.js';
 import { upstreamDetail } from '../tool-result.js';
 
@@ -37,6 +38,12 @@ export const loginTool = defineTool({
         success: result.success,
         ...(result.error && { error: result.error }),
       },
+      nextStep: result.success
+        ? callToolInstruction(
+            'locations_list',
+            'to obtain a location_id for subsequent calls'
+          )
+        : 'Ask the user to check the credentials they chose to provide or to authenticate through the host.',
     };
   },
 });

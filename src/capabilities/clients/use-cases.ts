@@ -81,10 +81,7 @@ export interface SearchInput {
   include_contacts?: boolean;
 }
 
-export async function searchClients(
-  client: AltegioClient,
-  input: SearchInput
-): Promise<ClientsResult> {
+export async function searchClients(client: AltegioClient, input: SearchInput) {
   const page = Math.max(1, input.page ?? 1);
   const pageSize = Math.max(
     1,
@@ -323,7 +320,7 @@ export async function lookupClients(
     limit?: number;
     include_contacts?: boolean;
   }
-): Promise<ClientsResult> {
+) {
   if (!input.query.trim()) {
     throw new ClientsInputError(
       'Pass a non-empty query (a name, part of a phone number, or an email).'

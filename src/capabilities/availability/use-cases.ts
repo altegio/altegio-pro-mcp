@@ -16,6 +16,7 @@
  */
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type { AltegioService } from '../../types/altegio.types.js';
+import { callToolInstruction } from '../../tools/serving-view.js';
 import { AvailabilityAdapter } from '../../api/v1/availability-adapter.js';
 import type {
   AvailabilityApi,
@@ -62,6 +63,7 @@ export interface AvailabilityResult {
   text: string;
   structuredContent?: unknown;
   isError?: boolean;
+  nextStep?: string;
 }
 
 function api(client: AltegioClient): AvailabilityApi {
@@ -163,8 +165,8 @@ async function inBatches<T>(
   return results;
 }
 
-function refusal(text: string): AvailabilityResult {
-  return { text, isError: true };
+function refusal(text: string, nextStep: string): AvailabilityResult {
+  return { text, nextStep, isError: true };
 }
 
 export async function findFreeSlots(
@@ -175,12 +177,20 @@ export async function findFreeSlots(
   const span = daysBetween(input.date_from, dateTo);
   if (span < 0) {
     return refusal(
-      `date_to (${dateTo}) is before date_from (${input.date_from}). Nothing was searched.`
+      `date_to (${dateTo}) is before date_from (${input.date_from}). Nothing was searched.`,
+      callToolInstruction(
+        'appointments_find_free_slots',
+        'with date_to on or after date_from and the remaining inputs unchanged'
+      )
     );
   }
   if (span >= MAX_RANGE_DAYS) {
     return refusal(
-      `The range ${input.date_from} to ${dateTo} is longer than ${MAX_RANGE_DAYS} days. Search at most ${MAX_RANGE_DAYS} days per call (for example date_to=${addDays(input.date_from, MAX_RANGE_DAYS - 1)}), then continue from the next day.`
+      `The range ${input.date_from} to ${dateTo} is longer than ${MAX_RANGE_DAYS} days. Search at most ${MAX_RANGE_DAYS} days per call (for example date_to=${addDays(input.date_from, MAX_RANGE_DAYS - 1)}), then continue from the next day.`,
+      callToolInstruction(
+        'appointments_find_free_slots',
+        `with date_to=${addDays(input.date_from, MAX_RANGE_DAYS - 1)} and the remaining inputs unchanged, then continue from the next day`
+      )
     );
   }
 
@@ -190,7 +200,11 @@ export async function findFreeSlots(
   const missing = serviceIds.filter((id) => !byId.has(id));
   if (missing.length > 0) {
     return refusal(
-      `Service ${missing.join(', ')} is not a service of location ${input.location_id}. Find service ids with services_list.`
+      `Service ${missing.join(', ')} is not a service of location ${input.location_id}. Find service ids with services_list.`,
+      callToolInstruction(
+        'services_list',
+        `with location_id=${input.location_id} to find valid service_ids for appointments_find_free_slots`
+      )
     );
   }
   const services = serviceIds.map((id) => byId.get(id)!);
@@ -230,7 +244,16 @@ export async function findFreeSlots(
           (lengths.size > 0
             ? `Team members linked to every requested service: ${[...lengths.keys()].join(', ')} — search without team_member_id, or `
             : '') +
-          `link the team member with services_link_team_member first.`
+          `link the team member with services_link_team_member first.`,
+        lengths.size > 0
+          ? callToolInstruction(
+              'appointments_find_free_slots',
+              'with the same service_ids and dates, omitting team_member_id'
+            )
+          : callToolInstruction(
+              'services_link_team_member',
+              'with location_id, service_id, team_member_id and session_length for each missing link, if the user wants to change assignments'
+            )
       );
     }
     for (const id of [...lengths.keys()]) {
@@ -239,7 +262,11 @@ export async function findFreeSlots(
   }
   if (lengths.size === 0) {
     return refusal(
-      `No team member at location ${input.location_id} is linked to every requested service (${serviceIds.join(', ')}), so none can take this appointment. Link one with services_link_team_member, or split the services into separate appointments.`
+      `No team member at location ${input.location_id} is linked to every requested service (${serviceIds.join(', ')}), so none can take this appointment. Link one with services_link_team_member, or split the services into separate appointments.`,
+      callToolInstruction(
+        'appointments_find_free_slots',
+        'with smaller groups of service_ids if the user is willing to book separate appointments'
+      )
     );
   }
 
@@ -380,6 +407,15 @@ function renderSlots(
   }));
   return {
     text: withUntrustedBlock(lines.join('\n'), untrusted, { maxChars: 200 }),
+    nextStep:
+      windows.length > 0
+        ? `Have the user choose a slot first. ${callToolInstruction('appointments_create', 'with location_id, team_member_id and start as datetime from the chosen slot, its session_length_seconds as session_length, services as [{id}], and client with name and phone')}`
+        : pagination.has_more
+          ? undefined
+          : callToolInstruction(
+              'appointments_find_free_slots',
+              'with a later date range or a different team_member_id if the requested days are flexible'
+            ),
     structuredContent: {
       location_id: input.location_id,
       service_ids: serviceIds,

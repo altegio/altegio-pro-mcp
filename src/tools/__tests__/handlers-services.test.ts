@@ -129,6 +129,29 @@ describe('ToolHandlers - Services CRUD', () => {
 
       expect(result.content[0]?.text).toContain('Authentication required');
     });
+
+    it('returns the publication step for a hidden service draft', async () => {
+      mockClient.createService.mockResolvedValue({
+        id: 789,
+        title: 'Haircut',
+        category_id: 10,
+        active: 0,
+      } as Awaited<ReturnType<AltegioClient['createService']>>);
+
+      const result = await handlers.createService({
+        location_id: 456,
+        title: 'Haircut',
+        category_id: 10,
+        active: false,
+      });
+
+      expect(result.structuredContent).toMatchObject({
+        id: 789,
+        next_step: expect.stringContaining(
+          'Call services_update with location_id=456, service_id=789, and active=true'
+        ),
+      });
+    });
   });
 
   describe('prices with decimals', () => {
@@ -355,6 +378,7 @@ describe('services_update_team_member_link (regression: an omitted Bill of Mater
     );
     expect(result.structuredContent).toEqual({
       service_id: 13945130,
+      next_step: null,
       team_member_id: 5,
       session_length: 7200,
       technological_card_id: 449598,

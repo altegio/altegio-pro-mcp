@@ -8,14 +8,14 @@
  * is normalized here into typed errors whose messages name the next action, in
  * canonical vocabulary.
  */
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { sessionExpired } from '../../api/http-failure.js';
 import { upstreamDetail } from '../../tools/tool-result.js';
 
 /** Bad or impossible tool input. */
-export class ClientsInputError extends AltegioApiError {
+export class ClientsInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'ClientsInputError';
   }
 }

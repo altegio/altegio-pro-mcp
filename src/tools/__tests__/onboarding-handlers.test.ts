@@ -859,6 +859,9 @@ describe('Onboarding Handlers', () => {
       expect(result.structuredContent).toEqual({
         location_id: 123,
         phase: 'init',
+        next_step: expect.stringContaining(
+          'onboarding_add_positions with location_id=123'
+        ),
         completed: false,
         started_at: expect.any(String),
         updated_at: expect.any(String),
@@ -922,6 +925,9 @@ describe('Onboarding Handlers', () => {
       expect(result.structuredContent).toEqual({
         location_id: 123,
         phase: 'categories',
+        next_step: expect.stringContaining(
+          'onboarding_add_categories with location_id=123'
+        ),
         created: 2,
         failed: 0,
         created_ids: [7, 8],
@@ -968,6 +974,9 @@ describe('Onboarding Handlers', () => {
       expect(result.structuredContent).toEqual({
         location_id: 123,
         phase: 'clients',
+        next_step: expect.stringContaining(
+          'onboarding_import_clients with location_id=123'
+        ),
         created: 2,
         failed: 0,
         created_ids: [1, 2],
@@ -1061,6 +1070,7 @@ describe('Onboarding Handlers', () => {
           total: 0,
           fields: [],
           preview: [],
+          next_step: expect.stringContaining('onboarding_preview_data'),
         });
       }
     );
@@ -1075,6 +1085,9 @@ describe('Onboarding Handlers', () => {
         total: 2,
         fields: ['name'],
         preview: [{ name: 'Alice' }, { value: 7 }],
+        next_step: expect.stringMatching(
+          /has_paid_seat.*has_schedule_access.*onboarding_add_team_members_batch/
+        ),
       });
       expect(result.content[0]?.text).toContain('row 2: value: 7');
     });

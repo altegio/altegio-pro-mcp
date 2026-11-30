@@ -158,7 +158,7 @@ describe('findFreeSlots', () => {
       },
     ];
     const { client, apiRequest } = fakeClient(many, {});
-    const result = await findFreeSlots(client, {
+    const result = await findFreeSlotsTool.createHandler(client)({
       location_id: 4564,
       service_ids: [1],
       date_from: '2026-10-13',
@@ -170,6 +170,9 @@ describe('findFreeSlots', () => {
     expect(result.structuredContent).toMatchObject({
       date_to: '2026-10-14',
       pagination: { has_more: true, next_date_from: '2026-10-15' },
+      next_step: expect.stringMatching(
+        /appointments_find_free_slots.*date_from=2026-10-15.*date_to=2026-10-19/
+      ),
     });
   });
 
@@ -207,6 +210,14 @@ describe('appointments_create refusals', () => {
     } as unknown as AltegioClient;
     const result = await createAppointmentTool.createHandler(client)(input);
     expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      next_step: expect.stringMatching(
+        /appointments_find_free_slots.*location_id=4564.*service_ids=\[1\]/
+      ),
+    });
+    expect(JSON.stringify(result.structuredContent)).not.toContain(
+      'upstream says no'
+    );
     const text = result.content[0]?.text ?? '';
     expect(text).toContain(reason);
     expect(text).toContain(next);

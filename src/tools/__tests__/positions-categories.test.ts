@@ -249,6 +249,7 @@ describe('service_categories_create', () => {
     ]);
     expect(result.structuredContent).toEqual({
       location_id: 4564,
+      next_step: null,
       category: { id: 13925418, title: 'Nails', sort_weight: 1173 },
     });
 

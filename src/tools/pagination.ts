@@ -294,7 +294,8 @@ export function fitPrefixToBudget<
   budget?: number;
 }): R {
   const { items, render } = options;
-  const budget = options.budget ?? RESPONSE_BYTE_BUDGET;
+  // The tool wrapper adds continuation guidance after rendering the page.
+  const budget = options.budget ?? RESPONSE_BYTE_BUDGET - 512;
   const full = render([...items], undefined);
   const fullBytes = resultBytes(full);
   if (fullBytes <= budget || items.length <= 1) return full;

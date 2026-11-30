@@ -11,13 +11,13 @@
  * belong to several chains, and its main chain is not necessarily one the user
  * has rights in — so the refusal points at `memberships_list_chains`.
  */
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { mapHttpFailure, type FailureHints } from '../../api/http-failure.js';
 
 /** Bad or impossible input, refused before or by the API. */
-export class MembershipsInputError extends AltegioApiError {
+export class MembershipsInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'MembershipsInputError';
   }
 }

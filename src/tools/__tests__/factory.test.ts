@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
-import { AuthenticationError } from '../../utils/errors.js';
+import { AuthenticationError, ToolInputError } from '../../utils/errors.js';
+import { upstreamDetail } from '../tool-result.js';
 
 const mockClient = () => ({ isAuthenticated: () => true }) as never;
 
@@ -24,9 +25,13 @@ describe('defineTool factory', () => {
     expect(spec.inputSchema).toMatchObject({ type: 'object' });
     expect(spec.inputSchema.$schema).toBeUndefined();
     expect(spec.inputSchema.properties).toHaveProperty('x');
-    expect(spec.outputSchema).toEqual({
+    expect(spec.outputSchema).toMatchObject({
       type: 'object',
-      properties: { y: { type: 'number' } },
+      properties: {
+        y: { type: 'number' },
+        next_step: { type: ['string', 'null'] },
+      },
+      required: ['next_step'],
     });
     expect(spec.annotations).toEqual({ readOnlyHint: true });
   });
@@ -62,7 +67,7 @@ describe('defineTool factory', () => {
   it('returns content + structuredContent on success', async () => {
     const res = await tool.createHandler(mockClient())({ x: 5 });
     expect(res.content[0]?.text).toBe('x=5');
-    expect(res.structuredContent).toEqual({ y: 10 });
+    expect(res.structuredContent).toEqual({ y: 10, next_step: null });
     expect(res.isError).toBeUndefined();
   });
 
@@ -70,6 +75,11 @@ describe('defineTool factory', () => {
     const res = await tool.createHandler(mockClient())({ x: 'nope' });
     expect(res.isError).toBe(true);
     expect(res.content[0]?.text).toContain('Invalid parameters for demo_tool');
+    expect(res.structuredContent).toEqual({
+      next_step: expect.stringMatching(
+        /Correct the arguments \(x:.*number.*Call demo_tool/
+      ),
+    });
   });
 
   it('maps a thrown AuthenticationError to a friendly isError result', async () => {
@@ -87,9 +97,12 @@ describe('defineTool factory', () => {
     expect(res.content[0]?.text).toContain(
       'Authentication required. Call auth_login before using auth_demo'
     );
+    expect(res.structuredContent).toEqual({
+      next_step: expect.stringContaining('Call auth_login'),
+    });
   });
 
-  it('omits structuredContent when the handler returns text only', async () => {
+  it('includes a null next step when the handler returns text only', async () => {
     const textOnly = defineTool({
       name: 'text_only',
       category: 'Demo',
@@ -99,6 +112,27 @@ describe('defineTool factory', () => {
     });
     const res = await textOnly.createHandler(mockClient())({});
     expect(res.content[0]?.text).toBe('ok');
-    expect(res.structuredContent).toBeUndefined();
+    expect(res.structuredContent).toEqual({ next_step: null });
+  });
+
+  it('uses domain validation guidance without copying upstream text into it', async () => {
+    const businessTool = defineTool({
+      name: 'demo_business',
+      category: 'Demo',
+      description: 'demo',
+      input: z.object({}),
+      handler: async () => {
+        throw new ToolInputError(
+          `Choose an existing location_id. ${upstreamDetail('upstream text')}`
+        );
+      },
+    });
+    const result = await businessTool.createHandler(mockClient())({});
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain('upstream text');
+    expect(result.structuredContent).toEqual({
+      next_step:
+        'Choose an existing location_id. Call demo_business with the corrected arguments.',
+    });
   });
 });

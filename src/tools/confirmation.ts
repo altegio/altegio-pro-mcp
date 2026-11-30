@@ -99,7 +99,12 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { AltegioClient } from '../providers/altegio-client.js';
-import { sanitizeUntrusted, type ToolResult } from './tool-result.js';
+import {
+  sanitizeUntrusted,
+  type NextStep,
+  type ToolResult,
+} from './tool-result.js';
+import { callToolInstruction } from './serving-view.js';
 import { canonicalInput } from './input-normalization.js';
 
 /** The argument every confirmable tool accepts, on every host (ADR-001 D7). */
@@ -476,9 +481,10 @@ export class ElicitationUndeliverable extends Error {
  * "cancelled" as "deleted". A confirmation request is not a refusal (see
  * `requireConfirmation`).
  */
-function refusal(message: string): ToolResult {
+function refusal(message: string, next_step: NextStep = null): ToolResult {
   return {
     content: [{ type: 'text' as const, text: message }],
+    structuredContent: { next_step },
     isError: true,
   };
 }
@@ -546,7 +552,11 @@ export async function requireConfirmation(options: {
   if (supplied !== undefined) {
     return {
       stop: refusal(
-        `Nothing was changed: the ${CONFIRMATION_TOKEN_ARG} for ${toolName} is not valid for these arguments. A token is bound to the call it was issued for (same target and options) and expires after 10 minutes. Repeat the call without a token to get a new one.`
+        `Nothing was changed: the ${CONFIRMATION_TOKEN_ARG} for ${toolName} is not valid for these arguments. A token is bound to the call it was issued for (same target and options) and expires after 10 minutes. Repeat the call without a token to get a new one.`,
+        callToolInstruction(
+          toolName,
+          'with the intended arguments and omit confirmation_token to obtain a new token'
+        )
       ),
       reason: 'invalid_token',
     };
@@ -560,7 +570,7 @@ export async function requireConfirmation(options: {
   } catch (error) {
     if (!(error instanceof ConfirmationRefusal)) throw error;
     return {
-      stop: refusal(`Nothing was changed: ${error.message}`),
+      stop: refusal(`Nothing was changed: ${error.message}`, error.message),
       reason: 'refused',
     };
   }
@@ -607,7 +617,8 @@ export async function requireConfirmation(options: {
       if (runtime.hasAnswered()) {
         return {
           stop: refusal(
-            `Nothing was changed: the confirmation prompt for ${toolName} was not answered (${timedOut ? `no answer within ${seconds} seconds` : reason}). ${headline} Ask the user to confirm, then repeat the call.`
+            `Nothing was changed: the confirmation prompt for ${toolName} was not answered (${timedOut ? `no answer within ${seconds} seconds` : reason}). ${headline} Ask the user to confirm, then repeat the call.`,
+            `Ask the user to confirm before retrying. ${callToolInstruction(toolName, 'with the same arguments')}`
           ),
           reason: 'elicitation_unanswered',
         };
@@ -652,7 +663,8 @@ export async function requireConfirmation(options: {
         }
       : {
           stop: refusal(
-            `Confirmation dismissed by the host — nothing was changed. ${headline} Ask the user to confirm before retrying.`
+            `Confirmation dismissed by the host — nothing was changed. ${headline} Ask the user to confirm before retrying.`,
+            `Ask the user to confirm before retrying. ${callToolInstruction(toolName, 'with the same arguments')}`
           ),
           reason: 'cancelled',
         };

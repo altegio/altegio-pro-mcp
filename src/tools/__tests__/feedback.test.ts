@@ -112,6 +112,7 @@ describe('feedback_submit', () => {
     const receipt = result.structuredContent as Record<string, unknown>;
     expect(receipt).toEqual({
       status: 'recorded',
+      next_step: null,
       report_id: expect.stringMatching(/^fb_[0-9a-f]{12}$/),
       kind: 'bug',
       masked_values: 1,

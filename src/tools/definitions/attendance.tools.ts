@@ -13,7 +13,7 @@
  */
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
-import { elsewhereClause } from '../serving-view.js';
+import { callToolInstruction, elsewhereClause } from '../serving-view.js';
 import {
   mintConfirmationToken,
   verifyConfirmationToken,
@@ -213,6 +213,7 @@ export const appointmentsPreviewAttendanceTool = defineTool({
     ).length;
     return {
       text: `Previewed ${appointments.length} appointment(s) in ${groups.length} visit group(s); ${unchanged} already have status ${input.target_status}. One write per group can also change unselected appointments of the same visit, and the workflow is not atomic. ${applyStep()}`,
+      nextStep: `Review the linked appointment changes. ${callToolInstruction(APPLY_TOOL, 'with the same location_id, appointment_ids and target_status, and preview_token from this result')}`,
       structuredContent: {
         location_id: input.location_id,
         appointment_ids: input.appointment_ids,
@@ -302,7 +303,12 @@ export const appointmentsApplyAttendanceTool = defineTool({
       )
     )
       throw new ExecutorRefusalError(
-        `The preview token is invalid or expired, or the appointments changed since the preview. Run ${PREVIEW_TOOL} again before applying.`
+        `The preview token is invalid or expired, or the appointments changed since the preview. Run ${PREVIEW_TOOL} again before applying.`,
+        undefined,
+        callToolInstruction(
+          PREVIEW_TOOL,
+          'with the same location_id, appointment_ids and target_status to obtain a fresh preview_token'
+        )
       );
 
     const targetCode = OUTCOME_TO_ATTENDANCE_CODE[input.target_status];
@@ -310,6 +316,7 @@ export const appointmentsApplyAttendanceTool = defineTool({
     const stopped = (text: string) => ({
       text,
       isError: true,
+      nextStep: `Review outcomes and reconcile any uncertain writes first. ${callToolInstruction(PREVIEW_TOOL, 'with location_id, target_status and only the appointment_ids still needing a change')}`,
       structuredContent: {
         location_id: input.location_id,
         target_status: input.target_status,
