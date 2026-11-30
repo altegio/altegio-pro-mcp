@@ -10,9 +10,11 @@ import {
   sanitizeUntrustedDeep,
   withErrorHandling,
   withUntrustedBlock,
+  type NextStep,
   type ToolResult,
   type UntrustedField,
 } from './tool-result.js';
+import { callToolInstruction } from './serving-view.js';
 import { notSignedIn } from '../api/http-failure.js';
 import { assertOauthTokenLive } from '../auth/oauth-door.js';
 import { assertCompanyAllowed } from '../request-context.js';
@@ -100,6 +102,51 @@ function interruptedHistoryNote(state: OnboardingState): string {
     : '';
 }
 
+const positionsStep = [
+  'onboarding_add_positions',
+  'positions with a title for each role',
+] as const;
+const phaseTools = {
+  init: positionsStep,
+  positions: positionsStep,
+  staff: [
+    'onboarding_add_team_members_batch',
+    'team_members, any position_id values already created, and the owner’s has_paid_seat and has_schedule_access answers',
+  ],
+  categories: [
+    'onboarding_add_categories',
+    'categories with a title for each category',
+  ],
+  services: [
+    'onboarding_add_services_batch',
+    'services with their category_id values',
+  ],
+  schedules: [
+    'onboarding_set_schedules',
+    'schedules with team_member_id values and working hours',
+  ],
+  clients: [
+    'onboarding_import_clients',
+    'clients_csv with a phone or email per row',
+  ],
+  test_bookings: [
+    'onboarding_create_test_appointments',
+    'the desired count after staff and services are set up',
+  ],
+  complete: null,
+} satisfies Record<OnboardingPhase, readonly [string, string] | null>;
+
+function onboardingStep(phase: OnboardingPhase, locationId: number): NextStep {
+  const step = phaseTools[phase];
+  return (
+    step &&
+    callToolInstruction(
+      step[0],
+      `with location_id=${locationId} and ${step[1]}`
+    )
+  );
+}
+
 /**
  * One failed row as one line, for the fence and for structured content alike.
  *
@@ -181,9 +228,14 @@ function batchResult(result: {
   created: readonly number[];
   failures: readonly FailedRow[];
   summary: string;
-}): ToolResult {
+}): ToolResult & { nextStep: NextStep } {
   const errors = result.failures.map(describeFailedRow);
+  const next = onboardingStep(result.phase, result.location_id);
   return {
+    nextStep:
+      errors.length > 0
+        ? `${errors.length} row(s) failed and were not created (see errors). Correct them and submit only those rows again with the tool you just called${next ? `, or move on: ${next}` : '.'}`
+        : next,
     content: [
       {
         type: 'text' as const,
@@ -221,6 +273,9 @@ function statusView(state: OnboardingState) {
   return {
     location_id: state.company_id,
     phase: toAgentPhase(state.phase),
+    next_step: interruptedHistoryNote(state)
+      ? 'Reconcile the interrupted batches and any unconfirmed upstream writes before importing again.'
+      : onboardingStep(state.phase, state.company_id),
     completed:
       state.phase === 'complete' &&
       Object.values(state.checkpoints).every(
@@ -515,13 +570,15 @@ export class OnboardingHandlers {
         missing.push({ row: index + 1, fields });
       });
       if (missing.length > 0) {
+        const text = seatChoiceRefusal(missing, staffArray.length);
         return {
           content: [
             {
               type: 'text' as const,
-              text: seatChoiceRefusal(missing, staffArray.length),
+              text,
             },
           ],
+          nextStep: `Ask the location owner for has_paid_seat and has_schedule_access for rows ${missing.map(({ row }) => row).join(', ')}; never choose them yourself. ${callToolInstruction('onboarding_add_team_members_batch', 'again with those answers per team member, or once for the whole list with the batch-level has_paid_seat and has_schedule_access')}`,
           isError: true,
         };
       }
@@ -1050,6 +1107,10 @@ export class OnboardingHandlers {
             },
           ],
           structuredContent: { total: 0, fields: [], preview: [] },
+          nextStep: callToolInstruction(
+            'onboarding_preview_data',
+            'with the same data_type and raw_input containing CSV with a header row or a JSON array of objects'
+          ),
         };
       }
 
@@ -1079,6 +1140,12 @@ export class OnboardingHandlers {
         clients: 'onboarding_import_clients',
         categories: 'onboarding_add_categories',
       }[data_type];
+      const importArgument = {
+        staff: 'team_members',
+        services: 'services',
+        clients: 'clients_csv in CSV format with a phone or email per row',
+        categories: 'categories',
+      }[data_type];
 
       return {
         content: [
@@ -1106,6 +1173,12 @@ export class OnboardingHandlers {
           { total: parsed.length, fields, preview: rows },
           { maxChars: PREVIEW_MAX_CHARS }
         ),
+        nextStep:
+          (seatNote ? seatNote.trim() + ' ' : '') +
+          callToolInstruction(
+            importTool,
+            `with location_id and the reviewed rows as ${importArgument} after onboarding_start`
+          ),
       };
     });
   }
@@ -1206,6 +1279,12 @@ export class OnboardingHandlers {
         const interrupted =
           session.state.checkpoints[phase_name]?.completed === false;
         return {
+          nextStep: interrupted
+            ? 'Reconcile any unconfirmed upstream writes before importing again.'
+            : callToolInstruction(
+                'onboarding_status',
+                `with location_id=${location_id} to see the current checkpoint and next phase`
+              ),
           content: [
             {
               type: 'text' as const,

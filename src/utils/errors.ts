@@ -99,7 +99,11 @@ export class PromptExecutionError extends MCPError {
  * as the instruction the caller needs, not as a diagnostic.
  */
 export class ExecutorRefusalError extends MCPError {
-  constructor(message: string, data?: unknown) {
+  constructor(
+    message: string,
+    data?: unknown,
+    readonly nextStep = message
+  ) {
     super(message, ErrorCode.InvalidRequest, data);
     this.name = 'ExecutorRefusalError';
   }
@@ -122,6 +126,14 @@ export class AltegioApiError extends Error implements AltegioError {
     Error.captureStackTrace(this, this.constructor);
     // Keeps the cause of a tool's `isError` result for the tool_call log.
     noteError(this);
+  }
+}
+
+/** A definitive input rejection with a server-authored recovery message. */
+export class ToolInputError extends AltegioApiError {
+  constructor(message: string) {
+    super(message, 422);
+    this.name = 'ToolInputError';
   }
 }
 

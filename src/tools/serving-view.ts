@@ -29,6 +29,8 @@ export interface ServingView {
    * served tool is listed, which holds for every view but the compact listing.
    */
   lists?(toolName: string): boolean;
+  /** The dispatcher for a reachable tool that this view does not list. */
+  dispatcherFor?(toolName: string): string | undefined;
   /**
    * Absolute addresses of this endpoint's other views that serve the tool,
    * the complete surface last; empty when this deployment serves it nowhere.
@@ -68,6 +70,24 @@ export function elsewhereClause(toolName: string): string | undefined {
   const addresses = view.addressesServing(toolName);
   if (addresses.length === 0) return 'this deployment does not serve it';
   return `it is served on ${addresses.join(' and ')}`;
+}
+
+/** Name the callable route and its arguments for a structured follow-up. */
+export function callToolInstruction(
+  toolName: string,
+  argumentsNote: string
+): string {
+  const view = currentView();
+  if (!view.serves(toolName)) {
+    const address = view.addressesServing(toolName)[0];
+    return address
+      ? `Connect to ${address} and call ${toolName} ${argumentsNote}.`
+      : `This deployment does not serve ${toolName}.`;
+  }
+  const dispatcher = view.dispatcherFor?.(toolName);
+  return dispatcher
+    ? `Call ${dispatcher} with tool="${toolName}". Fill arguments ${argumentsNote}.`
+    : `Call ${toolName} ${argumentsNote}.`;
 }
 
 /** Password login is the only tool that signs a connection in. */

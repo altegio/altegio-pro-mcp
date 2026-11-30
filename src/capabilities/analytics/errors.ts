@@ -11,14 +11,14 @@
  * `AltegioApiError`, so the tool factory's error wrapper passes the message
  * through unchanged.
  */
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { sessionExpired } from '../../api/http-failure.js';
 import { upstreamDetail } from '../../tools/tool-result.js';
 
 /** Bad or impossible tool input (range too long, missing period, unknown field). */
-export class AnalyticsInputError extends AltegioApiError {
+export class AnalyticsInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'AnalyticsInputError';
   }
 }

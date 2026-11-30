@@ -10,13 +10,13 @@
  * their own right in the user's access settings, and a user may also be limited
  * to some accounts and cash registers or to recent days.
  */
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { mapHttpFailure, type FailureHints } from '../../api/http-failure.js';
 
 /** Bad or impossible input, refused before or by the API. */
-export class FinanceInputError extends AltegioApiError {
+export class FinanceInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'FinanceInputError';
   }
 }

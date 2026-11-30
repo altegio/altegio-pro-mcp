@@ -20,7 +20,7 @@
  *   two decimals for CZK or EUR, and two for KWD, whose third decimal Altegio
  *   cannot store. When the currency is not known, two.
  */
-import { AltegioApiError } from '../utils/errors.js';
+import { ToolInputError } from '../utils/errors.js';
 
 /** Decimals Altegio stores and reports for every currency. */
 export const STORED_DECIMALS = 2;
@@ -161,9 +161,9 @@ export function lineTotal(
 }
 
 /** A money input that the location's currency cannot carry. */
-export class MoneyInputError extends AltegioApiError {
+export class MoneyInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'MoneyInputError';
   }
 }

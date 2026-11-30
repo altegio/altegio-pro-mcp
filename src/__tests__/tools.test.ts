@@ -246,6 +246,7 @@ describe('users_get_current', () => {
     expect(text).not.toContain('never-shown');
     expect(result.structuredContent).toEqual({
       id: 1884217,
+      next_step: null,
       name: 'Owner',
       email: 'owner@example.test',
       language: 'pt',
@@ -274,6 +275,7 @@ describe('users_get_current', () => {
     expect(fromWeb).toHaveBeenCalledTimes(1);
     expect(result.structuredContent).toEqual({
       id: 5,
+      next_step: null,
       name: null,
       email: null,
       language: 'pl',
@@ -292,6 +294,7 @@ describe('users_get_current', () => {
     const result = await getCurrentUserTool.createHandler(client)({});
     expect(result.structuredContent).toEqual({
       id: 5,
+      next_step: null,
       name: null,
       email: null,
       language: null,

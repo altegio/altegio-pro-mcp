@@ -237,6 +237,11 @@ it('refuses a multi-day summary and a returned date mismatch instead of inventin
   const { fake, requests } = client();
   const multi = await analyticsGetDailySummaryTool.createHandler(fake)(period);
   expect(multi.isError).toBe(true);
+  expect(multi.structuredContent).toEqual({
+    next_step: expect.stringMatching(
+      /equal date_from and date_to.*Call analytics_get_daily_summary/
+    ),
+  });
   expect(requests).toHaveLength(0);
   const mismatch = await analyticsGetDailySummaryTool.createHandler(fake)({
     location_id: 4564,
@@ -244,7 +249,8 @@ it('refuses a multi-day summary and a returned date mismatch instead of inventin
     date_to: '2026-10-07',
   });
   expect(mismatch.isError).toBe(true);
-  expect(mismatch.structuredContent).toBeUndefined();
+  expect(mismatch.content[0]?.text).toContain('returned a different day');
+  expect(mismatch.structuredContent).toEqual({ next_step: null });
 });
 
 it('forwards appointment analytics filters without dropping false or confusing appointment and creation dates', async () => {

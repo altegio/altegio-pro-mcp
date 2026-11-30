@@ -7,7 +7,7 @@
  * action in canonical vocabulary; the upstream wording is quoted after our own
  * sentence as data, never spliced into it (ADR-001 D8).
  */
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { upstreamDetail } from '../../tools/tool-result.js';
 import {
   apiMessage,
@@ -16,9 +16,9 @@ import {
 } from '../../api/http-failure.js';
 
 /** Bad or impossible input, refused before or by the API. */
-export class EventsInputError extends AltegioApiError {
+export class EventsInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'EventsInputError';
   }
 }

@@ -5,6 +5,7 @@ import {
 } from '../pagination.js';
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
+import { callToolInstruction } from '../serving-view.js';
 import {
   bookingsOutput,
   bookingEntityOutput,
@@ -436,7 +437,7 @@ export const createAppointmentTool = defineTool({
       });
     } catch (error) {
       const refusal = createRefusal(error, input);
-      if (refusal) return { text: refusal, isError: true };
+      if (refusal) return { ...refusal, isError: true };
       throw error;
     }
     return {
@@ -459,18 +460,26 @@ function createRefusal(
     datetime: string;
     services: Array<{ id: number }>;
   }
-): string | undefined {
+): { text: string; nextStep: string } | undefined {
   if (!(error instanceof AltegioApiError)) return undefined;
   if (error.statusCode !== 409 && error.statusCode !== 400) return undefined;
   const meta = (error.response as { meta?: { message?: unknown } } | undefined)
     ?.meta;
   const detail = upstreamDetail(meta?.message);
+  const args = `with location_id=${input.location_id}, service_ids=[${input.services.map((s) => s.id).join(', ')}], and date_from/date_to`;
   const search = `appointments_find_free_slots with location_id ${input.location_id}, service_ids [${input.services.map((s) => s.id).join(', ')}]`;
   const next =
     error.statusCode === 409
       ? `Not created: team member ${input.team_member_id} is busy or not working at ${input.datetime} (HTTP 409). Do not guess another time: call ${search}, team_member_id ${input.team_member_id} and a date range, then retry with a listed start. Use save_if_busy=true only to record a past visit or to double-book on purpose.`
       : `Not created (HTTP 400). The usual cause is a team member not linked to every service: call ${search} (without team_member_id) to see who can take them, or link team member ${input.team_member_id} with services_link_team_member.`;
-  return detail ? `${next} ${detail}` : next;
+  const step =
+    error.statusCode === 409
+      ? `${callToolInstruction('appointments_find_free_slots', `${args} and team_member_id=${input.team_member_id}`)} Use a returned start as datetime in appointments_create.`
+      : callToolInstruction(
+          'appointments_find_free_slots',
+          `${args}, omitting team_member_id to find team members who can perform the requested services`
+        );
+  return { text: detail ? `${next} ${detail}` : next, nextStep: step };
 }
 
 /** The services as booked, priced as booked, for a full update that keeps them. */

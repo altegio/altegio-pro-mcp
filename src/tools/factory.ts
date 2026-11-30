@@ -24,6 +24,8 @@ import {
 } from './confirmation.js';
 import {
   withErrorHandling,
+  withNextStepSchema,
+  type NextStep,
   type ToolContent,
   type ToolResult,
 } from './tool-result.js';
@@ -49,6 +51,7 @@ export interface ToolAnnotations {
 export interface HandlerOutput {
   text: string;
   structuredContent?: unknown;
+  nextStep?: NextStep;
   /** A partial workflow or refused mutation did not finish its requested work. */
   isError?: boolean;
   /**
@@ -209,7 +212,10 @@ export function defineTool<T extends ZodType>(
       description: def.description,
       ...(def.annotations ? { annotations: def.annotations } : {}),
       inputSchema: inputJsonSchema(schema, def.confirm !== undefined),
-      ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
+      outputSchema: withNextStepSchema(
+        def.outputSchema,
+        def.confirm !== undefined
+      ),
     }),
 
     ...(def.confirm
@@ -235,13 +241,13 @@ export function defineTool<T extends ZodType>(
             const { value, cap } = prepared(args);
             const input = schema.parse(value) as z.infer<T>;
             if (cap) notePageSizeCapped();
-            const { text, structuredContent, extraContent, isError } =
+            const { text, structuredContent, nextStep, extraContent, isError } =
               await def.handler({
                 input,
                 client,
                 ...(confirmation ? { confirmation } : {}),
               });
-            const result: ToolResult = {
+            const result: ToolResult & { nextStep?: NextStep } = {
               content: [
                 { type: 'text' as const, text },
                 ...(cap ? [pageSizeCapNotice(cap)] : []),
@@ -252,6 +258,7 @@ export function defineTool<T extends ZodType>(
               result.structuredContent = structuredContent;
             }
             if (isError === true) result.isError = true;
+            if (nextStep !== undefined) result.nextStep = nextStep;
             return result;
           },
           { acceptedKeysAt: acceptedKeys }

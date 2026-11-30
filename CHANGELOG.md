@@ -6,6 +6,17 @@ is declared stable.
 
 ## [Unreleased]
 
+### Added — every tool result names its next step (#217)
+
+- Every tool result, including refusals and errors, carries
+  `structuredContent.next_step`: the follow-up tool with its arguments, the
+  recovery for a refused call, or `null` when nothing follows. Hosts that pass
+  only `structuredContent` to the model, such as Claude Code, no longer drop
+  this guidance from the text block.
+- Every tool definition's `outputSchema` requires `next_step`, and tests check
+  real results against it. `tools/list` still omits output schemas, so hosts
+  see only the added field.
+
 ### Changed — runtime, HTTP admission and onboarding integrity
 
 - Supported runtimes are Node 26.13.0 and 24.22.2 or later patches in those

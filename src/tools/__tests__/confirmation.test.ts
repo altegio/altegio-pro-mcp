@@ -200,7 +200,10 @@ describe('gate on a host WITH elicitation', () => {
       const result = 'stop' in outcome ? outcome.stop : undefined;
       // The person's answer is final: a token would route around it.
       expect(result?.content[0]?.text).not.toContain(CONFIRMATION_TOKEN_ARG);
-      expect(result?.structuredContent).toBeUndefined();
+      expect(result?.structuredContent).toEqual({
+        next_step:
+          answer === 'decline' ? null : expect.stringContaining('Ask the user'),
+      });
     }
   );
 
@@ -295,7 +298,7 @@ describe('gate on a host WITH elicitation', () => {
     expect(result?.isError).toBe(true);
     expect(result?.content[0]?.text).toContain('could not obtain confirmation');
     expect(result?.content[0]?.text).not.toContain(CONFIRMATION_TOKEN_ARG);
-    expect(result?.structuredContent).toBeUndefined();
+    expect(result?.structuredContent).toEqual({ next_step: null });
   });
 
   it.each([
@@ -323,7 +326,9 @@ describe('gate on a host WITH elicitation', () => {
       expect(result?.isError).toBe(true);
       expect(result?.content[0]?.text).toContain('was not answered');
       expect(result?.content[0]?.text).not.toContain(CONFIRMATION_TOKEN_ARG);
-      expect(result?.structuredContent).toBeUndefined();
+      expect(result?.structuredContent).toEqual({
+        next_step: expect.stringMatching(/Ask the user.*clients_delete/),
+      });
     }
   );
 

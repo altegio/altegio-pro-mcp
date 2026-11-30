@@ -5,6 +5,7 @@ import {
 } from '../pagination.js';
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
+import { callToolInstruction } from '../serving-view.js';
 import { withUntrustedBlock, type UntrustedField } from '../tool-result.js';
 import { servicesOutput, serviceEntityOutput } from '../output-schemas.js';
 import type { AltegioService } from '../../types/altegio.types.js';
@@ -370,6 +371,10 @@ export const createServiceTool = defineTool({
         [{ label: 'title', value: service.title }]
       ),
       structuredContent: projectService(service),
+      nextStep:
+        active || Boolean(Number(service.active))
+          ? null
+          : `Ask the user to review the draft. If they want to publish it, use the following call. ${callToolInstruction('services_update', `with location_id=${location_id}, service_id=${service.id}, and active=true`)}`,
     };
   },
 });
@@ -445,6 +450,7 @@ export const updateServiceTool = defineTool({
         ),
         structuredContent: { ...projectService(service), not_applied: kept },
         isError: true,
+        nextStep: `Review not_applied. Change chain-owned fields in the chain’s service settings or obtain the required rights at the location before trying services_update again.`,
       };
     }
     return {

@@ -422,7 +422,9 @@ describe('service analytics from appointment pages', () => {
       );
       if (!check(value)) throw new Error(JSON.stringify(check.errors, null, 2));
     };
-    const mix = await getServiceMixTrend(fakeClient(), {
+    const mix = await analyticsGetServiceMixTrendTool.createHandler(
+      fakeClient()
+    )({
       ...period,
       group_by: 'assigned_device_or_current_category',
     });
@@ -430,13 +432,13 @@ describe('service analytics from appointment pages', () => {
       analyticsGetServiceMixTrendTool.toMcpTool().outputSchema!,
       mix.structuredContent
     );
-    const penetration = await getClientServicePenetration(
-      fakeClient([
-        ...rows,
-        { ...rows[1], id: 7, resource_instance_ids: [501, 502] },
-      ]),
-      { ...period, source_category_ids: [100], target_resource_ids: [60] }
-    );
+    const penetration =
+      await analyticsGetClientServicePenetrationTool.createHandler(
+        fakeClient([
+          ...rows,
+          { ...rows[1], id: 7, resource_instance_ids: [501, 502] },
+        ])
+      )({ ...period, source_category_ids: [100], target_resource_ids: [60] });
     validate(
       analyticsGetClientServicePenetrationTool.toMcpTool().outputSchema!,
       penetration.structuredContent
