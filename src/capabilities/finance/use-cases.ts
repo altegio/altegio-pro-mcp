@@ -23,6 +23,7 @@
  * the money twice. Each write also hands the port the confirmed call's
  * idempotency key (`../../api/write-options.ts`).
  */
+import { setTimeout as delay } from 'node:timers/promises';
 import { InventoryAdapter } from '../../api/v1/inventory-adapter.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
@@ -67,6 +68,7 @@ import {
 import { FinanceInputError, FinanceNotFoundError } from './errors.js';
 import { financeApi, visitsApi } from './ports.js';
 import { CONTACTS_WITHHELD_NOTICE } from '../../tools/contacts.js';
+import { currentRequestSignal } from '../../utils/request-lifecycle.js';
 import { planConfirmed, planForConfirmation } from '../guarded-change.js';
 import {
   pageMetadata,
@@ -300,6 +302,7 @@ function visitStructured(visit: Visit, currency: string | null) {
     location_id: visit.location_id,
     appointment_id: visit.appointment_id,
     visit_id: visit.visit_id,
+    attendance: visit.attendance,
     client_id: visit.client_id,
     currency,
     total_amount: visit.total_amount,
@@ -662,10 +665,30 @@ export async function addPayment(
   );
   // The route's answer is not proof the payment was kept: the result is what
   // a fresh read of the visit shows.
-  const after = await visits
+  let after = await visits
     .getVisit(input.location_id, input.appointment_id)
     .catch(() => answer);
   const known = new Set(before.payments.map((p) => p.id));
+  const expectsArrival = paymentMarksArrived(before);
+  if (expectsArrival && after.attendance !== 'arrived') {
+    const observed = after.payments.filter((p) => !known.has(p.id));
+    // The payment and attendance can become visible at different times.
+    // Only re-read, and use a result that still contains the same payment.
+    if (observed.length > 0) {
+      const signal = currentRequestSignal();
+      await delay(500, undefined, { signal });
+      const refreshed = await visits
+        .getVisit(input.location_id, input.appointment_id)
+        .catch(() => undefined);
+      if (
+        refreshed?.attendance === 'arrived' &&
+        refreshed.visit_id === after.visit_id &&
+        observed.every((p) => refreshed.payments.some((row) => row.id === p.id))
+      ) {
+        after = refreshed;
+      }
+    }
+  }
   const added = after.payments.filter((p) => !known.has(p.id));
   const answered = answer.payments.filter((p) => !known.has(p.id));
   const head =
@@ -679,7 +702,9 @@ export async function addPayment(
     before.attendance === 'confirmed' &&
     after.attendance === 'arrived'
       ? `Altegio marked appointment ${after.appointment_id} arrived with the payment.`
-      : '';
+      : added.length > 0 && expectsArrival
+        ? `Attendance is ${after.attendance}; the change to arrived could not be verified. Check the visit before taking further action.`
+        : '';
   return {
     text: lines(
       head,
