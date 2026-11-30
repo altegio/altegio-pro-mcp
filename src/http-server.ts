@@ -8,6 +8,7 @@ import { RequestActivity } from './utils/request-lifecycle.js';
 import { UpstreamRateGate } from './utils/upstream-budget.js';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   NodeStreamableHTTPServerTransport as StreamableHTTPServerTransport,
   toNodeHandler,
@@ -242,6 +243,7 @@ export function createApp(
     idleTimeoutMs?: number;
     unusedIdleTimeoutMs?: number;
     evictionGraceMs?: number;
+    ingressRequestLimit?: number;
   } = {}
 ): {
   app: express.Express;
@@ -454,6 +456,19 @@ export function createApp(
   }
   const hosted = httpMode(env, proxyKeys.length > 0) === 'hosted';
   app.use(browserBoundary(env, hosted));
+  app.use(
+    rateLimit({
+      windowMs: 60_000,
+      limit: options.ingressRequestLimit ?? (hosted ? 6_000 : 600),
+      // Hosted peers share the edge address. Cap total worker load without
+      // treating a caller-controlled header as a trusted client address.
+      ...(hosted ? { keyGenerator: () => 'hosted-pro' } : {}),
+      skip: (req) => !req.path.startsWith('/mcp'),
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: { error: 'rate_limit_exceeded' },
+    })
+  );
   app.use((req, res, next) => {
     if (req.path.startsWith('/mcp')) {
       if (draining) {

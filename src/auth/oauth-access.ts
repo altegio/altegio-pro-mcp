@@ -239,14 +239,18 @@ export interface OauthGrantsCacheOptions {
 
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_ENTRIES = 4096;
+const TOKEN_CACHE_KEY = crypto.randomBytes(32);
 
 function tokenKey(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex');
+  return crypto
+    .createHmac('sha256', TOKEN_CACHE_KEY)
+    .update(token)
+    .digest('hex');
 }
 
 /**
- * Grants per token, keyed by the token's hash so the token string itself is
- * never held in a long-lived structure. Insertion-ordered, so a full cache
+ * Grants per token, keyed by a process-local HMAC so the token string itself
+ * is never held in a long-lived structure. Insertion-ordered, so a full cache
  * drops its oldest entry.
  */
 export class OauthGrantsCache {
