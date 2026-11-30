@@ -13,10 +13,9 @@ is declared stable.
   recovery for a refused call, or `null` when nothing follows. Hosts that pass
   only `structuredContent` to the model, such as Claude Code, no longer drop
   this guidance from the text block.
-- Every tool now publishes an `outputSchema`, and every schema requires
-  `next_step`. A client that cached an earlier tool list should list tools
-  again: seven analytics schemas are closed objects and would reject the new
-  field.
+- Every tool definition's `outputSchema` requires `next_step`, and tests check
+  real results against it. `tools/list` still omits output schemas, so hosts
+  see only the added field.
 
 ### Changed — runtime, HTTP admission and onboarding integrity
 
