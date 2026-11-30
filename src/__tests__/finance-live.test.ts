@@ -23,6 +23,8 @@
  *     ALTEGIO_API_TOKEN=… ALTEGIO_USER_TOKEN=… ALTEGIO_E2E_LOCATION_ID=… … \
  *     npx jest finance-live
  */
+import { setTimeout as delay } from 'node:timers/promises';
+import { httpFromClient } from '../api/altegio-http.js';
 import type { AltegioClient } from '../providers/altegio-client.js';
 import {
   createAppointment,
@@ -51,6 +53,9 @@ interface Transaction {
   comment: string | null;
 }
 interface Visit {
+  appointment_id: number;
+  visit_id: number | null;
+  attendance: string;
   amount_due: number;
   payments: Array<{ id: string; amount: number; method: string }>;
   payment_options: Array<{
@@ -392,6 +397,17 @@ describeLive('finance tools against the test location', () => {
       comment: 'finance-live: deleted by the suite',
       attendance: 2,
     });
+    const appointmentAttendance = async () => {
+      const response = await httpFromClient(altegio).request(
+        `/locations/${ids.LOCATION_ID}/appointments/${appointment}`
+      );
+      expect(response.ok).toBe(true);
+      const { data } = (await response.json()) as {
+        data?: { id: number; visit_id: number; attendance: number };
+      };
+      expect(data?.id).toBe(appointment);
+      return data!;
+    };
     let before = new Set<string>();
     try {
       const start = await host.read<Visit>('visits_get', {
@@ -399,6 +415,14 @@ describeLive('finance tools against the test location', () => {
         appointment_id: appointment,
       });
       before = new Set(start.payments.map((p) => p.id));
+      expect(start).toMatchObject({
+        appointment_id: appointment,
+        attendance: 'confirmed',
+      });
+      const original = await appointmentAttendance();
+      expect(original.attendance).toBe(2);
+      if (start.visit_id !== null)
+        expect(original.visit_id).toBe(start.visit_id);
       const pay = await host.confirmed('visits_add_payment', {
         ...at(),
         appointment_id: appointment,
@@ -412,17 +436,50 @@ describeLive('finance tools against the test location', () => {
       );
       const paid = await pay.run();
       expect(paid.isError).toBeFalsy();
-      expect(textOf(paid)).toContain(
-        `Altegio marked appointment ${appointment} arrived with the payment.`
-      );
-      const added = (paid.structuredContent as unknown as Visit)
-        .added_payment_ids!;
+      const result = paid.structuredContent as unknown as Visit;
+      const added = result.added_payment_ids!;
       expect(added).toHaveLength(1);
+      expect(before.has(added[0]!)).toBe(false);
       const after = await host.read<Visit>('visits_get', {
         ...at(),
         appointment_id: appointment,
       });
-      expect(after.payments.map((p) => p.id)).toContain(added[0]);
+      expect(after.payments.filter((p) => !before.has(p.id))).toEqual([
+        expect.objectContaining({ id: added[0], amount: 1, method: 'account' }),
+      ]);
+      expect(after.amount_due).toBeCloseTo(start.amount_due - 1, 2);
+
+      // Give the independent appointment read time to reflect the same visit.
+      let appointmentAfter = await appointmentAttendance();
+      for (const wait of [300, 700, 1500]) {
+        if (appointmentAfter.attendance === 1) break;
+        await delay(wait);
+        appointmentAfter = await appointmentAttendance();
+      }
+      expect(appointmentAfter.visit_id).toBe(original.visit_id);
+      expect(appointmentAfter.attendance).toBe(1);
+      for (const readback of [result, after]) {
+        expect(readback).toMatchObject({
+          appointment_id: appointment,
+          visit_id: start.visit_id,
+          attendance: 'arrived',
+        });
+      }
+      expect(textOf(paid)).toContain(
+        `Altegio marked appointment ${appointment} arrived with the payment.`
+      );
+
+      const repeated = await pay.run();
+      expect(repeated.isError).toBe(true);
+      expect(textOf(repeated)).toContain('Nothing was recorded');
+      const final = await host.read<Visit>('visits_get', {
+        ...at(),
+        appointment_id: appointment,
+      });
+      expect(final.payments.map((p) => p.id)).toEqual(
+        after.payments.map((p) => p.id)
+      );
+      expect(final.amount_due).toBeCloseTo(after.amount_due, 2);
     } finally {
       await cleanUp(appointment, before);
     }
