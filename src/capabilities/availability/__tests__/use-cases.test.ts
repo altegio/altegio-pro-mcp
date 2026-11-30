@@ -110,6 +110,10 @@ describe('findFreeSlots', () => {
     });
     expect(result.text).toContain('appointments_create');
     expect(result.text).toContain('10:00–10:10 (free 10:00–11:00)');
+    // The follow-up names the fields this result actually carries.
+    expect(result.nextStep).toMatch(
+      /appointments_create with location_id=4564, .*first_start and last_start.*services=\[\{id: 1\}, \{id: 2\}\]/
+    );
   });
 
   it('explains a team member who is not linked, naming who is', async () => {

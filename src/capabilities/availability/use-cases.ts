@@ -409,7 +409,10 @@ function renderSlots(
     text: withUntrustedBlock(lines.join('\n'), untrusted, { maxChars: 200 }),
     nextStep:
       windows.length > 0
-        ? `Have the user choose a slot first. ${callToolInstruction('appointments_create', 'with location_id, team_member_id and start as datetime from the chosen slot, its session_length_seconds as session_length, services as [{id}], and client with name and phone')}`
+        ? `Have the user choose a slot first. ${callToolInstruction(
+            'appointments_create',
+            `with location_id=${input.location_id}, team_member_id and session_length (its session_length_seconds) from the chosen item, datetime set to a start between its first_start and last_start on its step_minutes step, services=[${serviceIds.map((id) => `{id: ${id}}`).join(', ')}], and client with name and phone`
+          )}`
         : pagination.has_more
           ? undefined
           : callToolInstruction(

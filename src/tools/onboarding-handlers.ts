@@ -230,8 +230,12 @@ function batchResult(result: {
   summary: string;
 }): ToolResult & { nextStep: NextStep } {
   const errors = result.failures.map(describeFailedRow);
+  const next = onboardingStep(result.phase, result.location_id);
   return {
-    nextStep: onboardingStep(result.phase, result.location_id),
+    nextStep:
+      errors.length > 0
+        ? `${errors.length} row(s) failed and were not created (see errors). Correct them and submit only those rows again with the tool you just called${next ? `, or move on: ${next}` : '.'}`
+        : next,
     content: [
       {
         type: 'text' as const,
@@ -574,7 +578,7 @@ export class OnboardingHandlers {
               text,
             },
           ],
-          nextStep: `${text} ${callToolInstruction('onboarding_add_team_members_batch', 'with the owner’s answers in has_paid_seat and has_schedule_access')}`,
+          nextStep: `Ask the location owner for has_paid_seat and has_schedule_access for rows ${missing.map(({ row }) => row).join(', ')}; never choose them yourself. ${callToolInstruction('onboarding_add_team_members_batch', 'again with those answers per team member, or once for the whole list with the batch-level has_paid_seat and has_schedule_access')}`,
           isError: true,
         };
       }

@@ -240,6 +240,10 @@ describe('Onboarding Handlers', () => {
       expect(text).toContain('never choose for them');
       // Names come from the owner's file and are not echoed.
       expect(text).not.toContain('Bob');
+      const { next_step } = result.structuredContent as { next_step: string };
+      expect(next_step).toContain('for rows 2, 3; never choose them yourself');
+      expect(next_step).toContain('onboarding_add_team_members_batch again');
+      expect(next_step).not.toContain('Bob');
       expect(mockClient.createStaff).not.toHaveBeenCalled();
       const state = await stateManager.load(123);
       expect(state?.checkpoints.staff).toBeUndefined();
@@ -1017,6 +1021,8 @@ describe('Onboarding Handlers', () => {
       expect(result.isError).toBeUndefined();
       expect(result.structuredContent).toMatchObject({
         phase: 'complete',
+        next_step:
+          '1 row(s) failed and were not created (see errors). Correct them and submit only those rows again with the tool you just called.',
         created: 1,
         failed: 1,
         created_ids: [100],
