@@ -104,7 +104,7 @@ export const analyticsGetDailySummaryTool = defineTool({
   name: 'analytics_get_daily_summary',
   category: 'Analytics',
   description:
-    'One day’s compact summary: distinct clients with appointments, booked service value, completed service and product value, product sales, money received, discounts and average check. Use today/yesterday or equal date_from/date_to. Completed value already includes products. Currency is unknown unless a separate source proves it; the average-workload unit is unspecified. A returned day mismatch fails explicitly. Use analytics_get_day_end_report for payment-account detail. Requires location management and basic report metrics.',
+    'One day’s compact summary: distinct clients with appointments, booked service value, completed service and product value, product sales, money received, discounts and average check. Use today/yesterday or equal date_from/date_to. Completed value already includes products. Currency is unknown unless a separate source proves it; average workload is a percent. A returned day mismatch fails explicitly. Use analytics_get_day_end_report for payment-account detail. Requires location management and basic report metrics.',
   annotations: { title: 'Analytics: daily summary', ...annotations },
   input: z.object(period),
   outputSchema: {
