@@ -72,7 +72,7 @@ export const METRIC_RELATIONSHIPS: readonly MetricRelationship[] = [
     title: 'Money taken splits from money earned',
     identity:
       'takings_by_account (cash vs non-cash, per account, by payment date) and write_offs (discounts, loyalty points, loyalty-program discounts, gift cards) do not add up to revenue_total',
-    use: 'Revenue can be booked without cash arriving: discounts and loyalty write-offs, memberships and gift cards redeemed, or top-ups spent later. When "we sold a lot but the till is light", read analytics_get_day_end_report — takings_by_account is real money in, write_offs is value given away. Membership settlements and client-account payments are in neither, and revenue_total counts by appointment and sale date, so the gap is explained item by item, not as a balance.',
+    use: 'revenue_total is already net of discounts and of loyalty, gift-card, membership and client-account settlements, so they do not explain a light till; it runs ahead of takings when arrived visits are unpaid or paid on another day. When "we sold a lot but the till is light", read analytics_get_day_end_report — takings_by_account is real money in by payment date, write_offs is value settled without money and already left out of revenue_total. Membership settlements and client-account payments are in neither list, and revenue_total counts services by appointment date, products by sale date and top-ups by payment date, so the gap is explained item by item, not as a balance.',
   },
 ] as const;
 
@@ -95,7 +95,7 @@ export const DIAGNOSTIC_PLAYS: readonly DiagnosticPlay[] = [
     steps: [
       'analytics_get_overview — read revenue_total, average_check and clients_active together, each against the previous period, to split the drop into traffic versus spend.',
       'analytics_get_daily_series with metric=revenue — was it one bad week or a steady decline? Name the worst days.',
-      'analytics_get_appointments_breakdown by visit_status — did the no_show share rise and eat the revenue that was booked? Cancelled (deleted) appointments are only in cancelled_count of analytics_get_overview.',
+      'analytics_get_appointments_breakdown by visit_status — did the no_show share rise and eat the revenue that was booked? Cancelled (deleted) appointments are not in this breakdown: cancelled_count of analytics_get_overview holds them together with no-shows, and analytics_get_revenue_leakage counts them on their own.',
       'analytics_get_team_member_service_matrix — identify the exact team-member × service cells that moved revenue and contribution; exclude cells below the requested minimum sample.',
     ],
     read: 'Attribute the change to one of: fewer clients (traffic), lower average check (spend), a worse attendance rate (leakage), or a shift in service mix. Report the absolute money next to the percentage — a 5% fall on the main service line matters more than a 40% fall on a tiny one.',
@@ -121,7 +121,7 @@ export const DIAGNOSTIC_PLAYS: readonly DiagnosticPlay[] = [
   {
     symptom: 'High no-show or cancellation rate',
     steps: [
-      'analytics_get_appointments_breakdown by visit_status — the no_show share of non-deleted appointments; cancelled (deleted) appointments are in cancelled_count of analytics_get_overview.',
+      'analytics_get_appointments_breakdown by visit_status — the no_show share of non-deleted appointments; cancelled (deleted) appointments are in cancelled_count of analytics_get_overview, together with no-shows.',
       'analytics_get_daily_series with metric=occupancy — occupancy_no_show_percent shows how much scheduled time the no-shows burn.',
       'analytics_get_receptionist_performance — rebooked_after_no_show, whether the front desk wins those clients back.',
     ],
@@ -331,11 +331,11 @@ export const SLICING_NOTES: readonly SlicingNote[] = [
   },
   {
     dimension: 'Comparison',
-    how: 'Results that carry previous_period — analytics_get_overview (previous values and change_percent), the daily series, the appointments breakdown, occupancy, receptionist performance, loyalty-program results and the day-end report — already compare with the period of equal length immediately before (the daily series and loyalty-program results return only its dates, not its values): a 7-day period compares with the 7 days before, never the same week last year. Rankings and tables without previous_period (client, product and team-member sales, service profitability, capacity) cover their own period only; compare them with a second call for the base period. For a year-on-year or seasonal comparison, call the tool twice with explicit date_from/date_to (this year and last year) and compare the results yourself.',
+    how: 'Results that carry previous_period — analytics_get_overview, the daily series, the appointments breakdown, team-member occupancy, receptionist performance, loyalty-program results and the day-end report — name the period of equal length immediately before: a 7-day period compares with the 7 days before, never the same week last year. Only analytics_get_overview (previous values and change_percent) and receptionist performance return that period’s values; the others return only its dates, so compare them with a second call for those dates. Rankings and tables without previous_period (client, product and team-member sales, service profitability, capacity) cover their own period only; compare them with a second call for the base period. For a year-on-year or seasonal comparison, call the tool twice with explicit date_from/date_to (this year and last year) and compare the results yourself.',
   },
   {
     dimension: 'Team member',
-    how: 'team_member_id narrows most tools to one person; position_id narrows to everyone holding a position (every stylist, say), except the daily series, which ignore it. analytics_get_team_member_occupancy takes up to ten ids at once.',
+    how: 'team_member_id narrows most tools to one person; position_id narrows to everyone holding a position (every stylist, say), except the daily series and analytics_get_appointments_breakdown, which ignore it. analytics_get_team_member_occupancy takes up to ten ids at once.',
   },
   {
     dimension: 'Receptionist / creator',

@@ -93,8 +93,8 @@ export const METRIC_SOURCES: readonly MetricSource[] = [
   },
   {
     family: 'Takings and write-offs (day-end report)',
-    from: 'Payments grouped by account, and loyalty / membership / discount settlements.',
-    note: 'Takings by account is real money in by payment date, split cash versus non-cash. Write-offs are discounts, loyalty points, loyalty-program discounts and gift cards — value settled without money arriving; membership settlements and client-account payments are not listed. Together they explain revenue against the till, but do not add up to it.',
+    from: 'Payments grouped by account, and discount, loyalty and gift-card settlements.',
+    note: 'Takings by account is real money in by payment date, split cash versus non-cash. Write-offs are discounts, loyalty points, loyalty-program discounts and gift cards — value settled without money arriving; membership settlements and client-account payments are not listed. They do not bridge revenue_total and the till: revenue_total already counts service and product lines after these write-offs; it differs from takings by unpaid or later-paid visits, prepayments and payment dates.',
   },
   {
     family: 'Loyalty program results',

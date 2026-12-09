@@ -34,7 +34,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'daily_completed_sales_value',
     name: 'Daily completed sales value',
     definition:
-      'One local day’s service value of arrived appointments plus that day’s product sales, memberships and gift cards sold included; client-account top-ups are not included, unlike revenue_total of analytics_get_overview. Booked service value counts the service lines of every non-deleted appointment of the day, no_show, waiting and confirmed included. Money received is every positive transaction of the day on the location’s accounts, in any income item, without transfers between accounts. Discounts are list price minus the charged value over the service lines of every non-deleted appointment of the day and the day’s product sales, so they include loyalty points, membership, gift-card and client-account settlements. Distinct clients are client cards with a non-deleted appointment of the day in any visit status; walk-ins are not counted. Average workload is a percent: arrived time inside the schedule over scheduled time for every non-deleted team member, hidden and dismissed ones included, regardless of the “count in occupancy” setting; the result labels its unit unspecified. Booked service value and money received are separate ledgers and populations; their difference does not establish receivables. Currency is not supplied by the daily summary source.',
+      'One local day’s service value of arrived appointments plus that day’s product sales, memberships and gift cards sold included; client-account top-ups are not included, unlike revenue_total of analytics_get_overview. Booked service value counts the service lines of every non-deleted appointment of the day, no_show, waiting and confirmed included. Money received is every positive transaction of the day on the location’s accounts, in any income item, without transfers between accounts. Discounts are list price minus the charged value over the service lines of every non-deleted appointment of the day and the day’s product sales, so they include loyalty points, membership, gift-card and client-account settlements. Distinct clients are client cards with a non-deleted appointment of the day in any visit status; walk-ins are not counted. Average workload is a percent: the time of arrived appointments that start inside the schedule over scheduled time for every non-deleted team member, hidden and dismissed ones included, regardless of the “count in occupancy” setting; the result labels its unit unspecified. Booked service value and money received are separate ledgers and populations; their difference does not establish receivables. Currency is not supplied by the daily summary source.',
     tool: 'analytics_get_daily_summary',
   },
   {
@@ -55,7 +55,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'group_event_appointment_value',
     name: 'Group event appointment value',
     definition:
-      'Service-line value of every non-deleted booking of the event in any visit status, no_show, waiting and confirmed included, paid or not, after discount, loyalty and client-account settlements; not collected revenue. Booked, attended and fully paid participant counts are separate; a seat is fully paid only when its booking is paid exactly in full. The period fill, attendance, payment and average occupancy metrics leave out events whose bookings are all deleted, capacity included.',
+      'Service-line value of every non-deleted booking of the event in any visit status, no_show, waiting and confirmed included, paid or not, after discount, loyalty and client-account settlements; not collected revenue. Booked, attended and fully paid participant counts are separate; a seat is fully paid only when its booking is paid exactly in full. The period fill, attendance and payment metrics leave out events whose bookings are all deleted, capacity included.',
     tool: 'analytics_get_group_event_performance',
   },
   {
@@ -84,7 +84,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'classified_client_cash_net',
     name: 'Classified client cash, net',
     definition:
-      'Receipts posted to authorized accounts in the standard client-payment income categories, by payment date: services, products, client-account top-ups, miscellaneous income, memberships, gift cards and penalties. A membership or gift card sold as a product not linked to a membership or gift-card type is counted under products. Income amounts are stored as non-negative; cancelled transactions and custom income categories are excluded.',
+      'Receipts posted to authorized accounts in the standard client-payment income categories, by payment date: services, products, client-account top-ups, miscellaneous income, memberships, gift cards and penalties. A membership or gift card sold as a product not linked to a membership or gift-card type is counted under products. Income amounts are stored as non-negative; cancelled transactions and custom income categories are excluded. There are no negative refund rows: a payment that is refunded through the payment provider or deleted becomes a cancelled transaction and leaves the month it was dated in, so past months can change.',
     tool: 'analytics_get_client_cash_receipts',
   },
   {
@@ -113,7 +113,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'revenue_total',
     name: 'Total revenue',
     definition:
-      'Sales of the period: the service lines of arrived, non-deleted appointments by appointment date, products sold by sale date (memberships and gift cards sold are products), and client account top-ups by payment date. Service lines count after discount and after loyalty, gift-card, membership and client-account settlements. Without position_id, appointments of deleted, dismissed and hidden team members count. It is not the finance ledger: posted income transactions count payments by payment date, so prepayments for later visits, debts paid later and income items other than visits and products make them differ. Other totals use other rules: the revenue_total series of analytics_get_daily_series groups products by server-time day, and the completed sales value of analytics_get_daily_summary has no top-ups. Reconcile money with analytics_get_cash_flow_breakdown or analytics_get_profit_and_loss_statement.',
+      'Sales of the period: the service lines of arrived, non-deleted appointments by appointment date, products sold by sale date (memberships and gift cards sold are products), and client account top-ups by payment date. Service lines count after discount and after loyalty, gift-card, membership and client-account settlements. Without position_id, appointments of deleted, dismissed and hidden team members count. It is not the finance ledger: posted income transactions count payments by payment date, so prepayments for later visits, debts paid later and income items other than visits and products make them differ. Another total uses another rule: the completed sales value of analytics_get_daily_summary has no top-ups. Reconcile money with analytics_get_cash_flow_breakdown or analytics_get_profit_and_loss_statement.',
     formula:
       'services revenue of arrived appointments + products revenue + client account top-ups (revenue_services also holds auto-paid appointments not marked arrived, which this total leaves out)',
     tool: 'analytics_get_overview',
@@ -152,7 +152,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'occupancy_percent',
     name: 'Occupancy',
     definition:
-      'Share of the team’s scheduled working time taken by arrived appointments, to one decimal. Only arrived, non-deleted appointments that start inside one of the team member’s schedule intervals count, a group event once per team member and day; waiting, confirmed and no_show time does not. The team is the team members who are not deleted and have the “count in occupancy” setting, hidden and dismissed ones included; with position_id, every non-deleted team member of the position. Other tools use other rules: the occupancy series of analytics_get_daily_series and the average workload of analytics_get_daily_summary ignore the “count in occupancy” setting; analytics_get_team_member_occupancy and analytics_get_team_workload count booked time in any visit status; analytics_get_team_member_capacity and analytics_get_capacity_heatmap have their own booked-hours rules.',
+      'Share of the team’s scheduled working time taken by arrived appointments, to one decimal. Only arrived, non-deleted appointments that start inside one of the team member’s schedule intervals count, a group event once per team member and event; waiting, confirmed and no_show time does not. The team is the team members who are not deleted and have the “count in occupancy” setting, hidden and dismissed ones included; with position_id, every non-deleted team member of the position. Other tools use other rules: the occupancy series of analytics_get_daily_series and the average workload of analytics_get_daily_summary ignore the “count in occupancy” setting; analytics_get_team_member_occupancy and analytics_get_team_workload count booked time in any visit status; analytics_get_team_member_capacity and analytics_get_capacity_heatmap have their own booked-hours rules.',
     formula:
       'arrived appointment time starting inside the schedule / scheduled working time × 100',
     tool: 'analytics_get_overview',
@@ -225,7 +225,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'clients_booked',
     name: 'Clients booked by receptionists',
     definition:
-      'Distinct clients whose appointments were created in the period by receptionists: location users who hold the receptionist role now, so owners, managers and online booking are not counted. Clients are distinct per creation day and summed over days, so a client booked on three days counts three times. Only non-deleted appointments with a client in waiting, confirmed or arrived status count; no-shows and appointments dated before the day they were created are left out. For a created_by_user_id without paid permissions every figure is zero.',
+      'Distinct clients whose appointments were created in the period by receptionists: without created_by_user_id, the location users who hold the receptionist role now, so owners, managers and online booking are not counted; with created_by_user_id, that user whatever their role. Clients are distinct per creation day and summed over days, so a client booked on three days counts three times. Only non-deleted appointments with a client in waiting, confirmed or arrived status count; no-shows and appointments dated before the day they were created are left out. For a created_by_user_id without paid permissions every figure is zero.',
     tool: 'analytics_get_receptionist_performance',
   },
   {
@@ -268,7 +268,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'forecast',
     name: 'Revenue and visits forecast',
     definition:
-      'A model prediction of revenue and visit count for the period, next to the actuals, so the owner sees whether the location is running ahead of or behind expectation. It is a forecast comparison, not client segmentation. The actuals run from the forecast’s prediction date to today or the period end, whichever is earlier, not from the period start.',
+      'A model prediction of revenue and visit count for the period, next to the actuals, so the owner sees whether the location is running ahead of or behind expectation. It is a forecast comparison, not client segmentation. The headline actuals (revenue.actual, visits.actual) run from the forecast’s prediction date to today or the period end, whichever is earlier, not from the period start; the by_period actuals are monthly sums over the whole requested period.',
     tool: 'analytics_get_forecast',
   },
   {
@@ -313,7 +313,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'days_of_cover',
     name: 'Inventory days of cover',
     definition:
-      'How many days the stock would last at the observed period velocity. The stock is the stock at the end of the period for most products and today’s stock for products whose consumable unit differs from the sale unit. Velocity is units sold plus consumables written off to services, divided by the period’s days counted inclusively. Only products with a movement in the period are listed. It is blank when velocity is zero.',
+      'How many days the stock would last at the observed period velocity. The stock is the stock at the end of the period. For products whose consumable unit differs from the sale unit, current_stock is today’s stock, and days of cover, velocity, risk class and reorder quantity are withheld. Velocity is units sold plus consumables written off to services, divided by the period’s days counted inclusively. Only products with a movement in the period are listed. It is blank when velocity is zero or withheld.',
     formula: 'stock / ((units sold + units written off) / period days)',
     tool: 'analytics_get_inventory_reorder_risks',
   },
