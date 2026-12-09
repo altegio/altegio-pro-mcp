@@ -98,7 +98,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'payer_net_cash',
     name: 'Payer net cash',
     definition:
-      'Receipts from identified clients in service payments, product sales, miscellaneous income and client-account top-ups, by payment date; memberships, gift cards and penalties are not included, and income amounts are stored as non-negative. Only clients with a positive period total are ranked into payer cohorts.',
+      'Receipts from identified clients in service payments, product sales, miscellaneous income and client-account top-ups, by payment date; memberships, gift cards and penalties are not included, and income amounts are stored as non-negative. There are no negative refund rows: a refunded or deleted payment becomes a cancelled transaction and drops out of the client’s total for the month it was dated in. Only clients with a positive period total are ranked into payer cohorts.',
     tool: 'analytics_get_client_payer_cohorts',
   },
   {
