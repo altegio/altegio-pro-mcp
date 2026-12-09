@@ -41,7 +41,7 @@ export const ENTITY_MODEL: readonly EntityNode[] = [
     name: 'Appointment',
     is: 'One scheduled slot for one team member: who, what service, when.',
     carries:
-      'A visit status (waiting, confirmed, arrived, no_show, cancelled), a source (online booking, client app, receptionist, API), the team member, the client (or none), the service list and the scheduled duration. It is scheduled time, not money — only an arrived appointment becomes revenue.',
+      'A visit status (waiting, confirmed, arrived, no_show, cancelled — a cancelled appointment is a deleted one), a source (online booking, client app, receptionist, API), the team member, the client (or none), the service list and the scheduled duration. It is scheduled time, not money — only an arrived appointment becomes revenue.',
   },
   {
     name: 'Visit',
@@ -53,13 +53,13 @@ export const ENTITY_MODEL: readonly EntityNode[] = [
     name: 'Client',
     is: 'The person a visit is attributed to.',
     carries:
-      'Lifetime spent and visit count, first and last visit dates (these drive new / returning / lost), a personal discount, a priority class, categories, and a client-account balance. Clients are deduplicated by phone number, so two cards for one person count once in new / returning figures.',
+      'Lifetime spent and visit count, first and last visit dates (these drive new / returning / lost), a personal discount, a priority class, categories, and a client-account balance. Client figures count client cards and are not deduplicated by phone number, so two cards for one person count as two clients in new / returning figures.',
   },
   {
     name: 'Payment',
     is: 'One settlement of a visit — real money or a loyalty instrument.',
     carries:
-      'An amount, the account it landed in (which gives the cash-versus-non-cash split), and its kind: money on an account, a client-account top-up spent, a loyalty-card or program redemption, a membership or gift card. Real money reaches the day-end report as takings; loyalty and membership settlements are write-offs, value given away without cash arriving.',
+      'An amount, the account it landed in (which gives the cash-versus-non-cash split), and its kind: money on an account, a client-account top-up spent, a loyalty-card or program redemption, a membership or gift card. Real money reaches the day-end report as takings; loyalty points, loyalty-program discounts and gift-card settlements are its write-offs, value given away without cash arriving, while membership and client-account settlements are in neither.',
   },
 ] as const;
 
@@ -74,27 +74,27 @@ export const METRIC_SOURCES: readonly MetricSource[] = [
   {
     family: 'Revenue and average check',
     from: 'Visit items and payments, pre-aggregated by the key-metrics endpoint.',
-    note: 'Total revenue is services + products + memberships + gift cards + client-account top-ups. Average check divides it by unique visits plus product-only sales, so a product-heavy day and a service-heavy day are not compared blindly — watch average_services_check next to it.',
+    note: 'Total revenue is services of arrived appointments + products + client-account top-ups; memberships and gift cards sold are inside products. Average check divides services (auto-paid appointments included), products and top-ups by unique visits, appointments without a visit and the product lines of sale documents, so a product-heavy day and a service-heavy day are not compared blindly — watch average_services_check next to it.',
   },
   {
     family: 'Appointments by outcome',
     from: 'Appointment visit status.',
-    note: 'completed = arrived, pending = waiting or confirmed, cancelled = cancelled or no_show. The attendance rate is arrived over booked; the gap is the leak. Marking is a manual step: roughly one past appointment in eight is never moved off waiting or confirmed, so no-show and attendance rates undercount — treat them as a floor and cross-check revenue and visit counts, which do not depend on marking.',
+    note: 'completed = arrived, pending = waiting or confirmed, cancelled = deleted appointments of any status plus no_show; total_count includes deleted appointments. The attendance rate is arrived over booked; the gap is the leak. Marking is a manual step: roughly one past appointment in eight is never moved off waiting or confirmed, so no-show and attendance rates undercount — treat them as a floor and cross-check revenue and visit counts, which do not depend on marking.',
   },
   {
     family: 'New / returning / active / lost clients',
-    from: 'Client cards: first and last visit dates, deduplicated by phone.',
-    note: 'New = first visit in the period; returning = visited before and again in the period; active = new + returning; lost = no visit for longer than the location’s threshold (60 days by default), measured against the whole base, so it lags.',
+    from: 'Arrived appointments, counted by client card, not deduplicated by phone.',
+    note: 'New = an arrived appointment in the period and none before it; returning = an arrived appointment before and again in the period; active = new + returning; lost = the latest arrived appointment crossed the location’s threshold (60 days by default) during the period, measured against the whole base, so it lags.',
   },
   {
     family: 'Occupancy',
     from: 'Team-member schedules: booked hours over scheduled hours.',
-    note: 'A team member with no schedule contributes no scheduled time, so their occupancy is blank, not zero. Idle hours = scheduled − booked is the size of the spare capacity.',
+    note: 'A team member with no schedule contributes no scheduled time, so their occupancy is blank, not zero. Idle hours = scheduled − booked is the size of the spare capacity. Which appointment time counts as booked differs by tool; see occupancy_percent and booked_hours in the glossary.',
   },
   {
     family: 'Takings and write-offs (day-end report)',
     from: 'Payments grouped by account, and loyalty / membership / discount settlements.',
-    note: 'Takings by account is real money in, split cash versus non-cash. Write-offs are discounts, loyalty bonuses, memberships and gift cards — value settled without money arriving. They reconcile revenue against the till.',
+    note: 'Takings by account is real money in by payment date, split cash versus non-cash. Write-offs are discounts, loyalty points, loyalty-program discounts and gift cards — value settled without money arriving; membership settlements and client-account payments are not listed. Together they explain revenue against the till, but do not add up to it.',
   },
   {
     family: 'Loyalty program results',
@@ -108,7 +108,7 @@ export const METRIC_SOURCES: readonly MetricSource[] = [
  * finance figure and an inventory figure can be reconciled against each other.
  */
 export const LEDGER_NOTE =
-  'A sale moves two ledgers at once: the money ledger (a payment in or out of an account) and the product ledger (a unit leaving or entering inventory). Selling one product for its price writes +price to the money ledger and −1 unit to the product ledger, so product revenue and stock movement always reconcile. analytics_get_cash_flow_breakdown, analytics_get_client_cash_receipts and analytics_get_profit_and_loss_statement read the money ledger; analytics_get_product_sales and analytics_get_inventory_reorder_risks read the product ledger.';
+  'A sale moves two ledgers at once: the money ledger (a payment in or out of an account) and the product ledger (a unit leaving or entering inventory). Selling one product for its price writes +price to the money ledger and −1 unit to the product ledger, so product revenue and stock movement can be compared. Memberships and gift cards are sold as products too, so they are part of product revenue and of analytics_get_product_sales. analytics_get_cash_flow_breakdown, analytics_get_client_cash_receipts and analytics_get_profit_and_loss_statement read the money ledger; analytics_get_product_sales and analytics_get_inventory_reorder_risks read the product ledger.';
 
 /** Where an id appears: a tool and the exact path of the field in its result. */
 export interface KeyField {
@@ -200,11 +200,11 @@ export interface SourceFact {
 export const SOURCE_FACTS: readonly SourceFact[] = [
   {
     tool: 'appointments_list',
-    text: 'One item per appointment. datetime is local time with the location’s UTC offset: read weekday and hour from it as written. status arrived is a visit, no_show a client who did not come; waiting and confirmed are unmarked. Cancelled appointments come only with include_deleted (status cancelled, deleted true). An arrived item’s service revenue is the sum of services[].cost, each line’s total after discount and quantity; total_cost is that sum. client_id null is a walk-in, who belongs to no client. Over one period the arrived items’ services[].cost add up to revenue.services.current of analytics_get_overview, and per team_member_id to services_revenue of analytics_get_team_member_sales.',
+    text: 'One item per appointment. datetime is local time with the location’s UTC offset: read weekday and hour from it as written. status arrived is a visit, no_show a client who did not come; waiting and confirmed are unmarked. Cancelled appointments come only with include_deleted (status cancelled, deleted true). An arrived item’s service revenue is the sum of services[].cost, each line’s total after discount and quantity and after loyalty, gift-card, membership and client-account settlements; total_cost is that sum. client_id null is a walk-in, who belongs to no client. Over one period the arrived items’ services[].cost add up to revenue.services.current of analytics_get_overview, except auto-paid appointments not marked arrived, which the overview adds, and per team_member_id to services_revenue of analytics_get_team_member_sales.',
   },
   {
     tool: 'analytics_get_client_sales',
-    text: 'One item per client with a sale in the period. revenue counts services and products, so a client who only bought products has visits_count 0; visits_count counts days with an arrived visit, and average_check is revenue / visits_count. totals.revenue is the location’s revenue for the period including sales to no client, so the items can add up to less.',
+    text: 'One item per client with a sale in the period. revenue counts services of arrived appointments, products and client-account top-ups, so a client who only bought products has visits_count 0; visits_count counts days with an arrived appointment, and average_check is revenue / visits_count, or the whole revenue when visits_count is 0. totals.revenue is the location’s revenue for the period including sales to no client, so the items can add up to less.',
   },
   {
     tool: 'clients_get_segment_report',
@@ -212,7 +212,7 @@ export const SOURCE_FACTS: readonly SourceFact[] = [
   },
   {
     tool: 'analytics_get_team_member_sales',
-    text: 'One item per current team member. A deleted team member is missing, while their past appointments keep their team_member_id.',
+    text: 'One item per current team member. A deleted team member is missing, and so is one dismissed before the period start, while their past appointments keep their team_member_id. revenue adds client-account payments, totals.revenue does not. services_rendered_count counts a group event once, products_count counts sale lines, not units, and worked_hours is the arrived appointment time that starts inside the schedule, not hours worked.',
   },
 ] as const;
 
@@ -232,7 +232,7 @@ export const CODED_VALUES: readonly CodedValue[] = [
     field: 'visit_status',
     values: 'waiting · confirmed · arrived · no_show · cancelled',
     meaning:
-      'The lifecycle of an appointment. Only arrived produces a visit and revenue; no_show and cancelled are the leak; waiting and confirmed are still ahead.',
+      'The lifecycle of an appointment. Only arrived produces a visit and revenue; no_show and cancelled (deleted) are the leak; waiting and confirmed are still ahead.',
   },
   {
     field: 'payment_status',
