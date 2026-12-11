@@ -6,6 +6,17 @@ is declared stable.
 
 ## [Unreleased]
 
+### Added — analytics results say what their numbers count (#230)
+
+- Every successful result of an analytics tool that has entries in the metric
+  registry carries `structuredContent.counting_rules`: for each metric, the
+  path of the number in the result and one sentence on what it includes and
+  leaves out. A model can state the rule with the number without reading the
+  glossary resource.
+- The `outputSchema` of those tools declares the field. Error results,
+  confirmation requests and tools without registry entries are unchanged, and
+  `tools/list` still omits output schemas.
+
 ### Added — every tool result names its next step (#217)
 
 - Every tool result, including refusals and errors, carries
