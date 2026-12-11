@@ -196,7 +196,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
       'Share of the team’s scheduled working time taken by arrived appointments, to one decimal. Only arrived, non-deleted appointments that start inside one of the team member’s schedule intervals count, a group event once per team member and event; waiting, confirmed and no_show time does not. The team is the team members who are not deleted and have the “count in occupancy” setting, hidden and dismissed ones included; with position_id, every non-deleted team member of the position. Other tools use other rules: the occupancy series of analytics_get_daily_series and the average workload of analytics_get_daily_summary ignore the “count in occupancy” setting; analytics_get_team_member_occupancy and analytics_get_team_workload count booked time in any visit status; analytics_get_team_member_capacity and analytics_get_capacity_heatmap have their own booked-hours rules.',
     formula:
       'arrived appointment time starting inside the schedule / scheduled working time × 100',
-    rule: 'Arrived appointment time starting inside the schedule over scheduled time of team members counted in occupancy; waiting, confirmed, no-show time excluded.',
+    rule: 'Arrived appointment time starting inside the schedule over scheduled time of team members counted in occupancy, or of the whole position with position_id.',
     tool: 'analytics_get_overview',
   },
   {
