@@ -31,6 +31,10 @@ import {
 } from './tool-result.js';
 import { requiredScopesFor, type ToolScope } from './scopes.js';
 import {
+  withCountingRules,
+  withCountingRulesSchema,
+} from './counting-rules.js';
+import {
   acceptedKeysAt,
   capPageSize,
   coerceIdStrings,
@@ -213,7 +217,7 @@ export function defineTool<T extends ZodType>(
       ...(def.annotations ? { annotations: def.annotations } : {}),
       inputSchema: inputJsonSchema(schema, def.confirm !== undefined),
       outputSchema: withNextStepSchema(
-        def.outputSchema,
+        withCountingRulesSchema(def.name, def.outputSchema),
         def.confirm !== undefined
       ),
     }),
@@ -255,7 +259,11 @@ export function defineTool<T extends ZodType>(
               ],
             };
             if (structuredContent !== undefined) {
-              result.structuredContent = structuredContent;
+              // Only a finished result states what its numbers count.
+              result.structuredContent =
+                isError === true
+                  ? structuredContent
+                  : withCountingRules(def.name, structuredContent);
             }
             if (isError === true) result.isError = true;
             if (nextStep !== undefined) result.nextStep = nextStep;
