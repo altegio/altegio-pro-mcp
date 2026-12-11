@@ -150,7 +150,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     formula:
       'services revenue of arrived appointments + products revenue + client account top-ups (revenue_services also holds auto-paid appointments not marked arrived, which this total leaves out)',
     field: 'revenue.total',
-    rule: 'Services of arrived appointments, all product sales (memberships and gift cards included) and client-account top-ups; discounts already taken off.',
+    rule: 'Arrived services after discounts and loyalty, gift-card, membership and account settlements, plus all product sales (memberships, gift cards) and top-ups.',
     tool: 'analytics_get_overview',
   },
   {
@@ -347,7 +347,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     definition:
       'Share of appointments the client actually attended, the inverse of the no-show share. The visit_status breakdown counts non-deleted appointments only, so it has no cancelled slice.',
     field: 'breakdown[].share_percent',
-    rule: 'Share of appointments the client attended; the visit-status split counts non-deleted appointments only, so it has no cancelled slice.',
+    rule: 'Each slice’s share of its split; in the visit-status split, which counts non-deleted appointments only, the arrived slice is the attendance rate.',
     tool: 'analytics_get_appointments_breakdown',
   },
   {
