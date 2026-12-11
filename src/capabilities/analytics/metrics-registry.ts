@@ -129,7 +129,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'revenue_products',
     name: 'Products revenue',
     definition:
-      'Non-deleted product sales in the period, by sale date. Memberships and gift cards sold are product sales and count here; consumables written off to services do not. Unlike the revenue of analytics_get_product_sales, client-account payments are not added back.',
+      'Non-deleted product sales in the period, by sale date. Memberships and gift cards sold are product sales and count here; consumables written off to services do not. Unlike the revenue of analytics_get_product_sales, client-account payments are not added back. The period is cut by a window shifted from location time by about the difference between UTC+5 and the location’s UTC offset (about 4 hours later at UTC+1, 10 hours later at UTC−5), so a sale within that many hours of local midnight can fall on the neighbouring day here; analytics_get_daily_series groups product sales by the local sale day, so the two can differ at the edges of a period.',
     tool: 'analytics_get_overview',
   },
   {
