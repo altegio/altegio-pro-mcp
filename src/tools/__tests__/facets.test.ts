@@ -201,6 +201,7 @@ describe('static views', () => {
         'clients_list_files',
         'clients_upload_file',
         'clients_search',
+        'clients_update',
         'appointments_create',
         'appointments_delete',
         'appointments_find_free_slots',

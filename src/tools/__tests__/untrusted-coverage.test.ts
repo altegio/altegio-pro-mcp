@@ -1617,6 +1617,8 @@ const NO_FREE_TEXT: Record<string, string> = {
     'statuses and caller-selected permission keys; application slugs are API vocabulary',
   clients_add_comment:
     'created comment ID and timestamp only; the supplied text is not echoed',
+  clients_update:
+    'ids, canonical field names, the custom-field keys this call sent (API-key alphabet only) and our own reasons; no stored value is read back into the result',
   appointments_preview_attendance:
     'ids, dates, visit ids and canonical statuses only',
   appointments_apply_attendance:

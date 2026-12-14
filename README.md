@@ -7,7 +7,7 @@ A TypeScript [Model Context Protocol](https://modelcontextprotocol.io) server fo
 Altegio business owners, administrators, and team members. It provides
 administrative B2B operations, client workflows, onboarding, and analytics.
 
-**181 tools served (187 defined, 6 withheld from every view)**.
+**182 tools served (188 defined, 6 withheld from every view)**.
 See the generated [tool surface](docs/architecture/tool-surface.md) for current
 counts, view membership and gates. The server includes analytics, clients,
 group events, memberships, gift cards, client accounts, inventory, finance,

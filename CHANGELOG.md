@@ -6,6 +6,28 @@ is declared stable.
 
 ## [Unreleased]
 
+### Added — edit a client card (`clients_update`)
+
+- `clients_update` changes one client card: name, surname, patronymic, phone,
+  email, gender, loyalty importance, personal discount, loyalty card, birthday,
+  card note, SMS flags, tags (the whole set, or additions and removals) and
+  custom fields by API key. Only the fields passed change. The tool sends the
+  stored name and phone the V1 edit insists on, and never sends tags unless
+  asked, because the edit replaces the whole tag set.
+- The V1 edit answers success for changes it drops: surname, patronymic and
+  card-note changes without the matching rights, phone and email changes by a
+  user who may not see client phones, tag ids of another location, and every
+  custom field of a call when one key or value is invalid. The tool reads the
+  card back and lists each field as confirmed or not, with the likely reason;
+  a call that stored nothing is an error result. No stored value is echoed.
+- Requires `clients:write`. Listed on `/mcp/full` and `/mcp/ops`, reached
+  through `tools_call_write` on `/mcp` and `/mcp/compact`, withheld from
+  `/mcp/readonly`. `api_describe_operation` for `update_client` now names the
+  tool, and `update_client` called as a tool name is answered with it.
+- Not editable here: the additional phone and the online-booking ban (the card
+  read does not return them, so a change could not be confirmed), and lifetime
+  spend, client-account balance, national id and consent flags.
+
 ### Added — analytics results say what their numbers count (#230)
 
 - Every successful result of an analytics tool that has entries in the metric

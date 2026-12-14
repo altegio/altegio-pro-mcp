@@ -40,6 +40,10 @@ const NO_ACCESS =
   'The signed-in user cannot read the client base in this location. ' +
   'Ask a location owner to grant access to clients, or call locations_list to pick a location the user can work with.';
 
+const NO_EDIT_ACCESS =
+  'The signed-in user cannot edit clients in this location: the API needs access to the client base and the right to edit the location. ' +
+  'Ask a location owner to grant both, or call locations_list to pick a location the user can manage.';
+
 function backendMessage(body: unknown): string | undefined {
   const meta = (body as { meta?: { message?: unknown } })?.meta;
   return typeof meta?.message === 'string' ? meta.message : undefined;
@@ -66,13 +70,14 @@ function backendFieldErrors(body: unknown): string | undefined {
 export function mapClientsHttpError(
   status: number,
   body: unknown,
-  context: string
+  context: string,
+  write = false
 ): AltegioApiError {
   if (status === 401) {
     return sessionExpired(context);
   }
   if (status === 403) {
-    return new ClientsAccessError(NO_ACCESS, status);
+    return new ClientsAccessError(write ? NO_EDIT_ACCESS : NO_ACCESS, status);
   }
   if (status === 402) {
     return new ClientsUnavailableError(
@@ -92,13 +97,16 @@ export function mapClientsHttpError(
     const detail = upstreamDetail(
       backendFieldErrors(body) ?? backendMessage(body)
     );
+    const check = write
+      ? 'Check the changed values: a phone must be complete and not belong to another client of the location, and a card without a stored phone needs one in the same call.'
+      : 'Check the filter values and retry.';
     return new ClientsInputError(
-      `${context} was rejected as invalid. Check the filter values and retry.${detail ? ` ${detail}` : ''}`
+      `${context} was rejected as invalid. ${check}${detail ? ` ${detail}` : ''}`
     );
   }
   if (status === 429) {
     return new AltegioApiError(
-      `The client search is rate limited right now. Wait a few seconds and retry ${context}.`,
+      `The client service is rate limited right now. Wait a few seconds and retry ${context}.`,
       429,
       body
     );

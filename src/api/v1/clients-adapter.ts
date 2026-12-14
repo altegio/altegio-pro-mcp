@@ -13,7 +13,9 @@ import { buildFilterPayload } from '../../capabilities/clients/filters.js';
 import { ClientsInputError } from '../../capabilities/clients/errors.js';
 import {
   GENDER_FROM_CODE,
+  GENDER_TO_CODE,
   IMPORTANCE_FROM_CODE,
+  IMPORTANCE_TO_CODE,
   OUTCOME_FROM_ATTENDANCE_CODE,
   OUTCOME_TO_ATTENDANCE_CODE,
   OUTCOME_TO_RECORD_CODE,
@@ -23,6 +25,7 @@ import {
 } from '../../capabilities/clients/vocabulary.js';
 import type {
   ClientCard,
+  ClientCardChanges,
   ClientProfile,
   ClientProfilesPage,
   ClientProfilesQuery,
@@ -121,6 +124,54 @@ function cardFromWire(card: Record<string, unknown>, id: number): ClientCard {
     custom_fields: customFields,
     last_changed_at: asString(card.last_change_date),
   };
+}
+
+/**
+ * Canonical card changes as the V1 edit takes them. Only what the caller set
+ * goes out: an absent field is kept by the source, while `""` clears most text
+ * fields, so nothing is filled in here that the caller did not ask for.
+ */
+function cardChangesToWire(
+  changes: ClientCardChanges
+): Record<string, unknown> {
+  const wire: Record<string, unknown> = {};
+  for (const key of [
+    'name',
+    'surname',
+    'patronymic',
+    'phone',
+    'email',
+    'discount',
+    'birth_date',
+    'comment',
+    'custom_fields',
+  ] as const) {
+    if (changes[key] !== undefined) wire[key] = changes[key];
+  }
+  if (changes.loyalty_card_number !== undefined)
+    wire.card = changes.loyalty_card_number;
+  if (changes.gender !== undefined)
+    wire.sex_id = GENDER_TO_CODE[changes.gender];
+  if (changes.importance !== undefined)
+    wire.importance_id = IMPORTANCE_TO_CODE[changes.importance];
+  if (changes.sms_birthday_greeting !== undefined)
+    wire.sms_check = changes.sms_birthday_greeting ? 1 : 0;
+  if (changes.sms_excluded_from_campaigns !== undefined)
+    wire.sms_not = changes.sms_excluded_from_campaigns ? 1 : 0;
+  // `labels` replaces the whole tag set; left out, the source keeps the tags.
+  if (changes.tag_ids !== undefined) wire.labels = changes.tag_ids;
+  return wire;
+}
+
+/**
+ * The stored phone as the edit can send it back. A user without the right to
+ * see client phones reads it masked (middle digits as `X`, or `XXXX`); the
+ * source then puts the stored phone in itself and ignores any phone sent, so
+ * a mask is never sent back.
+ */
+function phoneToResend(phone: string | null): string | undefined {
+  if (!phone || /[X*]/.test(phone)) return undefined;
+  return phone;
 }
 
 /**
@@ -416,6 +467,36 @@ export class V1ClientsAdapter implements ClientsApi {
       { context: 'read the client card' }
     );
     return cardFromWire(data ?? {}, asNumber(data?.id) ?? query.client_id);
+  }
+
+  async updateClientCard(query: {
+    location_id: number;
+    client_id: number;
+    changes: ClientCardChanges;
+    current: ClientCard;
+  }): Promise<void> {
+    const body = cardChangesToWire(query.changes);
+    // The V1 edit refuses a body without `name` and, for a user who may see
+    // phones, without `phone` (422), although it keeps every other omitted
+    // field. Send the stored values so a partial edit stays partial.
+    if (body.name === undefined) {
+      const name = query.current.name?.trim();
+      if (!name) {
+        throw new ClientsInputError(
+          `Client ${query.client_id} has no name stored, and the API refuses a card edit without one. Pass name in the same call.`
+        );
+      }
+      body.name = name;
+    }
+    if (body.phone === undefined) {
+      const phone = phoneToResend(query.current.phone);
+      if (phone !== undefined) body.phone = phone;
+    }
+    await callEnveloped(
+      this.http,
+      `/client/${query.location_id}/${query.client_id}`,
+      { method: 'PUT', body, context: 'edit the client card', write: true }
+    );
   }
 
   async getVisitHistory(query: VisitHistoryQuery): Promise<VisitHistory> {

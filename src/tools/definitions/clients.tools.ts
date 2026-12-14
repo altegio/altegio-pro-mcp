@@ -16,6 +16,7 @@ import { defineTool } from '../factory.js';
 import { callToolInstruction } from '../serving-view.js';
 import { includeContactsArg } from '../contacts.js';
 import * as clients from '../../capabilities/clients/use-cases.js';
+import { updateClientCard } from '../../capabilities/clients/card-update.js';
 import { clientFiltersSchema } from './client-filters.schema.js';
 import {
   pageArg,
@@ -317,6 +318,162 @@ export const clientsGetCardTool = defineTool({
     contacts_included: { type: 'boolean' as const },
   }),
   handler: async ({ input, client }) => clients.getClientCard(client, input),
+});
+
+// ========== clients_update ==========
+
+/** A real calendar date, at most a day ahead of UTC (time zones). */
+function isPastCalendarDate(value: string): boolean {
+  const day = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(day.getTime()) &&
+    day.toISOString().slice(0, 10) === value &&
+    day.getTime() <= Date.now() + 86_400_000
+  );
+}
+
+const tagIds = z.array(z.number().int().positive()).max(100);
+const customFieldScalar = z.union([z.string().max(2000), z.number()]);
+
+export const clientsUpdateTool = defineTool({
+  name: 'clients_update',
+  category: 'Clients',
+  description:
+    'Edit one client card: name, surname, patronymic, phone, email, gender, loyalty importance, personal discount, loyalty card, birthday, card note, SMS flags, tags, custom fields. Pass only what changes; the rest is kept. The card is read back and each field reported confirmed or not: the API answers success for some changes it drops.',
+  annotations: {
+    title: 'Clients: edit the client card',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true,
+  },
+  input: z.object({
+    location_id: locationId,
+    client_id: z
+      .number()
+      .int()
+      .positive()
+      .describe('From clients_search or clients_lookup.'),
+    name: z.string().trim().min(1).max(255).optional().describe('First name.'),
+    surname: z.string().trim().max(255).optional().describe('"" clears it.'),
+    patronymic: z.string().trim().max(255).optional().describe('"" clears it.'),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+?[\d\s()-]{5,30}$/, 'Digits with the country code.')
+      .optional()
+      .describe('With country code; not another client’s phone.'),
+    email: z
+      .union([z.string().trim().email(), z.literal('')])
+      .optional()
+      .describe('"" clears it.'),
+    gender: z.enum(['unknown', 'male', 'female']).optional(),
+    importance: z
+      .enum(['none', 'bronze', 'silver', 'gold'])
+      .optional()
+      .describe('Loyalty importance class.'),
+    discount: z
+      .number()
+      .min(0)
+      .max(100)
+      .optional()
+      .describe('Personal discount, percent.'),
+    loyalty_card_number: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe('"" clears it.'),
+    birth_date: z
+      .union([
+        z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .refine(isPastCalendarDate, 'A real past date, YYYY-MM-DD.'),
+        z.literal(''),
+      ])
+      .optional()
+      .describe('YYYY-MM-DD, not in the future; "" clears it.'),
+    comment: z
+      .string()
+      .max(1000)
+      .optional()
+      .describe(
+        'The card’s note, replaced; "" clears it. To add a comment entry use clients_add_comment.'
+      ),
+    sms_birthday_greeting: z.boolean().optional(),
+    sms_excluded_from_campaigns: z.boolean().optional(),
+    tag_ids: tagIds
+      .optional()
+      .describe('The whole tag set after the edit; [] removes every tag.'),
+    add_tag_ids: tagIds
+      .min(1)
+      .optional()
+      .describe('Tags to add, keeping the rest.'),
+    remove_tag_ids: tagIds
+      .min(1)
+      .optional()
+      .describe('Tags to remove, keeping the rest.'),
+    custom_fields: z
+      .record(
+        z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/, 'A custom field API key.'),
+        z.union([
+          customFieldScalar,
+          z.array(customFieldScalar).max(50),
+          z.null(),
+        ])
+      )
+      .optional()
+      .describe(
+        'By API key, e.g. {"test-field": "value"}; null or "" clears one, a list fills a multiple field. Others are kept.'
+      ),
+  }),
+  outputSchema: objectSchema(
+    {
+      location_id: { type: 'integer' as const },
+      client_id: { type: 'integer' as const },
+      verified_by: { type: 'string' as const, enum: ['read_back', 'none'] },
+      confirmed_fields: {
+        type: 'array' as const,
+        items: { type: 'string' as const },
+      },
+      unconfirmed_fields: {
+        type: 'array' as const,
+        items: objectSchema(
+          {
+            field: { type: 'string' as const },
+            reason: { type: 'string' as const },
+          },
+          ['field', 'reason']
+        ),
+      },
+    },
+    [
+      'location_id',
+      'client_id',
+      'verified_by',
+      'confirmed_fields',
+      'unconfirmed_fields',
+    ]
+  ),
+  handler: async ({ input, client }) => {
+    const result = await updateClientCard(client, input);
+    const where = `with location_id=${input.location_id} and client_id=${input.client_id}`;
+    return {
+      text: result.text,
+      structuredContent: result.structuredContent,
+      ...(result.nothingConfirmed ? { isError: true } : {}),
+      nextStep: result.customFieldsUnconfirmed
+        ? callToolInstruction(
+            'api_call_operation',
+            `with operation_id="list_custom_fields" and params {"location_id": ${input.location_id}, "filter[entity_slug]": "client"} to check each custom field’s API key (slug), type and options, then call clients_update again with corrected custom_fields`
+          )
+        : callToolInstruction(
+            'clients_get_card',
+            `${where} to see the card as stored`
+          ),
+    };
+  },
 });
 
 // ========== clients_get_visit_history ==========

@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 359,
-  "curatedCount": 137,
+  "curatedCount": 138,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -7143,6 +7143,17 @@
       "response": {
         "contentType": "application/json",
         "statusCode": "200"
+      },
+      "curation": {
+        "description": "Edit one client card: name, surname, patronymic, phone, email, gender, loyalty importance, personal discount, loyalty card, birthday, card note, SMS flags, tags and custom fields. Only the fields passed change.\n",
+        "domain": "clients",
+        "tier": "core",
+        "facets": [
+          "ops"
+        ],
+        "tool_name": "clients_update",
+        "write_allowed": false,
+        "notes": "Hand-written tool. The V1 edit requires name and phone, answers success for changes it drops (rights it does not check up front, foreign tag ids, any invalid custom field), and replaces the whole tag set, so the tool reads the card before and after the edit and reports each field.\n"
       }
     },
     {

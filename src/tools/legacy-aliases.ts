@@ -80,6 +80,9 @@ export const LEGACY_TOOL_ALIASES: Readonly<Record<string, readonly string[]>> =
       'settings_get_online_booking',
       'settings_get_appointment_calendar',
     ],
+    // The spec's operationId, called through tools_call_write (support
+    // report, 2026-12-14) before the card edit had a curated tool.
+    update_client: ['clients_update'],
   });
 
 /** A former argument name, its canonical name, and how its value changed. */
