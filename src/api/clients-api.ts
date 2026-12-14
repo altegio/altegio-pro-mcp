@@ -234,6 +234,44 @@ export interface ClientCard {
   last_changed_at: string | null;
 }
 
+/**
+ * A custom-field value to store: text, a number, a `YYYY-MM-DD` date, a
+ * `YYYY-MM-DD HH:MM:SS` date-time or a select option; a list for a field that
+ * takes several. `null` or `""` clears the field.
+ */
+export type ClientCustomFieldValue =
+  string | number | null | Array<string | number>;
+
+/**
+ * The fields of one client card a caller may change, in canonical names. An
+ * absent field is left as stored. Lifetime spend, the client-account balance,
+ * national ids and consent flags are not here: they have their own workflows
+ * or legal weight, and a card edit is not the place to rewrite them. Nor are
+ * the additional phone and the online-booking ban: the card read does not
+ * return them, so a change to them could not be confirmed.
+ */
+export interface ClientCardChanges {
+  name?: string;
+  surname?: string;
+  patronymic?: string;
+  phone?: string;
+  email?: string;
+  gender?: Gender;
+  importance?: Importance;
+  /** Personal discount, percent. */
+  discount?: number;
+  loyalty_card_number?: string;
+  /** `YYYY-MM-DD`. */
+  birth_date?: string;
+  comment?: string;
+  sms_birthday_greeting?: boolean;
+  sms_excluded_from_campaigns?: boolean;
+  /** The complete tag set after the change; omitted keeps the tags. */
+  tag_ids?: number[];
+  /** Keyed by the custom field's API key (slug). */
+  custom_fields?: Record<string, ClientCustomFieldValue>;
+}
+
 /** The legacy client-base list returns full cards in stable ascending id order. */
 export interface ClientProfilesQuery {
   location_id: number;
@@ -342,6 +380,17 @@ export interface ClientsApi {
     location_id: number;
     client_id: number;
   }): Promise<ClientCard>;
+  /**
+   * Store `changes` on one card and leave every other field as it is.
+   * `current` is the card as read just before, for whatever the source
+   * insists on receiving unchanged.
+   */
+  updateClientCard(query: {
+    location_id: number;
+    client_id: number;
+    changes: ClientCardChanges;
+    current: ClientCard;
+  }): Promise<void>;
   getVisitHistory(query: VisitHistoryQuery): Promise<VisitHistory>;
   lookupClients(query: ClientLookupQuery): Promise<ClientLookupRow[]>;
 }

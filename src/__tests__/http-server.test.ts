@@ -413,6 +413,7 @@ describe('HTTP server facet wiring, end to end', () => {
         'clients_list_profiles',
         'clients_lookup',
         'clients_search',
+        'clients_update',
         'clients_upload_file',
         'events_book_clients',
         'events_create',

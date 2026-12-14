@@ -16,13 +16,13 @@ the code disagree, which is how a surface change reaches a reviewer’s diff
 
 ## Counts
 
-**181 tools served (187 defined, 6 withheld from every view).**
+**182 tools served (188 defined, 6 withheld from every view).**
 
 | What | Count | Where |
 | --- | --- | --- |
-| Defined | 187 | 175 in `src/tools/definitions/*.tools.ts` + 12 in `src/tools/onboarding-registry.ts` |
+| Defined | 188 | 176 in `src/tools/definitions/*.tools.ts` + 12 in `src/tools/onboarding-registry.ts` |
 | Withheld from every view | 6 | `src/tools/disabled-tools.ts` (the report builder) |
-| **Served** | **181** | what some view serves; `stdio` lists all of it but the dispatcher, which only the compact listing lists |
+| **Served** | **182** | what some view serves; `stdio` lists all of it but the dispatcher, which only the compact listing lists |
 
 Served tools per category, in `tools/list` order:
 
@@ -32,7 +32,7 @@ Served tools per category, in `tools/list` order:
 | Analytics | 30 |
 | Appointments | 11 |
 | Auth | 2 |
-| Clients | 12 |
+| Clients | 13 |
 | Events | 15 |
 | Feedback | 1 |
 | Finance | 11 |
@@ -55,19 +55,19 @@ Served tools per category, in `tools/list` order:
 
 ## Views
 
-| View | Address | Lists (of 187 defined) | Reaches | `tools/list` bytes | Budget (used) | Reasons |
+| View | Address | Lists (of 188 defined) | Reaches | `tools/list` bytes | Budget (used) | Reasons |
 | --- | --- | --- | --- | --- | --- | --- |
-| `all` | stdio (no HTTP route) | 177 | 177 | 234,446 | — | all ×177, -off ×6, -cmp ×4 |
-| `default` | `/mcp` | 37 | 178 | 51,090 | 53,500 (95 %) | disp ×141, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
-| `full` | `/mcp/full` | 101 | 101 | 126,519 | 132,500 (95 %) | dflt ×97, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
-| `readonly` | `/mcp/readonly` | 92 | 92 | 124,481 | 130,500 (95 %) | ro ×92, -write ×83, -off ×6, -cmp ×4, -pwd ×2 |
-| `compact` | `/mcp/compact` | 37 | 178 | 51,090 | 53,500 (95 %) | disp ×141, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
-| `ops` | `/mcp/ops` | 53 | 53 | 71,428 | 74,500 (96 %) | - ×122, pfx ×27, rule ×23, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `catalog` | `/mcp/catalog` | 38 | 38 | 28,770 | 30,000 (96 %) | - ×137, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `finance` | `/mcp/finance` | 70 | 70 | 117,991 | 118,000 (100 %) | - ×105, pfx ×63, -off ×6, -cmp ×4, rule ×4, base ×3, -pwd ×2 |
-| `marketing` | `/mcp/marketing` | 24 | 24 | 32,918 | 34,500 (95 %) | - ×151, pfx ×20, -off ×6, -cmp ×4, base ×3, -pwd ×2, rule ×1 |
-| `analytics` | `/mcp/analytics` | 33 | 33 | 62,699 | 66,000 (95 %) | - ×142, pfx ×30, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `onboarding` | `/mcp/onboarding` | 15 | 15 | 12,821 | 13,500 (95 %) | - ×160, pfx ×12, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `all` | stdio (no HTTP route) | 178 | 178 | 237,298 | — | all ×178, -off ×6, -cmp ×4 |
+| `default` | `/mcp` | 37 | 179 | 51,090 | 53,500 (95 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `full` | `/mcp/full` | 102 | 102 | 129,371 | 132,500 (98 %) | dflt ×98, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
+| `readonly` | `/mcp/readonly` | 92 | 92 | 124,481 | 130,500 (95 %) | ro ×92, -write ×84, -off ×6, -cmp ×4, -pwd ×2 |
+| `compact` | `/mcp/compact` | 37 | 179 | 51,090 | 53,500 (95 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `ops` | `/mcp/ops` | 54 | 54 | 74,280 | 74,500 (100 %) | - ×122, pfx ×28, rule ×23, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `catalog` | `/mcp/catalog` | 38 | 38 | 28,770 | 30,000 (96 %) | - ×138, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `finance` | `/mcp/finance` | 70 | 70 | 117,991 | 118,000 (100 %) | - ×106, pfx ×63, -off ×6, -cmp ×4, rule ×4, base ×3, -pwd ×2 |
+| `marketing` | `/mcp/marketing` | 24 | 24 | 32,918 | 34,500 (95 %) | - ×152, pfx ×20, -off ×6, -cmp ×4, base ×3, -pwd ×2, rule ×1 |
+| `analytics` | `/mcp/analytics` | 33 | 33 | 62,699 | 66,000 (95 %) | - ×143, pfx ×30, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `onboarding` | `/mcp/onboarding` | 15 | 15 | 12,821 | 13,500 (95 %) | - ×161, pfx ×12, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
 
 `tools/list` bytes is the serialized result the view sends in the default
 deployment — what a host that loads the whole list pays on every connection,
@@ -236,6 +236,7 @@ after it is accepted, in the order `src/tools/registry.ts` checks them.
 | `clients_list_profiles` | `all` | `list` | `dflt` | `ro` | `list` | `pfx` | `-` | `-` | `-` | `-` | `-` | clients:read |
 | `clients_lookup` | `all` | `list` | `dflt` | `ro` | `list` | `pfx` | `-` | `-` | `-` | `-` | `-` | clients:read |
 | `clients_search` | `all` | `list` | `dflt` | `ro` | `list` | `pfx` | `-` | `-` | `-` | `-` | `-` | clients:read |
+| `clients_update` | `all` | `disp` | `dflt` | `-write` | `disp` | `pfx` | `-` | `-` | `-` | `-` | `-` | clients:write |
 | `clients_upload_file` | `all` | `disp` | `-low` | `-write` | `disp` | `pfx` | `-` | `-` | `-` | `-` | `-` | clients:write |
 
 ### Events
@@ -475,5 +476,5 @@ compact listing on `/mcp`. Two environment switches change it.
 
 `MCP_DEFAULT_VIEW=full` (a deployment that turns `/mcp` back): `/mcp` serves
 what the `/full` column shows, without the dispatcher, and refuses the rest
-with the addresses that serve it — 68 more tools listed, 4 fewer.
+with the addresses that serve it — 69 more tools listed, 4 fewer.
 

@@ -452,6 +452,7 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
   clients_get_segment_report: 'clients:read',
   clients_list_profiles: 'clients:read',
   clients_get_card: 'clients:read',
+  clients_update: 'clients:write',
   clients_get_visit_history: 'clients:read',
   clients_lookup: 'clients:read',
   clients_delete: 'clients:write',
