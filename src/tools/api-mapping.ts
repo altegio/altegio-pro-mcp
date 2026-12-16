@@ -551,12 +551,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Schedule
   // ==========================================
-  schedules_get: {
-    path: '/schedule/{location_id}/{team_member_id}/{start_date}/{end_date}',
-    method: 'get',
-    operationId: 'get_team_member_schedule',
-    pathParams: ['location_id', 'team_member_id', 'start_date', 'end_date'],
-  },
+  schedules_get: v3Mapping('getTeamMemberSchedule', {
+    queryParams: ['date_from', 'date_to'],
+  }),
   // create/update/schedules_delete all funnel through client.setSchedule, which
   // PUTs the modern /locations/{id}/team_members/schedule endpoint. NOTE: the backend
   // expects the per-entry key `staff_id`, not the `team_member_id` the spec

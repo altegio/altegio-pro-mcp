@@ -47,3 +47,38 @@ export function getTeamMember(
     }
   );
 }
+
+/** The most days one request for a schedule covers, both ends included. */
+export const MAX_SCHEDULE_DAYS = 92;
+
+export interface V3ScheduleDay {
+  date: string;
+  /** Working hours, `HH:MM` local time of the location; empty is a day off. */
+  intervals: Array<{ from: string; to: string }>;
+}
+
+/**
+ * The working schedule for a range of at most `MAX_SCHEDULE_DAYS`, in date
+ * order. Days the signed-in user may not look back to are left out.
+ */
+export async function getTeamMemberSchedule(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  range: { date_from: string; date_to: string }
+): Promise<V3ScheduleDay[]> {
+  const { days } = await callV3<{ days: V3ScheduleDay[] }>(
+    client,
+    'getTeamMemberSchedule',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      query: { date_from: range.date_from, date_to: range.date_to },
+    },
+    'read the schedule',
+    {
+      notFound:
+        'No such team member at this location, or the signed-in user may not see their schedule.',
+    }
+  );
+  return days;
+}

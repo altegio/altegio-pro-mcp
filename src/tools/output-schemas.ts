@@ -237,14 +237,25 @@ export const scheduleOutput = {
       type: 'array' as const,
       items: {
         type: 'object' as const,
-        properties: scheduleEntryProps,
-        required: ['date', 'slots', 'is_working'],
+        properties: {
+          date: strProp,
+          intervals: {
+            ...slotsProp,
+            description: 'Local time of the location; empty is a day off.',
+          },
+        },
+        required: ['date', 'intervals'],
       },
     },
-    // A long range is cut to the response budget and continues by date.
+    not_shown: {
+      type: 'array' as const,
+      description: 'Days Altegio did not return: unknown, not days off.',
+      items: entitySchema({ date_from: strProp, date_to: strProp }),
+    },
+    // A long range is read in parts and continues by date.
     pagination: windowPaginationOutput,
   },
-  required: ['items', 'pagination'],
+  required: ['items', 'not_shown', 'pagination'],
 };
 
 // ========== Single entity (CREATE/UPDATE) ==========

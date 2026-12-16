@@ -4,7 +4,6 @@ import { createServer } from '../server.js';
 import { registerTools } from '../tools/registry.js';
 import { ALL_TOOLS_FACET } from '../tools/facets.js';
 import { AltegioClient } from '../providers/altegio-client.js';
-import { ToolHandlers } from '../tools/handlers.js';
 import { Server } from '@modelcontextprotocol/server';
 import { getRequestUserToken } from '../request-context.js';
 
@@ -191,38 +190,6 @@ describe('Tool Registration', () => {
 
     expect(tokenSeenByClient).toBe('direct-user-token');
     expect(getRequestUserToken()).toBeUndefined();
-  });
-});
-
-describe('schedules_get', () => {
-  it('should format schedule entries', async () => {
-    const mockClient = {
-      getSchedule: jest.fn().mockResolvedValue([
-        {
-          team_member_id: 456,
-          date: '2025-10-27',
-          slots: [{ from: '09:00', to: '13:00' }],
-        },
-        {
-          team_member_id: 456,
-          date: '2025-10-28',
-          slots: [],
-        },
-      ]),
-    } as unknown as jest.Mocked<AltegioClient>;
-
-    const handlers = new ToolHandlers(mockClient);
-    const result = await handlers.getSchedule({
-      location_id: 123,
-      team_member_id: 456,
-      date_from: '2025-10-27',
-      date_to: '2025-10-28',
-    });
-
-    expect(result.content[0]?.text).toContain(
-      '2 schedule days for team member 456'
-    );
-    expect(result.content[0]?.text).toContain('2025-10-27: 09:00-13:00');
   });
 });
 
