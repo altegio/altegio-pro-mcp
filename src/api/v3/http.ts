@@ -5,7 +5,8 @@
  */
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { AltegioApiError } from '../../utils/errors.js';
-import { failureOfResponse, failureText, withFailure } from '../failure.js';
+import { failureFromBody, failureText, withFailure } from '../failure.js';
+import { v3Error, type V3Hints } from './errors.js';
 import {
   V3_OPERATIONS,
   type V3Operation,
@@ -62,15 +63,31 @@ async function jsonOf(response: Response): Promise<unknown> {
   }
 }
 
+/** A success answer without the data the call was made for. */
+function unusable(response: Response, context: string): AltegioApiError {
+  const failure = failureFromBody(response.status, undefined, response.headers);
+  return withFailure(
+    new AltegioApiError(
+      failureText(
+        `Altegio answered without the data needed to ${context}.`,
+        failure
+      ),
+      response.status
+    ),
+    failure
+  );
+}
+
 /**
  * Call one operation and return its JSON; `undefined` for an operation whose
- * success has no body. `context` completes "Altegio … while trying to …".
+ * success has no body. `context` completes "while trying to …".
  */
 export async function callV3<T>(
   client: V3Transport,
   op: V3OperationId,
   call: V3Call,
-  context: string
+  context: string,
+  hints?: V3Hints
 ): Promise<T> {
   const operation: V3Operation = V3_OPERATIONS[op];
   const response = await client.apiV3Request(
@@ -91,15 +108,15 @@ export async function callV3<T>(
     return undefined as T;
   }
   const body = await jsonOf(response);
-  if (response.ok && body !== null && typeof body === 'object') {
-    return body as T;
+  if (!response.ok) {
+    throw v3Error(response, body, {
+      method: operation.method,
+      context,
+      ...(hints ? { hints } : {}),
+    });
   }
-  const failure = failureOfResponse(response, body);
-  throw withFailure(
-    new AltegioApiError(
-      failureText(`Altegio did not ${context}.`, failure),
-      response.status
-    ),
-    failure
-  );
+  if (body === null || typeof body !== 'object') {
+    throw unusable(response, context);
+  }
+  return body as T;
 }
