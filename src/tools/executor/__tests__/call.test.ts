@@ -242,6 +242,20 @@ describe('api_call_operation', () => {
       ]);
     });
 
+    it('filters services by title on the route that documents it', async () => {
+      mockOk({ data: [] });
+
+      const result = await callOperation(client, 'list_services', {
+        location_id: 4564,
+        title: 'Haircut',
+      });
+
+      const url = new URL(fetchedUrl());
+      expect(url.pathname).toBe('/api/v1/locations/4564/services');
+      expect(url.searchParams.get('title')).toBe('Haircut');
+      expect(result.text).not.toContain('does not document');
+    });
+
     it('keeps the canonical route when a twin needs a path value the call lacks', async () => {
       mockOk({ data: [] });
 

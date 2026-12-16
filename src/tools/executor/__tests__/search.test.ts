@@ -91,7 +91,10 @@ describe('api_search_operations ranking', () => {
       limit: 10,
     });
     expect(shown.hits.some((h) => h.source === 'v3')).toBe(true);
-    expect(shown.hits.find((h) => h.source === 'v3')?.status).toBe('available');
+    expect(shown.hits.find((h) => h.source === 'v3')).toMatchObject({
+      status: 'available',
+      callable_by_executor: false,
+    });
   });
 
   it('finds live V2 operations without the preview flag or a version', () => {

@@ -34,8 +34,12 @@ is declared stable.
 
 - The operation catalog is rebuilt from the API reference at `164a7b3e`. It now
   marks 57 V3 operations as `available`. `api_call_operation` still calls V1 and
-  V2 reads only, and its refusal of a V3 operation now says whether the API
-  already serves it.
+  V2 reads only, and its refusal of a V3 read now says whether the API already
+  serves it. `api_search_operations` with `include_preview` marks V3 operations
+  as not callable (`callable_by_executor: false`).
+- `api_call_operation` with `list_services` and `title` filters by it: the call
+  takes the V1 route that documents the filter. It used to be forwarded to V2,
+  which does not document it.
 - Product and service operations describe the new `atg_code` and `nace_code`
   fields, and `create_location_service` is documented.
 
