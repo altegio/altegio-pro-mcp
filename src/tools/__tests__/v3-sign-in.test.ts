@@ -35,6 +35,7 @@ const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
   },
   service_categories_list: { location_id: 1 },
   services_delete: { location_id: 1, service_id: 2 },
+  services_list: { location_id: 1 },
   team_members_list: { location_id: 1 },
 };
 

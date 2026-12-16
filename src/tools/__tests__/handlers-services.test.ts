@@ -12,86 +12,10 @@ describe('ToolHandlers - Services CRUD', () => {
 
   beforeEach(() => {
     mockClient = {
-      getServices: jest.fn(),
       createService: jest.fn(),
       updateService: jest.fn(),
     } as unknown as jest.Mocked<AltegioClient>;
     handlers = new ToolHandlers(mockClient);
-  });
-
-  describe('getServices', () => {
-    it('projects V1 prices, active state, duration and team-member links without undefined text', async () => {
-      mockClient.getServices.mockResolvedValue([
-        {
-          id: 789,
-          title: 'Haircut',
-          category_id: 10,
-          price_min: 100,
-          price_max: 150,
-          duration: 3600,
-          active: 1,
-          staff: [{ id: 123, seance_length: 3600 }],
-        },
-      ] as Awaited<ReturnType<AltegioClient['getServices']>>);
-
-      const result = await handlers.getServices({ location_id: 456, page: 1 });
-
-      const text = result.content[0]?.text ?? '';
-      expect(text).toContain('price 100–150');
-      expect(text).toContain('60 min');
-      expect(text).toContain('active');
-      expect(text).toContain('team members 123');
-      expect(text).not.toContain('undefined');
-      // The title is free input typed at the location: fenced, not in our row.
-      const [ours, theirs] = text.split('\n\n');
-      expect(ours).toContain('- 789');
-      expect(ours).not.toContain('Haircut');
-      expect(theirs).toContain('service 789: Haircut');
-      expect(result.structuredContent).toMatchObject({
-        items: [
-          {
-            id: 789,
-            price_min: 100,
-            price_max: 150,
-            duration_seconds: 3600,
-            active: true,
-            team_members: [
-              { team_member_id: 123, session_length_seconds: 3600 },
-            ],
-          },
-        ],
-      });
-      expect(mockClient.getServices).toHaveBeenCalledWith(456);
-    });
-
-    it('reads a zero price_max as a fixed price and takes duration from the links', async () => {
-      mockClient.getServices.mockResolvedValue([
-        {
-          id: 1,
-          title: 'Highlights',
-          price_min: 1700,
-          price_max: 0,
-          staff: [
-            { id: 5, seance_length: 2700 },
-            { id: 6, seance_length: 3600 },
-          ],
-        },
-        { id: 2, title: 'Unlinked', price_min: 300, price_max: 300 },
-      ] as Awaited<ReturnType<AltegioClient['getServices']>>);
-
-      const result = await handlers.getServices({ location_id: 456, page: 1 });
-      const text = result.content[0]?.text ?? '';
-      expect(text).toContain('- 1 · price 1700 · 45 min–60 min by team member');
-      expect(text).not.toContain('1700–0');
-      expect(text).not.toContain('not reported');
-      expect(text).toContain('- 2 · price 300 · no team members linked');
-      expect(result.structuredContent).toMatchObject({
-        items: [
-          { id: 1, price_min: 1700, price_max: 1700, duration_seconds: null },
-          { id: 2, price_min: 300, price_max: 300, duration_seconds: null },
-        ],
-      });
-    });
   });
 
   describe('createService', () => {
@@ -264,82 +188,6 @@ function servicesRead(body: unknown, status = 200) {
       })
   );
 }
-
-describe('services_list link details (regression: 900 s and no Bill of Materials)', () => {
-  it('takes each link’s stored length and Bill of Materials from the location read', async () => {
-    const apiRequest = servicesRead({
-      success: true,
-      data: [
-        {
-          id: 13945130,
-          staff: [
-            { id: 5, seance_length: 7200, technological_card_id: 449598 },
-            { id: 6, seance_length: 3600, technological_card_id: 0 },
-          ],
-        },
-      ],
-    });
-    const client = {
-      getServices: jest.fn().mockResolvedValue([
-        {
-          id: 13945130,
-          title: 'Color',
-          staff: [
-            { id: 5, seance_length: 900 },
-            { id: 6, seance_length: 900 },
-          ],
-        },
-      ]),
-      apiRequest,
-    } as unknown as AltegioClient;
-
-    const result = await new ToolHandlers(client).getServices({
-      location_id: 456,
-      page: 1,
-    });
-
-    expect(apiRequest).toHaveBeenCalledWith('/locations/456/services');
-    expect(result.structuredContent).toMatchObject({
-      items: [
-        {
-          id: 13945130,
-          team_members: [
-            {
-              team_member_id: 5,
-              session_length_seconds: 7200,
-              technological_card_id: 449598,
-            },
-            {
-              team_member_id: 6,
-              session_length_seconds: 3600,
-              technological_card_id: null,
-            },
-          ],
-        },
-      ],
-    });
-    expect(result.content[0]?.text).not.toContain('could not be read');
-  });
-
-  it('keeps the list and says so when the link details cannot be read', async () => {
-    const client = {
-      getServices: jest
-        .fn()
-        .mockResolvedValue([
-          { id: 1, title: 'Cut', staff: [{ id: 5, seance_length: 900 }] },
-        ]),
-      apiRequest: servicesRead({ success: false }, 403),
-    } as unknown as AltegioClient;
-
-    const result = await new ToolHandlers(client).getServices({
-      location_id: 456,
-      page: 1,
-    });
-
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toContain('could not be read');
-  });
-});
 
 describe('services_update_team_member_link (regression: an omitted Bill of Materials was detached)', () => {
   const run = (client: AltegioClient, args: unknown) =>

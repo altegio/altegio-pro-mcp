@@ -408,13 +408,10 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Services
   // ==========================================
-  services_list: {
-    path: '/services/{location_id}',
-    method: 'get',
-    operationId: 'get_service_list',
-    pathParams: ['location_id'],
-    queryParams: ['page', 'count'],
-  },
+  // With service_id: `getService`, in multiApiMapping.
+  services_list: v3Mapping('listServices', {
+    queryParams: ['limit', 'cursor'],
+  }),
   services_create: {
     path: '/services/{location_id}',
     method: 'post',
@@ -1084,6 +1081,7 @@ export const apiMapping: Record<string, ApiMapping> = {
  */
 export const multiApiMapping: Record<string, ApiMapping[]> = {
   team_members_list: [v3Mapping('getTeamMember')],
+  services_list: [v3Mapping('getService', { queryParams: ['include[]'] })],
   // --- Visits, payments and finance (V1: V2 has none, V3 is planned) -------
   visits_get: [
     {

@@ -80,6 +80,26 @@ const v3List = (data: unknown[]): unknown => ({
   data,
 });
 
+/** A service of API v3 with someone else's text in every field that holds any. */
+const v3Service = {
+  id: 3,
+  object: 'service',
+  type: 'simple',
+  name: CANARY,
+  online_booking_name: `${CANARY} online`,
+  online_booking_description: CANARY,
+  category_id: 4,
+  chain_id: null,
+  duration_seconds: 3600,
+  weight: 0,
+  price_min_minor: 1000,
+  price_max_minor: 1000,
+  currency: 'EUR',
+  online_booking_enabled: true,
+  team_member_ids: [10],
+  package: null,
+};
+
 /** A V2 event document whose free text is the canary. */
 function eventDoc(single = false): unknown {
   const event = {
@@ -503,13 +523,13 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   services_list: {
-    what: 'service title and comment',
+    what: 'service name, online booking name and description',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/services\/1/,
-          body: ok(envelope([{ id: 3, title: CANARY, comment: CANARY }])),
+          match: /\/v3\/locations\/1\/services/,
+          body: v3List([v3Service]),
         },
       ],
     },

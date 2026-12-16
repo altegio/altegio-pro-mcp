@@ -1,8 +1,18 @@
 import { openWriteStep } from '../../utils/tool-call-observation.js';
 import {
-  paginationInput,
-  paginateCollection,
-  renderPage,
+  getServiceV3,
+  listServicesV3,
+  projectServiceDetailsV3,
+  projectServiceV3,
+  type ServiceView,
+} from '../../api/v3/services.js';
+import {
+  cursorInput,
+  cursorPagination,
+  emptyPageText,
+  onlyItem,
+  pageHeading,
+  refuseCursorWithId,
 } from '../pagination.js';
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
@@ -65,30 +75,30 @@ async function checkPrices(
 
 // ========== team member link details ==========
 
-/** What a team member ↔ service link stores. */
-interface LinkDetail {
-  seance_length: number | null;
-  technological_card_id: number | null;
-}
-
 function positiveInt(value: unknown): number | null {
   const n = typeof value === 'string' ? Number(value) : value;
   return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null;
 }
 
-async function readServicesData(
+/**
+ * The Bill of Materials of each team member's link to the service: team
+ * member id → its id, or null. API v3 does not have it.
+ */
+async function readLinkDetails(
   client: AltegioClient,
-  path: string,
-  what: string
-): Promise<unknown[]> {
-  const response = await client.apiRequest(path);
+  locationId: number,
+  serviceId: number
+): Promise<Map<number, number | null>> {
+  const response = await client.apiRequest(
+    `/locations/${locationId}/services/${serviceId}`
+  );
   const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
     const failure = failureOfResponse(response, body);
     throw withFailure(
       new AltegioApiError(
         failureText(
-          `Could not read ${what} (HTTP ${response.status}).`,
+          `Could not read the team member links of service ${serviceId} at location ${locationId} (HTTP ${response.status}).`,
           failure
         ),
         response.status,
@@ -97,77 +107,15 @@ async function readServicesData(
       failure
     );
   }
-  const data = (body as { data?: unknown } | undefined)?.data;
-  return Array.isArray(data) ? data : data ? [data] : [];
-}
-
-/** The links of each service: service id → team member id → link. */
-function linkDetails(
-  services: unknown[]
-): Map<number, Map<number, LinkDetail>> {
-  const result = new Map<number, Map<number, LinkDetail>>();
-  for (const raw of services) {
-    const service = (raw ?? {}) as { id?: unknown; staff?: unknown };
-    const serviceId = positiveInt(service.id);
-    if (serviceId === null || !Array.isArray(service.staff)) continue;
-    const links = new Map<number, LinkDetail>();
-    for (const rawLink of service.staff) {
-      const link = (rawLink ?? {}) as Record<string, unknown>;
-      const memberId = positiveInt(link.id);
-      if (memberId === null) continue;
-      links.set(memberId, {
-        seance_length: positiveInt(link.seance_length),
-        technological_card_id: positiveInt(link.technological_card_id),
-      });
-    }
-    result.set(serviceId, links);
+  const service = (body as { data?: { staff?: unknown } } | undefined)?.data;
+  const links = new Map<number, number | null>();
+  for (const raw of Array.isArray(service?.staff) ? service.staff : []) {
+    const link = (raw ?? {}) as Record<string, unknown>;
+    const memberId = positiveInt(link.id);
+    if (memberId === null) continue;
+    links.set(memberId, positiveInt(link.technological_card_id));
   }
-  return result;
-}
-
-/**
- * The session length and Bill of Materials of every link at the location. The
- * services list the other tools read reports a default 900 s for a link and
- * no Bill of Materials; the location's services read has the stored values.
- */
-async function readLinkDetails(
-  client: AltegioClient,
-  locationId: number,
-  serviceId?: number
-): Promise<Map<number, Map<number, LinkDetail>>> {
-  const path =
-    serviceId === undefined
-      ? `/locations/${locationId}/services`
-      : `/locations/${locationId}/services/${serviceId}`;
-  return linkDetails(
-    await readServicesData(
-      client,
-      path,
-      `the team member links of ${serviceId === undefined ? 'the services' : `service ${serviceId}`} at location ${locationId}`
-    )
-  );
-}
-
-/** The service with each link's stored length and Bill of Materials. */
-function withLinkDetails(
-  service: AltegioService,
-  details: Map<number, Map<number, LinkDetail>>
-): AltegioService {
-  const links = details.get(service.id);
-  if (!links || !service.staff) return service;
-  return {
-    ...service,
-    staff: service.staff.map((link) => {
-      const detail = links.get(link.id);
-      return detail
-        ? {
-            ...link,
-            seance_length: detail.seance_length ?? link.seance_length,
-            technological_card_id: detail.technological_card_id,
-          }
-        : link;
-    }),
-  };
+  return links;
 }
 
 /**
@@ -184,12 +132,6 @@ function servicePrice(service: AltegioService): {
   const max =
     min !== null && typeof upper === 'number' && upper > min ? upper : min;
   return { min, max };
-}
-
-function servicePriceText(service: AltegioService): string {
-  const { min, max } = servicePrice(service);
-  if (min === null) return 'price not set';
-  return max !== null && max !== min ? `price ${min}–${max}` : `price ${min}`;
 }
 
 /**
@@ -222,43 +164,8 @@ function minutes(seconds: number): string {
   return `${Math.round(seconds / 60)} min`;
 }
 
-function serviceDurationText(service: AltegioService): string | null {
-  const { min, max } = serviceDuration(service);
-  if (min === null || max === null) return null;
-  return min === max
-    ? minutes(min)
-    : `${minutes(min)}–${minutes(max)} by team member`;
-}
-
 /** At most this many linked team member ids on one text line. */
 const LINKED_IDS_SHOWN = 10;
-
-function serviceLine(service: AltegioService): string {
-  const links = (service.staff ?? []).map((link) => link.id);
-  const active =
-    service.active === undefined
-      ? null
-      : Number(service.active)
-        ? 'active'
-        : 'inactive';
-  const team =
-    links.length === 0
-      ? 'no team members linked'
-      : `team members ${links.slice(0, LINKED_IDS_SHOWN).join(', ')}` +
-        (links.length > LINKED_IDS_SHOWN
-          ? ` +${links.length - LINKED_IDS_SHOWN} more`
-          : '');
-  return [
-    `- ${service.id}`,
-    service.category_id ? `category ${service.category_id}` : null,
-    servicePriceText(service),
-    serviceDurationText(service),
-    active,
-    team,
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
-}
 
 function projectService(service: AltegioService) {
   const { min, max } = servicePrice(service);
@@ -281,11 +188,103 @@ function projectService(service: AltegioService) {
   };
 }
 
+/** `10 EUR`, `10–20 EUR`, `from 10 EUR`, `up to 20 EUR`, or null without a price. */
+function priceRange(
+  min: number | null,
+  max: number | null,
+  currency: string
+): string | null {
+  if (min === null) return max === null ? null : `up to ${max} ${currency}`;
+  if (max === null) return `from ${min} ${currency}`;
+  return min === max ? `${min} ${currency}` : `${min}–${max} ${currency}`;
+}
+
+function priceText({ price_min, price_max, currency }: ServiceView): string {
+  if (price_min === 0 && price_max === 0) return 'free';
+  const range = priceRange(price_min, price_max, currency);
+  return range === null ? 'price not set' : `price ${range}`;
+}
+
+function onlineBookingText(enabled: boolean): string {
+  return `online booking ${enabled ? 'on' : 'off'}`;
+}
+
+/** The service in one line of ours; what people typed goes to `serviceTexts`. */
+function serviceRow(service: ServiceView): string {
+  const ids = service.team_member_ids;
+  return [
+    `- ${service.id}`,
+    ...(service.type === 'package' ? ['package'] : []),
+    ...(service.category_id === null
+      ? []
+      : [`category ${service.category_id}`]),
+    priceText(service),
+    service.duration_seconds > 0
+      ? minutes(service.duration_seconds)
+      : 'no duration',
+    onlineBookingText(service.online_booking_enabled),
+    ids.length === 0
+      ? 'no team members linked'
+      : `team members ${ids.slice(0, LINKED_IDS_SHOWN).join(', ')}` +
+        (ids.length > LINKED_IDS_SHOWN
+          ? ` +${ids.length - LINKED_IDS_SHOWN} more`
+          : ''),
+    ...(service.chain_id === null
+      ? []
+      : [`managed by chain ${service.chain_id}`]),
+  ].join(' · ');
+}
+
+/** Names and the description, typed by the location's staff. */
+function serviceTexts(service: ServiceView): UntrustedField[] {
+  return [
+    { label: `service ${service.id} name`, value: service.name },
+    ...(service.online_booking_name === service.name
+      ? []
+      : [
+          {
+            label: `service ${service.id} online booking name`,
+            value: service.online_booking_name,
+          },
+        ]),
+    {
+      label: `service ${service.id} online booking description`,
+      value: service.online_booking_description,
+    },
+  ];
+}
+
+/** What only a read of one service adds, under its line. */
+function detailRows(
+  details: ReturnType<typeof projectServiceDetailsV3>,
+  currency: string
+): string[] {
+  const components = details.package?.components ?? [];
+  return [
+    ...(components.length === 0
+      ? []
+      : [
+          `  - package of services ${components.map((c) => c.service_id).join(', ')}`,
+        ]),
+    ...details.team_members.map((member) => {
+      const price = priceRange(member.price_min, member.price_max, currency);
+      return [
+        `  - team member ${member.team_member_id}`,
+        price === null ? 'no price of their own' : `price ${price}`,
+        member.duration_seconds === null
+          ? 'service duration'
+          : minutes(member.duration_seconds),
+        onlineBookingText(member.online_booking_enabled),
+      ].join(' · ');
+    }),
+  ];
+}
+
 export const getServicesTool = defineTool({
   name: 'services_list',
   category: 'Services',
   description:
-    'Services of a location: price, duration, category, active flag, linked team members. Paged by id with exact total.',
+    'Services of a location: price_min and price_max in currency (not cents), duration, category, online booking, team_member_ids. With service_id: one service with each team member’s own price and duration, and the content of a package. Paged by id: follow pagination.next_cursor.',
   annotations: {
     title: 'Get Services',
     readOnlyHint: true,
@@ -297,54 +296,60 @@ export const getServicesTool = defineTool({
       .int()
       .positive()
       .describe('ID of the location to get services for'),
-    ...paginationInput,
+    service_id: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('Read this one only, in detail.'),
+    ...cursorInput,
   }),
   outputSchema: servicesOutput,
   handler: async ({ input, client }) => {
-    const { location_id } = input;
-    const [listed, details] = await Promise.all([
-      client.getServices(location_id),
-      readLinkDetails(client, location_id).catch(() => null),
-    ]);
-    const all = details
-      ? listed.map((service) => withLinkDetails(service, details))
-      : listed;
-    const { items: page } = paginateCollection(all, input);
-
-    return renderPage({
-      input,
-      items: page,
-      total: all.length,
-      render: ({ items: services, pagination }) => {
-        const lines = [
-          `${services.length} of ${all.length} ${all.length === 1 ? 'service' : 'services'} at location ${location_id}, page ${pagination.page}` +
-            (pagination.next_page === null
-              ? ' (last page).'
-              : `; next: page=${pagination.next_page}, page_size=${pagination.page_size}.`),
-        ];
-        lines.push(...services.map(serviceLine));
-        if (!details) {
-          lines.push(
-            'The stored session length and Bill of Materials of each team member link could not be read: session lengths may show the 900 s default and technological_card_id null.'
+    const { location_id, service_id } = input;
+    refuseCursorWithId(input, 'service_id');
+    const page =
+      service_id === undefined
+        ? await listServicesV3(client, location_id, input)
+        : onlyItem(
+            await getServiceV3(client, location_id, service_id, 'team_members')
           );
+    const rows = page.data.map((service) => ({
+      view: projectServiceV3(service),
+      details:
+        service_id === undefined ? undefined : projectServiceDetailsV3(service),
+    }));
+    const structuredContent = {
+      items: rows.map(({ view, details }) => ({ ...view, ...details })),
+      pagination: cursorPagination(input.page_size, page),
+    };
+    if (rows.length === 0) {
+      return {
+        text: emptyPageText(
+          'No services found for this location.',
+          page,
+          input.cursor
+        ),
+        structuredContent,
+      };
+    }
+    const lines = [
+      pageHeading('service(s)', page, input.cursor),
+      ...rows.flatMap(({ view, details }) => [
+        serviceRow(view),
+        ...(details ? detailRows(details, view.currency) : []),
+      ]),
+    ];
+    return {
+      text: withUntrustedBlock(
+        lines.join('\n'),
+        rows.flatMap(({ view }) => serviceTexts(view)),
+        {
+          maxChars: 200,
         }
-        // A service title and its comment are typed by the location's staff,
-        // so they stay out of our rows and go in the untrusted block, by id.
-        const untrusted: UntrustedField[] = services.flatMap((service) => [
-          { label: `service ${service.id}`, value: service.title },
-          { label: `service ${service.id} comment`, value: service.comment },
-        ]);
-        return {
-          text: withUntrustedBlock(lines.join('\n'), untrusted, {
-            maxChars: 200,
-          }),
-          structuredContent: {
-            items: services.map(projectService),
-            pagination,
-          },
-        };
-      },
-    });
+      ),
+      structuredContent,
+    };
   },
 });
 
@@ -603,7 +608,7 @@ export const updateServiceTeamMemberTool = defineTool({
     // it when none is sent, so an omitted one is read and sent back.
     let technologicalCardId = input.technological_card_id;
     if (technologicalCardId === undefined) {
-      const details = await readLinkDetails(
+      const links = await readLinkDetails(
         client,
         input.location_id,
         input.service_id
@@ -615,14 +620,14 @@ export const updateServiceTeamMemberTool = defineTool({
         refusal.cause = error;
         throw refusal;
       });
-      const link = details.get(input.service_id)?.get(input.team_member_id);
-      if (!link) {
+      const billOfMaterials = links.get(input.team_member_id);
+      if (billOfMaterials === undefined) {
         throw new AltegioApiError(
           `Nothing was changed: team member ${input.team_member_id} is not linked to service ${input.service_id} at location ${input.location_id}; link them with services_link_team_member.`,
           404
         );
       }
-      technologicalCardId = link.technological_card_id;
+      technologicalCardId = billOfMaterials;
     }
     const saved = await client.updateServiceStaffAssignment(
       input.location_id,

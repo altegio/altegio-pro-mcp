@@ -221,7 +221,7 @@ describe('a write without a confirmation', () => {
 
   it('while a read is repeated after the same failure', async () => {
     serve({ GET: socketError('ECONNRESET') });
-    expectRefused(await call('services_list', { location_id: 1 }));
+    expectRefused(await call('appointments_list', { location_id: 1 }));
     expect(sent.filter((line) => line === sent[0]).length).toBeGreaterThan(1);
   });
 
@@ -287,9 +287,9 @@ describe('a write without a confirmation', () => {
 
   it('names the tool that shows the current state', async () => {
     serve({ POST: timeout });
-    const named = await call(probe(WRITE, 'services_list'), {});
+    const named = await call(probe(WRITE, 'appointments_list'), {});
     expect(nextStepOf(named)).toBe(
-      `${UNCONFIRMED} Read the current state with services_list before repeating the call; a blind repeat may create a duplicate.`
+      `${UNCONFIRMED} Read the current state with appointments_list before repeating the call; a blind repeat may create a duplicate.`
     );
     const unnamed = await call(probe(WRITE), {});
     expect(nextStepOf(unnamed)).toBe(
@@ -320,7 +320,7 @@ describe('a write without a confirmation', () => {
 describe('a read', () => {
   it('has no outcome after HTTP 504', async () => {
     serve({ GET: body(504, undefined) });
-    expectRefused(await call('services_list', { location_id: 1 }));
+    expectRefused(await call('appointments_list', { location_id: 1 }));
   });
 
   it('has no outcome when a read-only tool reads with POST', async () => {
