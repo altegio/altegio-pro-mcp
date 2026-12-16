@@ -8,7 +8,7 @@
  * legacy enum codes are mapped through `../../capabilities/clients/vocabulary.ts`.
  */
 import type { AltegioHttp } from '../altegio-http.js';
-import { callClients, callEnveloped } from './clients-http.js';
+import { callEnveloped } from './clients-http.js';
 import { buildFilterPayload } from '../../capabilities/clients/filters.js';
 import { ClientsInputError } from '../../capabilities/clients/errors.js';
 import {
@@ -29,8 +29,6 @@ import type {
   ClientProfile,
   ClientProfilesPage,
   ClientProfilesQuery,
-  ClientLookupQuery,
-  ClientLookupRow,
   ClientReactivationQuery,
   ClientReactivationSegment,
   ClientReport,
@@ -553,38 +551,6 @@ export class V1ClientsAdapter implements ClientsApi {
       next_to: nextTo,
       has_more: Boolean(nextFrom || nextTo),
     };
-  }
-
-  async lookupClients(query: ClientLookupQuery): Promise<ClientLookupRow[]> {
-    const limit = Math.max(1, Math.min(query.limit ?? 7, 25));
-    const params = new URLSearchParams({
-      name: query.query,
-      limit: String(limit),
-    });
-    const payload = await callClients(
-      this.http,
-      `/company/${query.location_id}/clients/autocomplete?${params.toString()}`,
-      { context: 'look up a client' }
-    );
-
-    // The autocomplete endpoint answers with a raw array (no envelope).
-    const rows = Array.isArray(payload)
-      ? payload
-      : Array.isArray((payload as { data?: unknown })?.data)
-        ? (payload as { data: unknown[] }).data
-        : [];
-
-    return rows
-      .filter(
-        (row): row is Record<string, unknown> =>
-          !!row && typeof row === 'object'
-      )
-      .map((row) => ({
-        id: asNumber(row.id) ?? 0,
-        name: asString(row.fullname) ?? asString(row.name),
-        phone: asString(row.phone),
-      }))
-      .filter((row) => row.id !== 0);
   }
 }
 

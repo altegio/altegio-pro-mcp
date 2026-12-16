@@ -1398,8 +1398,18 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
       args: { location_id: 1, query: 'an' },
       routes: [
         {
-          match: /\/company\/1\/clients\/autocomplete/,
-          body: ok([{ id: 9, fullname: CANARY, phone: '13155550178' }]),
+          match: /\/v3\/locations\/1\/clients\?/,
+          body: v3List([
+            {
+              id: 9,
+              object: 'client',
+              name: CANARY,
+              surname: CANARY,
+              patronymic: null,
+              phone: '+13155550178',
+              redacted_fields: [],
+            },
+          ]),
         },
       ],
     },

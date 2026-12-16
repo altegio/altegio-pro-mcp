@@ -698,14 +698,9 @@ export const apiMapping: Record<string, ApiMapping> = {
       'attendance',
     ],
   },
-  clients_lookup: {
-    path: '/company/{location_id}/clients/autocomplete',
-    method: 'get',
-    operationId: 'autocomplete_clients',
-    pathParams: ['location_id'],
-    queryParams: ['name', 'limit'],
-    source: 'extended',
-  },
+  clients_lookup: v3Mapping('listClients', {
+    queryParams: ['query', 'limit', 'cursor'],
+  }),
   clients_update: {
     path: '/client/{location_id}/{id}',
     method: 'put',

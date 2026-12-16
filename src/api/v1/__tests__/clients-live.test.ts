@@ -179,19 +179,6 @@ describeLive('client endpoints against an accessible location', () => {
     }
   }, 120_000);
 
-  it('records the autocomplete lookup', async () => {
-    const raw = await callClients(
-      httpFromClient(client),
-      `/company/${liveLocationId}/clients/autocomplete?name=a&limit=5`,
-      { context: 'record the autocomplete lookup' }
-    );
-    record('clients-autocomplete', raw);
-    const rows = Array.isArray(raw)
-      ? raw
-      : (raw as { data?: unknown } | null)?.data;
-    expect(Array.isArray(rows)).toBe(true);
-  }, 60_000);
-
   it('reads a universal reactivation audience without a loyalty program', async () => {
     const cutoff = new Date();
     cutoff.setUTCDate(cutoff.getUTCDate() - 90);

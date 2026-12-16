@@ -478,23 +478,3 @@ describe('V1ClientsAdapter.getVisitHistory', () => {
     expect(history.next_from).toBe('2026-01-05');
   });
 });
-
-describe('V1ClientsAdapter.lookupClients', () => {
-  it('reads the raw array and maps fullname to name', async () => {
-    const { api, calls } = adapter([
-      [/\/clients\/autocomplete/, 'clients-autocomplete'],
-    ]);
-    const rows = await api.lookupClients({
-      location_id: 4564,
-      query: 'James',
-      limit: 5,
-    });
-
-    expect(calls[0]!.path).toContain('name=James');
-    expect(calls[0]!.path).toContain('limit=5');
-    expect(rows).toEqual([
-      { id: 16, name: 'James Smith', phone: '13155550178' },
-      { id: 21, name: 'James Brown', phone: '13155550190' },
-    ]);
-  });
-});
