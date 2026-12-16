@@ -64,7 +64,12 @@ export async function unlinkServiceFromTeamMember(
       body: { [String(serviceId)]: null },
     },
     'unlink the team member from the service',
-    { notFound: NO_TEAM_MEMBER }
+    {
+      notFound: NO_TEAM_MEMBER,
+      // Altegio answers both cases alike and names no position.
+      forbidden:
+        'Either the position of the team member fixes their services, and then services are changed for the position in Altegio, or the signed-in user may not edit services of team members. Ask the user which it is; reconnecting does not help.',
+    }
   );
 }
 

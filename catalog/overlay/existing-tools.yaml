@@ -261,16 +261,9 @@ operations:
     tool_name: services_delete
     write_allowed: false
     notes: Hand-written tool with a confirmation.
-  updateTeamMemberServices:
-    domain: services
-    tier: core
-    facets: [catalog]
-    tool_name: services_unlink_team_member
-    write_allowed: false
-    notes: >
-      The curated tool only removes a link. Links are created and changed with
-      services_link_team_member and services_update_team_member_link, which
-      also carry the Bill of Materials that API v3 does not have.
+  # updateTeamMemberServices has no entry: an entry names one tool, and three
+  # tools change these links (services_link_team_member,
+  # services_update_team_member_link, services_unlink_team_member).
   create_service_category:
     domain: services
     tier: core

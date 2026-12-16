@@ -15,7 +15,7 @@ import {
 } from '../money.js';
 
 /** The ISO code, or an error: without it an amount has no meaning. */
-function knownCurrency(currency: string): string {
+export function knownCurrency(currency: string): string {
   if (typeof currency === 'string' && /^[A-Z]{3}$/.test(currency)) {
     return currency;
   }

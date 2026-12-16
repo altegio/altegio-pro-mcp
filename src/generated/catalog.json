@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 395,
-  "curatedCount": 151,
+  "curatedCount": 150,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -163,7 +163,7 @@
     },
     {
       "domain": "services",
-      "operations": 32
+      "operations": 31
     },
     {
       "domain": "settings",
@@ -179,7 +179,7 @@
     },
     {
       "domain": "team_members",
-      "operations": 23
+      "operations": 24
     },
     {
       "domain": "users",
@@ -68680,7 +68680,7 @@
       "tags": [
         "Team Members"
       ],
-      "domain": "services",
+      "domain": "team_members",
       "deprecated": false,
       "status": "available",
       "security": {
@@ -68859,16 +68859,6 @@
           ],
           "type": "object"
         }
-      },
-      "curation": {
-        "domain": "services",
-        "tier": "core",
-        "facets": [
-          "catalog"
-        ],
-        "tool_name": "services_unlink_team_member",
-        "write_allowed": false,
-        "notes": "The curated tool only removes a link. Links are created and changed with services_link_team_member and services_update_team_member_link, which also carry the Bill of Materials that API v3 does not have.\n"
       }
     },
     {

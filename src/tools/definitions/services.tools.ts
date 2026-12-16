@@ -370,7 +370,7 @@ export const updateServiceTool = defineTool({
   name: 'services_update',
   category: 'Services',
   description:
-    'Update a service: pass only changes. online_booking_enabled switches online booking for every linked team member; duration_seconds may change their durations too.',
+    'Update a service: pass only changes. online_booking_enabled switches online booking for every linked team member; duration_seconds may change their durations too. A new price of a package relinks its team members.',
   annotations: {
     title: 'Update Service',
     destructiveHint: false,
@@ -388,7 +388,7 @@ export const updateServiceTool = defineTool({
     price_min: priceArg
       .optional()
       .describe(
-        'In the location currency, not in cents. Alone it changes a fixed price; null: "up to price_max".'
+        'In the location currency, not in cents. Alone it changes a fixed price, but only the lower bound of a range; null: "up to price_max".'
       ),
     price_max: priceArg.optional().describe('null: "from price_min".'),
     ...onlineBookingTexts,
@@ -445,10 +445,11 @@ export const deleteServiceTool = defineTool({
         input.location_id,
         input.service_id
       );
-      return `service "${service.name}", id ${service.id}, linked to ${service.team_member_ids.length} team member(s), at location ${input.location_id}`;
+      // The ids come first: a long name is cut at the end.
+      return `service ${input.service_id} at location ${input.location_id}, linked to ${service.team_member_ids.length} team member(s): "${service.name}"`;
     },
     consequence:
-      'The service is removed from the location with every team-member link, and it leaves the packages that include it. Altegio refuses to delete a service managed by the chain or included in a membership with active auto-renewal. Appointments already booked are kept. To only take it off online booking, cancel here and call services_update with online_booking_enabled=false.',
+      'The service is removed from the location with every team-member link, and it leaves the packages that include it; they keep their price until someone edits them. Altegio refuses to delete a service managed by the chain or included in a membership with active auto-renewal. Appointments already booked are kept. To only take it off online booking, cancel here and call services_update with online_booking_enabled=false.',
   },
   handler: async ({ input, client }) => {
     await deleteServiceV3(client, input.location_id, input.service_id);
@@ -607,7 +608,8 @@ export const unlinkServiceTeamMemberTool = defineTool({
         getServiceV3(client, input.location_id, input.service_id),
         getTeamMember(client, input.location_id, input.team_member_id),
       ]);
-      return `${member.name} (id ${member.id}) from service "${service.name}" (id ${service.id}) at location ${input.location_id}`;
+      // The ids come first: a long name is cut at the end.
+      return `team member ${input.team_member_id} from service ${input.service_id} at location ${input.location_id}: ${member.name}, "${service.name}"`;
     },
     consequence:
       'They stop offering this service: the pair disappears from online booking and appointments_create rejects it with HTTP 400 "team member does not provide the selected services". Appointments already booked for the pair are kept.',

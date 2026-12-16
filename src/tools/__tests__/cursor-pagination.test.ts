@@ -365,6 +365,27 @@ describe('a retired argument on the way to a tool', () => {
     }
   );
 
+  it('gets every hint, however many arguments are missing', async () => {
+    const result = await client.callTool({
+      name: 'create_service',
+      arguments: {
+        company_id: 1,
+        title: 'Cut',
+        comment: 'Wash',
+        active: 1,
+        discount: 5,
+        prepaid: 'required',
+      },
+    });
+
+    const text = textOf(result as never);
+    for (const name of ['title', 'comment', 'active', 'discount', 'prepaid']) {
+      expect(text).toContain(`"${name}" is retired:`);
+    }
+    expect(text).toContain('`name`');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('gets the same hint through tools_call_read', async () => {
     const result = await client.callTool({
       name: 'tools_call_read',

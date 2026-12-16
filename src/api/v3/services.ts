@@ -7,10 +7,9 @@ import {
   AuthenticationError,
   LegacySignInError,
 } from '../../utils/errors.js';
-import type { V3Hints } from './errors.js';
 import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
 import { getLocationV3 } from './locations.js';
-import { majorFromMinor, minorFromMajor } from './money.js';
+import { knownCurrency, majorFromMinor, minorFromMajor } from './money.js';
 
 interface V3Price {
   /** Null with a maximum is "up to"; both bounds zero is free. */
@@ -156,12 +155,6 @@ export interface ServiceFields {
   online_booking_enabled?: boolean | undefined;
 }
 
-/** Altegio names its own fields in a refusal; the agent must not copy the unit. */
-const PRICE_HINT: V3Hints = {
-  invalid:
-    'Correct the fields listed below and retry. price_min_minor and price_max_minor are the arguments price_min and price_max: pass those in the location currency, not in minor units.',
-};
-
 /**
  * The currency a price is about to be written in. Even a whole number needs
  * it: 500 is 500 minor units in JPY and 50000 in EUR. When it cannot be read,
@@ -169,7 +162,7 @@ const PRICE_HINT: V3Hints = {
  */
 async function currencyOf(read: Promise<{ currency: string }>) {
   try {
-    return (await read).currency;
+    return knownCurrency((await read).currency);
   } catch (error) {
     // Signing in again comes first, whatever the read was for.
     if (
@@ -217,8 +210,7 @@ export async function createServiceV3(
       path: { location_id: locationId },
       body: { type: 'simple', ...bodyOf(fields, currency) },
     },
-    'create the service',
-    PRICE_HINT
+    'create the service'
   );
 }
 
@@ -248,7 +240,7 @@ export async function updateServiceV3(
       body,
     },
     'update the service',
-    { notFound: NO_SERVICE, ...(priced ? PRICE_HINT : {}) }
+    { notFound: NO_SERVICE }
   );
 }
 

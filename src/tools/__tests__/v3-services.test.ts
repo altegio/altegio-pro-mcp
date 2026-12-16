@@ -593,7 +593,7 @@ describe('services_create', () => {
 
     const text = result.content[0]?.text ?? '';
     expect(text).toContain('Use two zero bounds for a free service.');
-    expect(text).toContain('price_min');
+    expect(text).toContain('without _minor');
     expect(text).toContain('not in minor units');
   });
 
@@ -604,6 +604,23 @@ describe('services_create', () => {
     expect(result.structuredContent).toMatchObject({
       error: { http_status: 200, outcome: 'unknown' },
     });
+  });
+
+  it('does not speak of price units when another field is refused', async () => {
+    const { result } = await create({}, [
+      location('EUR'),
+      problem(422, 'validation_failed', 'Validation failed', [
+        {
+          source: 'body',
+          pointer: '/online_booking_enabled',
+          code: 'invalid_value',
+          message: 'Not in the plan of the location.',
+        },
+      ]),
+    ]);
+
+    expect(result.content[0]?.text).toContain('Correct the fields');
+    expect(result.content[0]?.text).not.toContain('minor units');
   });
 
   it('does not call a lost answer a failure', async () => {
@@ -723,6 +740,17 @@ describe('services_update', () => {
     expect(one[1]!.body).toEqual({ price_min_minor: 500 });
   });
 
+  it.each([{ price_max: null }, { price_min: 5 }])(
+    'does not write %p when the currency cannot be read',
+    async (price) => {
+      const { result, sent } = await update(price, [service('')]);
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('Nothing was changed');
+      expect(sent).toHaveLength(1);
+    }
+  );
+
   it('does not write when the service cannot be read', async () => {
     const { result, sent } = await update({ price_min: 5 }, [
       problem(404, 'resource_not_found', 'Not found'),
@@ -779,6 +807,24 @@ describe('services_update', () => {
     expect(sent).toEqual([]);
   });
 
+  it('does not ask to correct a field that cannot be changed', async () => {
+    const { result } = await update({ name: 'B' }, [
+      problem(422, 'validation_failed', 'Validation failed', [
+        {
+          source: 'body',
+          pointer: '/name',
+          code: 'field_immutable',
+          message: 'The chain manages this field.',
+        },
+      ]),
+    ]);
+
+    const text = result.content[0]?.text ?? '';
+    expect(text).toContain('cannot be changed here');
+    expect(text).toContain('The chain manages this field.');
+    expect(text).not.toContain('Correct the fields');
+  });
+
   it('lists the fields the user may not change', async () => {
     const { result } = await update({ name: 'B', category_id: 7 }, [
       problem(403, 'permission_denied', 'Some fields may not be changed', [
@@ -803,5 +849,6 @@ describe('services_update', () => {
     expect(description).toContain('online_booking_enabled');
     expect(description).toContain('every linked team member');
     expect(description).toContain('duration_seconds');
+    expect(description).toContain('price of a package');
   });
 });

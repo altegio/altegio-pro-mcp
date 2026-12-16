@@ -104,15 +104,24 @@ describe('services_delete', () => {
 
     expect(asked).toEqual([`GET ${SERVICE}`]);
     expect(question).toContain(
-      'service "Haircut", id 7, linked to 2 team member(s), at location 1'
+      'service 7 at location 1, linked to 2 team member(s): "Haircut"'
     );
     expect(question).toContain(
-      'The service is removed from the location with every team-member link, and it leaves the packages that include it. Altegio refuses to delete a service managed by the chain or included in a membership with active auto-renewal. Appointments already booked are kept. To only take it off online booking, cancel here and call services_update with online_booking_enabled=false.'
+      'The service is removed from the location with every team-member link, and it leaves the packages that include it; they keep their price until someone edits them. Altegio refuses to delete a service managed by the chain or included in a membership with active auto-renewal. Appointments already booked are kept. To only take it off online booking, cancel here and call services_update with online_booking_enabled=false.'
     );
     expect(urls(written)).toEqual([`DELETE ${SERVICE}`]);
     expect(written[0]!.body).toBeUndefined();
     expect(answer.isError).not.toBe(true);
     expect(textOf(answer)).toContain('Deleted service 7 from location 1.');
+  });
+
+  it('keeps the ids in the question when the name is very long', async () => {
+    const { question } = await askThenRun('services_delete', args, [
+      { body: { ...(haircut.body as object), name: 'x'.repeat(300) } },
+      { status: 204 },
+    ]);
+
+    expect(question).toContain('service 7 at location 1');
   });
 
   it('asks by id when the service cannot be read', async () => {
@@ -179,7 +188,7 @@ describe('services_unlink_team_member', () => {
 
     expect([...asked].sort()).toEqual([`GET ${SERVICE}`, `GET ${MEMBER}`]);
     expect(question).toContain(
-      'Ann (id 5) from service "Haircut" (id 7) at location 1'
+      'team member 5 from service 7 at location 1: Ann, "Haircut"'
     );
     expect(question).toContain('They stop offering this service');
     expect(urls(written)).toEqual([`PATCH ${MEMBER}/services`]);
@@ -221,13 +230,42 @@ describe('services_unlink_team_member', () => {
     expect(textOf(result)).toContain('No such team member at this location');
   });
 
-  it('passes on a refusal of strict position binding', async () => {
+  it('names the position when the refusal may come from it', async () => {
+    // What Altegio answers when the position fixes the services: the same for
+    // an owner, and without a word about the position.
     const { result } = await callV3Tool(tool, args, [
-      problem(403, 'permission_denied', 'Services follow the position.'),
+      {
+        status: 403,
+        body: {
+          status: 403,
+          code: 'permission_denied',
+          detail: 'Permission denied.',
+          errors: [
+            {
+              source: 'body',
+              pointer: '/7',
+              code: 'permission_denied',
+              message: 'The token subject is not allowed to change /7.',
+            },
+          ],
+        },
+      },
     ]);
 
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('Services follow the position.');
+    expect(textOf(result)).toContain(
+      'the position of the team member fixes their services'
+    );
+    expect(textOf(result)).not.toContain('Ask a location owner to grant it');
+  });
+
+  it('keeps the advice for an access that was not granted', async () => {
+    const { result } = await callV3Tool(tool, args, [
+      problem(403, 'missing_scope', 'Missing scope'),
+    ]);
+
+    expect(textOf(result)).toContain('Reconnect Altegio');
+    expect(textOf(result)).not.toContain('position');
   });
 
   it('does not call a lost answer a failure', async () => {
