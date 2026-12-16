@@ -251,3 +251,21 @@ export async function updateServiceV3(
     { notFound: NO_SERVICE, ...(priced ? PRICE_HINT : {}) }
   );
 }
+
+/** Delete a service. */
+export function deleteServiceV3(
+  client: V3Transport,
+  locationId: number,
+  serviceId: number
+): Promise<void> {
+  return callV3<void>(
+    client,
+    'deleteService',
+    { path: { location_id: locationId, service_id: serviceId } },
+    'delete the service',
+    {
+      notFound:
+        'Not found: it may have been deleted earlier, or the id is wrong.',
+    }
+  );
+}

@@ -132,11 +132,6 @@ export const V3_PENDING: Readonly<
     operations: ['listServiceCategories', 'updateServiceCategory'],
     release: 3,
   },
-  services_delete: { operations: ['getService', 'deleteService'], release: 3 },
-  services_unlink_team_member: {
-    operations: ['getService', 'getTeamMember', 'updateTeamMemberServices'],
-    release: 3,
-  },
   locations_list: {
     operations: ['listAccessibleResources', 'getLocation'],
     release: 4,

@@ -439,12 +439,7 @@ export const apiMapping: Record<string, ApiMapping> = {
       'online_booking_enabled',
     ],
   }),
-  services_delete: {
-    path: '/services/{location_id}/{service_id}',
-    method: 'delete',
-    operationId: 'delete_service',
-    pathParams: ['location_id', 'service_id'],
-  },
+  services_delete: v3Mapping('deleteService'),
 
   // ==========================================
   // Service ↔ Team Member links
@@ -471,12 +466,8 @@ export const apiMapping: Record<string, ApiMapping> = {
     pathParams: ['location_id', 'service_id', 'team_member_id'],
     bodyParams: ['seance_length', 'technological_card_id'],
   },
-  services_unlink_team_member: {
-    path: '/locations/{location_id}/services/{service_id}/team_members/{team_member_id}',
-    method: 'delete',
-    operationId: 'remove_service_from_team_member',
-    pathParams: ['location_id', 'service_id', 'team_member_id'],
-  },
+  // The body is keyed by service id; null removes the link.
+  services_unlink_team_member: v3Mapping('updateTeamMemberServices'),
 
   // ==========================================
   // Service Categories
@@ -1078,6 +1069,12 @@ export const multiApiMapping: Record<string, ApiMapping[]> = {
   services_list: [v3Mapping('getService', { queryParams: ['include[]'] })],
   services_create: [v3Mapping('getLocation')],
   services_update: [v3Mapping('getService')],
+  // Both name their target in the confirmation.
+  services_delete: [v3Mapping('getService')],
+  services_unlink_team_member: [
+    v3Mapping('getService'),
+    v3Mapping('getTeamMember'),
+  ],
   // --- Visits, payments and finance (V1: V2 has none, V3 is planned) -------
   visits_get: [
     {

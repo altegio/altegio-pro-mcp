@@ -1,6 +1,9 @@
 /** Team members of a location in API v3. */
 import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
 
+const NO_TEAM_MEMBER =
+  'No such team member at this location: deleted, or the id is wrong.';
+
 export interface V3TeamMember {
   id: number;
   name: string;
@@ -41,10 +44,27 @@ export function getTeamMember(
     'getTeamMember',
     { path: { location_id: locationId, team_member_id: teamMemberId } },
     'read the team member',
+    { notFound: NO_TEAM_MEMBER }
+  );
+}
+
+/** Remove the link to a service; also succeeds when there is none. */
+export async function unlinkServiceFromTeamMember(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  serviceId: number
+): Promise<void> {
+  await callV3(
+    client,
+    'updateTeamMemberServices',
     {
-      notFound:
-        'No such team member at this location: deleted, or the id is wrong.',
-    }
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      // A merge patch keyed by service id: null removes the link.
+      body: { [String(serviceId)]: null },
+    },
+    'unlink the team member from the service',
+    { notFound: NO_TEAM_MEMBER }
   );
 }
 

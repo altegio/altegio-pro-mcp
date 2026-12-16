@@ -1,6 +1,7 @@
 import { openWriteStep } from '../../utils/tool-call-observation.js';
 import {
   createServiceV3,
+  deleteServiceV3,
   getServiceV3,
   listServicesV3,
   projectServiceDetailsV3,
@@ -8,6 +9,10 @@ import {
   updateServiceV3,
   type ServiceView,
 } from '../../api/v3/services.js';
+import {
+  getTeamMember,
+  unlinkServiceFromTeamMember,
+} from '../../api/v3/team-members.js';
 import {
   cursorInput,
   cursorPagination,
@@ -418,7 +423,7 @@ export const deleteServiceTool = defineTool({
   name: 'services_delete',
   category: 'Services',
   description:
-    'Delete a service; to hide it use services_update with active=false.',
+    'Delete a service; to hide it from online booking use services_update with online_booking_enabled=false.',
   annotations: {
     title: 'Delete Service',
     destructiveHint: true,
@@ -427,30 +432,28 @@ export const deleteServiceTool = defineTool({
   },
   verifyWith: 'services_list',
   input: z.object({
-    location_id: z.number().int().positive().describe('Location ID'),
-    service_id: z.number().int().positive().describe('Service ID to delete'),
+    location_id: locationIdArg,
+    service_id: serviceIdArg,
   }),
   confirm: {
     action: 'Delete service',
     target: (input) =>
       `service ${input.service_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const service = await client.getService(
+      const service = await getServiceV3(
+        client,
         input.location_id,
         input.service_id
       );
-      const links = service.staff?.length;
-      const linked =
-        links === undefined ? '' : `, linked to ${links} team member(s)`;
-      return `service "${service.title}", id ${service.id}${linked}, at location ${input.location_id}`;
+      return `service "${service.name}", id ${service.id}, linked to ${service.team_member_ids.length} team member(s), at location ${input.location_id}`;
     },
     consequence:
-      'The service is removed from the location together with every team-member link and its place in the online-booking menu. Appointments already booked keep the service name they were booked with. To merely take it off sale instead, cancel here and call services_update with active=0.',
+      'The service is removed from the location with every team-member link, and it leaves the packages that include it. Altegio refuses to delete a service managed by the chain or included in a membership with active auto-renewal. Appointments already booked are kept. To only take it off online booking, cancel here and call services_update with online_booking_enabled=false.',
   },
   handler: async ({ input, client }) => {
-    await client.deleteService(input.location_id, input.service_id);
+    await deleteServiceV3(client, input.location_id, input.service_id);
     return {
-      text: `Successfully deleted service ${input.service_id} from location ${input.location_id}`,
+      text: `Deleted service ${input.service_id} from location ${input.location_id}.`,
     };
   },
 });
@@ -600,27 +603,24 @@ export const unlinkServiceTeamMemberTool = defineTool({
     target: (input) =>
       `team member ${input.team_member_id} from service ${input.service_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const [service, staff] = await Promise.all([
-        client.getService(input.location_id, input.service_id),
-        client.getStaff(input.location_id),
+      const [service, member] = await Promise.all([
+        getServiceV3(client, input.location_id, input.service_id),
+        getTeamMember(client, input.location_id, input.team_member_id),
       ]);
-      const member = staff.find(
-        (candidate) => candidate.id === input.team_member_id
-      );
-      if (!member) return undefined;
-      return `${member.name} (id ${member.id}) from service "${service.title}" (id ${service.id}) at location ${input.location_id}`;
+      return `${member.name} (id ${member.id}) from service "${service.name}" (id ${service.id}) at location ${input.location_id}`;
     },
     consequence:
       'They stop offering this service: the pair disappears from online booking and appointments_create rejects it with HTTP 400 "team member does not provide the selected services". Appointments already booked for the pair are kept.',
   },
   handler: async ({ input, client }) => {
-    await client.removeServiceFromStaff(
+    await unlinkServiceFromTeamMember(
+      client,
       input.location_id,
-      input.service_id,
-      input.team_member_id
+      input.team_member_id,
+      input.service_id
     );
     return {
-      text: `Unlinked team member ${input.team_member_id} from service ${input.service_id}`,
+      text: `Team member ${input.team_member_id} is not linked to service ${input.service_id} now.`,
     };
   },
 });
