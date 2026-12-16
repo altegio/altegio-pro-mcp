@@ -6,6 +6,28 @@ is declared stable.
 
 ## [Unreleased]
 
+### Fixed — analytics guidance on the report builder and three metrics
+
+- The coverage resource and the playbook no longer read as if Altegio had no
+  report builder. They say that this server has no report-builder tools and
+  that Altegio's report builder is served by the separate Altegio Analytics
+  MCP server for locations where it is enabled: when its tools (such as
+  `run_analytics_query`) are in the session, a table or dimension the curated
+  reports lack comes from there, with the source of each number stated. The
+  server instructions and the withheld report-builder tools are unchanged.
+- `analytics_get_client_retention`, `analytics_get_team_member_sales` and
+  `analytics_get_revenue_leakage` now carry `counting_rules`: retention is
+  the share of clients who came in the lost-client threshold days before the
+  period and came again in it; team-member revenue adds client-account
+  payments that the report total leaves out, and omits deleted team members
+  and those dismissed before the period; a leakage unpaid appointment is an
+  arrived one not marked paid in full, its amount is the full booked value
+  rather than the unpaid part, and counts are complete only when
+  `coverage.complete` is true.
+- The attendance rate is no longer described as the inverse of the no-show
+  share: its base is every non-deleted appointment, waiting and confirmed
+  ones included.
+
 ### Added — edit a client card (`clients_update`)
 
 - `clients_update` changes one client card: name, surname, patronymic, phone,

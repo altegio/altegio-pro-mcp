@@ -373,7 +373,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'attendance_rate_percent',
     name: 'Attendance rate',
     definition:
-      'Share of appointments the client actually attended, the inverse of the no-show share. The visit_status breakdown counts non-deleted appointments only, so it has no cancelled slice.',
+      'Share of appointments the client actually attended: the arrived slice of the visit_status breakdown, whose base is every non-deleted appointment of the period in any visit status, waiting and confirmed included, rounded to 0.1. It equals 100 minus the no-show share only when the split has no waiting, confirmed or other slice. The breakdown counts non-deleted appointments only, so it has no cancelled slice.',
     field: 'breakdown[].share_percent',
     rule: 'Each slice’s share of its split; in the visit-status split, which counts non-deleted appointments only, the arrived slice is the attendance rate.',
     tool: 'analytics_get_appointments_breakdown',
