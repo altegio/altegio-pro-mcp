@@ -30,7 +30,7 @@ import {
   type FacetIndex,
 } from './facets.js';
 import { addressesServing, listView } from './listing.js';
-import { withNextStep, type ToolResult } from './tool-result.js';
+import { splitRetired, withNextStep, type ToolResult } from './tool-result.js';
 import {
   ELICITATION_TIMEOUT_MS,
   ElicitationTimeout,
@@ -316,18 +316,25 @@ function unknownToolResult(
  * The answer to a former tool name whose arguments, translated to its
  * replacement's names, still do not fit: what to change, in the replacement's
  * argument names only. An argument the replacement does not take is counted,
- * never named — it is caller text, not one of our fixed strings.
+ * never named — it is caller text, not one of our fixed strings — unless the
+ * replacement retired it: then its hint says what to pass instead.
  */
 function legacyArgumentsResult(
   requested: string,
   target: string,
-  issues: ZodError['issues']
+  issues: ZodError['issues'],
+  retired?: Readonly<Record<string, string>>
 ): ToolResult {
   const problems: string[] = [];
   let unknown = 0;
   for (const issue of issues) {
     if (issue.code === 'unrecognized_keys') {
-      unknown += issue.keys.length;
+      const keys = splitRetired(
+        issue.keys,
+        issue.path.length === 0 ? retired : undefined
+      );
+      problems.push(...keys.hints);
+      unknown += keys.unknown.length;
     } else if (
       issue.code === 'too_big' &&
       issue.path.length === 1 &&
@@ -540,6 +547,10 @@ export function registerTools(
     factoryTools.map((tool) => [tool.meta.name, tool.inputIssues])
   );
 
+  const retiredOf = new Map(
+    factoryTools.map((tool) => [tool.meta.name, tool.meta.retired])
+  );
+
   // Destructive tools that require a human confirmation before they run. The
   // gate is enforced here and nowhere else: this is the only code path that
   // has both the MCP `Server` (to send `elicitation/create`) and the id of the
@@ -706,7 +717,12 @@ export function registerTools(
       if (aliasIssues) {
         call.errorClass = 'validation';
         call.validation = summarizeIssues(aliasIssues);
-        return legacyArgumentsResult(requested, name, aliasIssues);
+        return legacyArgumentsResult(
+          requested,
+          name,
+          aliasIssues,
+          retiredOf.get(name)
+        );
       }
 
       // Scope check before anything else the call does. It precedes the

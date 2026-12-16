@@ -95,6 +95,12 @@ export interface ToolDefinition<T extends ZodType> {
    */
   confirm?: ConfirmationSpec<z.infer<T>>;
   /**
+   * Arguments the tool no longer takes → what to do instead, as a sentence.
+   * Hosts keep old tool lists, so such a call is refused with this hint before
+   * anything is sent. A list read by cursor gets one for `page` by itself.
+   */
+  retired?: Readonly<Record<string, string>>;
+  /**
    * For a write: the read-only tool that shows whether it was saved. Named to
    * the agent when Altegio did not confirm the write.
    */
@@ -174,16 +180,22 @@ function inputJsonSchema(
   };
 }
 
-/** Says that a first page was served smaller than asked, and how to read on. */
-function pageSizeCapNotice(cap: PageSizeCap): ToolContent {
+/** Says that a page was served smaller than asked, and how to read on. */
+function pageSizeCapNotice(cap: PageSizeCap, byCursor: boolean): ToolContent {
   return {
     type: 'text',
     text:
       `page_size ${cap.requested} is above this tool's maximum of ${cap.served}, ` +
       `so this page holds up to ${cap.served} items. Read on with ` +
-      'pagination.next_page and pagination.page_size from this result.',
+      (byCursor
+        ? 'pagination.next_cursor from this result as cursor.'
+        : 'pagination.next_page and pagination.page_size from this result.'),
   };
 }
+
+/** What replaced the page number of a list that now continues by cursor. */
+const PAGE_RETIRED =
+  'results are read by cursor. Pass pagination.next_cursor as cursor.';
 
 export function defineTool<T extends ZodType>(
   def: ToolDefinition<T>
@@ -192,9 +204,16 @@ export function defineTool<T extends ZodType>(
   // dropping them before a mutation. Nested adapter payloads keep their schemas.
   const schema =
     def.input instanceof z.ZodObject ? def.input.strict() : def.input;
+  const inputKeys = acceptedKeysAt(schema, []) ?? [];
+  const byCursor = inputKeys.includes('cursor') && !inputKeys.includes('page');
+  const retired = {
+    ...(byCursor ? { page: PAGE_RETIRED } : {}),
+    ...def.retired,
+  };
   /**
    * The arguments as the schema should judge them: the confirmation token
-   * removed (the handler never sees it), id digit strings turned into ids and
+   * removed (the handler never sees it), `page: 1` of a cached schema dropped
+   * from a list that continues by cursor, id digit strings turned into ids and
    * an oversized first page lowered to the ceiling (`cap` says so).
    */
   const prepared = (args: unknown): { value: unknown; cap?: PageSizeCap } => {
@@ -207,6 +226,16 @@ export function defineTool<T extends ZodType>(
     ) {
       const rest = { ...(input as Record<string, unknown>) };
       delete rest[CONFIRMATION_TOKEN_ARG];
+      input = rest;
+    }
+    if (
+      byCursor &&
+      input &&
+      typeof input === 'object' &&
+      (input as { page?: unknown }).page === 1
+    ) {
+      const { page: _first, ...rest } = input as Record<string, unknown>;
+      void _first;
       input = rest;
     }
     return capPageSize(schema, coerceIdStrings(schema, input));
@@ -269,7 +298,7 @@ export function defineTool<T extends ZodType>(
             const result: PendingToolResult = {
               content: [
                 { type: 'text' as const, text },
-                ...(cap ? [pageSizeCapNotice(cap)] : []),
+                ...(cap ? [pageSizeCapNotice(cap, byCursor)] : []),
                 ...(extraContent ?? []),
               ],
             };
@@ -287,11 +316,12 @@ export function defineTool<T extends ZodType>(
           },
           {
             acceptedKeysAt: acceptedKeys,
+            retired,
             readOnly: def.annotations?.readOnlyHint === true,
             ...(def.verifyWith ? { verifyWith: def.verifyWith } : {}),
           }
         ),
 
-    meta: { ...def, requiredScopes: requiredScopesFor(def.name) },
+    meta: { ...def, retired, requiredScopes: requiredScopesFor(def.name) },
   };
 }

@@ -4,7 +4,7 @@
  * only callers, so no tool builds a v3 address itself.
  */
 import type { AltegioClient } from '../../providers/altegio-client.js';
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { failureFromBody, failureText, withFailure } from '../failure.js';
 import { v3Error, type V3Hints } from './errors.js';
 import {
@@ -78,18 +78,14 @@ function unusable(response: Response, context: string): AltegioApiError {
   );
 }
 
-/**
- * Call one operation and return its JSON; `undefined` for an operation whose
- * success has no body. `context` completes "while trying to …".
- */
-export async function callV3<T>(
+/** Send one operation; the answer is a success, its JSON still unchecked. */
+async function exchange(
   client: V3Transport,
-  op: V3OperationId,
+  operation: V3Operation,
   call: V3Call,
   context: string,
   hints?: V3Hints
-): Promise<T> {
-  const operation: V3Operation = V3_OPERATIONS[op];
+): Promise<{ response: Response; body: unknown }> {
   const response = await client.apiV3Request(
     pathOf(operation, call),
     {
@@ -105,18 +101,108 @@ export async function callV3<T>(
   );
   if (response.ok && operation.noContent) {
     await response.body?.cancel().catch(() => undefined);
-    return undefined as T;
+    return { response, body: undefined };
   }
   const body = await jsonOf(response);
-  if (!response.ok) {
-    throw v3Error(response, body, {
-      method: operation.method,
-      context,
-      ...(hints ? { hints } : {}),
-    });
-  }
-  if (body === null || typeof body !== 'object') {
+  if (response.ok) return { response, body };
+  throw v3Error(response, body, {
+    method: operation.method,
+    context,
+    ...(hints ? { hints } : {}),
+  });
+}
+
+/**
+ * Call one operation and return its JSON; `undefined` for an operation whose
+ * success has no body. `context` completes "while trying to …".
+ */
+export async function callV3<T>(
+  client: V3Transport,
+  op: V3OperationId,
+  call: V3Call,
+  context: string,
+  hints?: V3Hints
+): Promise<T> {
+  const operation: V3Operation = V3_OPERATIONS[op];
+  const { response, body } = await exchange(
+    client,
+    operation,
+    call,
+    context,
+    hints
+  );
+  if (!operation.noContent && (body === null || typeof body !== 'object')) {
     throw unusable(response, context);
   }
   return body as T;
+}
+
+/** Whether the rows and the way to the next page are both there. */
+function isEnvelope(body: unknown): body is V3Envelope<unknown> {
+  const page = body as Partial<V3Envelope<unknown>> | null | undefined;
+  return (
+    Array.isArray(page?.data) &&
+    (page.has_more === false ||
+      (page.has_more === true &&
+        typeof page.next_cursor === 'string' &&
+        page.next_cursor !== ''))
+  );
+}
+
+/**
+ * Read one page of a list. An answer without rows, or with more rows and no
+ * cursor, is an error: read as an empty or a last page it would hide data.
+ */
+export async function listV3<T>(
+  client: V3Transport,
+  op: V3OperationId,
+  call: V3Call,
+  context: string,
+  hints?: V3Hints
+): Promise<V3Envelope<T>> {
+  const { response, body } = await exchange(
+    client,
+    V3_OPERATIONS[op],
+    call,
+    context,
+    hints
+  );
+  if (!isEnvelope(body)) throw unusable(response, context);
+  return {
+    data: body.data as T[],
+    has_more: body.has_more,
+    next_cursor: body.has_more ? body.next_cursor : null,
+  };
+}
+
+const FULL_WALK_PAGE_SIZE = 100;
+const FULL_WALK_MAX_PAGES = 50;
+
+/**
+ * Read a whole list, for a check that has to see every row (a category with
+ * the same name). A list too long to read in full refuses the call: "not
+ * found" after a part of it would be a guess.
+ */
+export async function listAllV3<T>(
+  client: V3Transport,
+  op: V3OperationId,
+  call: V3Call,
+  context: string
+): Promise<T[]> {
+  const rows: T[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < FULL_WALK_MAX_PAGES; page += 1) {
+    const { data, next_cursor } = await listV3<T>(
+      client,
+      op,
+      { ...call, query: { ...call.query, limit: FULL_WALK_PAGE_SIZE, cursor } },
+      context
+    );
+    rows.push(...data);
+    if (next_cursor === null) return rows;
+    cursor = next_cursor;
+  }
+  throw new ToolInputError(
+    `Could not ${context}: the list has more than ${FULL_WALK_PAGE_SIZE * FULL_WALK_MAX_PAGES} rows, too many to read in one call. Nothing was changed; do this in Altegio.`
+  );
 }
