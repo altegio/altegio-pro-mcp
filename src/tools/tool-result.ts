@@ -285,9 +285,15 @@ function unconfirmedInstruction(verifyWith?: string): string {
   );
 }
 
-/** One step of a batch that may have been saved, on its own line. */
-export function notConfirmedLine(step: string): string {
-  return `Not confirmed: ${step} may have been saved. Check it before repeating.`;
+/**
+ * One step of a batch that may have been saved, on its own line, with what
+ * Altegio answered to it.
+ */
+export function notConfirmedLine(step: string, failure?: ApiFailure): string {
+  return failureText(
+    `Not confirmed: ${step} may have been saved. Check it before repeating.`,
+    failure ?? SERVER_FAILURE
+  );
 }
 
 /**
@@ -375,7 +381,10 @@ export async function withErrorHandling(
           : null;
     } else if (error instanceof Error) {
       noteUnexpectedError();
-      message = `${toolName} failed: ${error.message}`;
+      message = failureText(
+        `${toolName} failed: ${guidanceOf(error.message)}`,
+        failure
+      );
       next_step = null;
     } else {
       noteUnexpectedError();

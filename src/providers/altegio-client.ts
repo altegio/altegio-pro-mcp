@@ -23,12 +23,18 @@ import type {
 import { isLocationMetadataRead } from './location-read-policy.js';
 import { CredentialManager } from './credential-manager.js';
 import { prepareClientFile } from './client-file-upload.js';
-import { AuthenticationError, AltegioApiError } from '../utils/errors.js';
 import {
+  AuthenticationError,
+  AltegioApiError,
+  noteBrokenAnswer,
+} from '../utils/errors.js';
+import {
+  failureFromBody,
   failureOfResponse,
   failureText,
   retryAfterSeconds,
   withFailure,
+  withholdCredential,
   type ApiFailure,
 } from '../api/failure.js';
 import {
@@ -473,9 +479,13 @@ export class AltegioClient implements AltegioTransport {
         }
         noteUpstreamResponse(response.status);
         if (response.status === 401) this.forgetRefusedToken();
-        const answer = budget.response(response, (error) =>
-          recordFailure(error, 'body', budget.cancelled)
-        );
+        const answer = budget.response(response, (error) => {
+          recordFailure(error, 'body', budget.cancelled);
+          noteBrokenAnswer(
+            error,
+            failureFromBody(response.status, undefined, response.headers)
+          );
+        });
         write?.answered(answer);
         return answer;
       }
@@ -590,6 +600,7 @@ export class AltegioClient implements AltegioTransport {
     }
 
     noteUpstreamResponse(response.status);
+    withholdCredential(response, userToken);
     if (response.ok) return response;
 
     const { status } = response;
@@ -597,7 +608,7 @@ export class AltegioClient implements AltegioTransport {
     if (redirected || status === 401) this.forgetRefusedToken();
     const failure = failureOfResponse(
       response,
-      await this.legacyErrorBody(response, userToken)
+      await this.legacyErrorBody(response)
     );
     throw withFailure(
       new AltegioApiError(
@@ -621,27 +632,14 @@ export class AltegioClient implements AltegioTransport {
 
   /**
    * The JSON a refused web report answered with. A page is dropped unread: it
-   * says nothing about the call. The request carried the user token in its
-   * query, so an answer that echoes the address must not pass it on.
+   * says nothing about the call.
    */
-  private async legacyErrorBody(
-    response: Response,
-    userToken: string
-  ): Promise<unknown> {
+  private async legacyErrorBody(response: Response): Promise<unknown> {
     if (!/\bjson\b/i.test(response.headers.get('content-type') ?? '')) {
       await response.body?.cancel().catch(() => undefined);
       return undefined;
     }
-    try {
-      const text = await response.text();
-      return JSON.parse(
-        text
-          .replaceAll(userToken, '[redacted]')
-          .replaceAll(encodeURIComponent(userToken), '[redacted]')
-      ) as unknown;
-    } catch {
-      return undefined;
-    }
+    return errorBody(response);
   }
 
   /**

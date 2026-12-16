@@ -730,7 +730,7 @@ export const linkTeamMemberServicesTool = defineTool({
     const linked: number[] = [];
     const errors: string[] = [];
     const refused: string[] = [];
-    const unconfirmed: number[] = [];
+    const unconfirmed: string[] = [];
     let failure: ApiFailure | undefined;
     for (const serviceId of input.service_ids) {
       const mayBeSaved = openWriteStep();
@@ -745,7 +745,9 @@ export const linkTeamMemberServicesTool = defineTool({
         if (mayBeSaved()) {
           // The step to act on: its answer wins over an earlier refusal.
           if (unconfirmed.length === 0) failure = failureOf(error);
-          unconfirmed.push(serviceId);
+          unconfirmed.push(
+            notConfirmedLine(`service ${serviceId}`, failureOf(error))
+          );
           errors.push(`service ${serviceId}: ${notConfirmedReason(error)}`);
           continue;
         }
@@ -761,9 +763,7 @@ export const linkTeamMemberServicesTool = defineTool({
         summary +
         (linked.length > 0 ? `\nLinked: ${linked.join(', ')}` : '') +
         (refused.length > 0 ? `\nFailed:\n  ${refused.join('\n  ')}` : '') +
-        unconfirmed
-          .map((id) => `\n${notConfirmedLine(`service ${id}`)}`)
-          .join(''),
+        unconfirmed.map((line) => `\n${line}`).join(''),
       structuredContent: {
         team_member_id: input.team_member_id,
         linked,

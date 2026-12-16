@@ -163,7 +163,7 @@ async function readSnapshot(
 }
 
 const httpStatus = (error: unknown): number | null =>
-  error instanceof AltegioApiError ? (error.statusCode ?? null) : null;
+  failureOf(error)?.http_status ?? null;
 
 export const appointmentsPreviewAttendanceTool = defineTool({
   name: PREVIEW_TOOL,
@@ -379,20 +379,27 @@ export const appointmentsApplyAttendanceTool = defineTool({
           error
         );
       }
+      let readFailure: unknown;
       const after = await readSnapshot(
         client,
         input.location_id,
         members.map((a) => a.id)
-      ).catch(() => null);
+      ).catch((error: unknown) => {
+        readFailure = error;
+        return null;
+      });
       if (!after || after.some((a) => a.status !== input.target_status)) {
         outcomes.push({
           group,
           appointment_id: pending.id,
           outcome: 'write_unverified',
         });
-        if (!after) noteWriteOutcomeUnknown();
+        noteWriteOutcomeUnknown();
+        const failure = failureOf(readFailure);
+        const text = `The write for ${group} was accepted, but re-reading its appointments did not confirm status ${input.target_status}. Inspect the visit with appointments_list before retrying; earlier groups cannot be rolled back automatically.`;
         return stopped(
-          `The write for ${group} was accepted, but re-reading its appointments did not confirm status ${input.target_status}. Inspect the visit with appointments_list before retrying; earlier groups cannot be rolled back automatically.`
+          failure ? failureText(text, failure) : text,
+          readFailure
         );
       }
       outcomes.push({ group, appointment_id: pending.id, outcome: 'updated' });

@@ -734,7 +734,7 @@ export async function createProducts(
   const api = productCatalogApi(client);
   const created: { line: number; product: ProductCard }[] = [];
   const failed: { line: number; reason: string }[] = [];
-  const unconfirmed = new Set<number>();
+  const unconfirmed = new Map<number, ApiFailure | undefined>();
   let failure: ApiFailure | undefined;
   for (const p of plan.planned) {
     if (p.existing.length) continue;
@@ -752,7 +752,7 @@ export async function createProducts(
       if (mayBeSaved()) {
         // The step to act on: its answer wins over an earlier refusal.
         if (unconfirmed.size === 0) failure = failureOf(error);
-        unconfirmed.add(p.line);
+        unconfirmed.set(p.line, failureOf(error));
         failed.push({ line: p.line, reason: notConfirmedReason(error) });
         continue;
       }
@@ -776,7 +776,8 @@ export async function createProducts(
     lines.push(
       `Not created: ${refused.map((f) => `line ${f.line} (${f.reason})`).join('; ')}. The products created above stay; fix the failed lines and call again for them only.`
     );
-  lines.push(...[...unconfirmed].map((n) => notConfirmedLine(`line ${n}`)));
+  for (const [line, answer] of unconfirmed)
+    lines.push(notConfirmedLine(`line ${line}`, answer));
   lines.push(
     'Stock is not changed: record a product receipt with inventory_create_operation. Archive a product created by mistake with products_archive.'
   );

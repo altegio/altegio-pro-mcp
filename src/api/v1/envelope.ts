@@ -108,6 +108,8 @@ export interface V1CallOptions<H> {
   /** Top-level body fields sent as floats (`jsonWithFloats`). */
   floatFields?: readonly string[];
   hints?: H;
+  /** The caller cannot go on without the object: an empty `data` is an error. */
+  needsObject?: boolean;
   /** Statuses answered with `null` instead of an error. */
   tolerate?: readonly number[];
   /** The location a path that does not name one belongs to (`AltegioHttp.request`). */
@@ -160,6 +162,9 @@ export async function v1Call<H>(
   if (!response.ok) throw refused(response.status);
   const envelope = asRow(payload);
   if (envelope.success === false) throw refused(422);
+  if (options.needsObject && Object.keys(asRow(envelope.data)).length === 0) {
+    throw refused(502);
+  }
   return { data: envelope.data ?? null, meta: asRow(envelope.meta) };
 }
 

@@ -26,6 +26,8 @@ export interface JsonApiDocument {
   data: JsonApiResource | JsonApiResource[] | null;
   included: JsonApiResource[];
   meta: Record<string, unknown>;
+  /** The HTTP status Altegio answered with. */
+  status: number;
 }
 
 /** A query value; arrays are sent as repeated keys. */
@@ -142,7 +144,7 @@ export async function callJsonApi(
     : [];
   // An empty `meta` arrives as `[]`; it carries nothing.
   const meta = isRecord(payload.meta) ? payload.meta : {};
-  const doc = { data, included, meta };
+  const doc = { data, included, meta, status: response.status };
   if (call.needsResource && !primaryOne(doc)) throw refused(502);
   return doc;
 }

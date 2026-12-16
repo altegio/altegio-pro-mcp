@@ -579,7 +579,7 @@ export async function updateDocument(
   const done: string[] = [];
   const failed: string[] = [];
   const refused: string[] = [];
-  const unconfirmed: string[] = [];
+  const unconfirmed: { what: string; failure?: ApiFailure }[] = [];
   let failure: ApiFailure | undefined;
   const step = async (what: string, run: () => Promise<unknown>) => {
     const mayBeSaved = openWriteStep();
@@ -590,7 +590,7 @@ export async function updateDocument(
       if (mayBeSaved()) {
         // The step to act on: its answer wins over an earlier refusal.
         if (unconfirmed.length === 0) failure = failureOf(error);
-        unconfirmed.push(what);
+        unconfirmed.push({ what, failure: failureOf(error) });
         failed.push(`${what}: ${notConfirmedReason(error)}`);
         return;
       }
@@ -639,7 +639,7 @@ export async function updateDocument(
     throw error;
   });
   const lines = [
-    ...unconfirmed.map(notConfirmedLine),
+    ...unconfirmed.map((u) => notConfirmedLine(u.what, u.failure)),
     failed.length
       ? `Document ${plan.document.id} was changed in part: done ${done.join(', ') || 'nothing'}${refused.length ? `; not done ${refused.join('; ')}` : ''}. Read its lines with inventory_list_operations and document_id before trying again.`
       : `Changed document ${plan.document.id} at location ${input.location_id}: ${done.join(', ')}.`,

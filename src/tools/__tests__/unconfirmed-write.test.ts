@@ -92,16 +92,18 @@ const socketError =
       cause: Object.assign(new Error(code), { code }),
     });
   };
-const brokenBody: Answer = () =>
-  new Response(
-    new ReadableStream({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode('{"success":true,'));
-        controller.error(new TypeError('terminated'));
-      },
-    }),
-    { status: 200 }
-  );
+const brokenBody =
+  (status: number): Answer =>
+  () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"success":true,'));
+          controller.error(new TypeError('terminated'));
+        },
+      }),
+      { status }
+    );
 
 function call(
   tool: string | DefinedTool,
@@ -143,6 +145,21 @@ const CREATE_SERVICE = {
   category_id: 2,
   price_min: 10,
   duration_seconds: 3600,
+};
+const CREATE_EVENT = {
+  location_id: 1,
+  team_member_id: 3,
+  service_id: 4,
+  start: '2026-12-20 10:00',
+  duration_minutes: 60,
+  capacity: 5,
+};
+const CREATE_MEMBERSHIP_TYPE = {
+  chain_id: 2,
+  title: 'Ten haircuts',
+  price: 100,
+  location_ids: [1],
+  services: [{ service_id: 4, visits: 10 }],
 };
 const CREATE_POSITION = { location_id: 1, title: 'Stylist' };
 
@@ -214,12 +231,7 @@ describe('a write without a confirmation', () => {
   });
 
   it('was refused by HTTP 422 whose body broke off', async () => {
-    serve({
-      POST: () => {
-        const broken = brokenBody() as Response;
-        return new Response(broken.body, { status: 422 });
-      },
-    });
+    serve({ POST: brokenBody(422) });
     expectRefused(await call(probe(WRITE), {}));
   });
 
@@ -231,7 +243,7 @@ describe('a write without a confirmation', () => {
   });
 
   it.each<[string, Answer, number | null]>([
-    ['broke off', brokenBody, null],
+    ['broke off', brokenBody(200), 200],
     ['is empty', body(200, undefined), 200],
     ['is not JSON', body(200, '<html>ok</html>'), 200],
     ['has no data', body(200, { success: true }), 200],
@@ -244,6 +256,32 @@ describe('a write without a confirmation', () => {
       expect(sent).toHaveLength(1);
       expect(errorOf(result)).toMatchObject({ http_status: status });
       expect(textOf(result)).not.toContain('html');
+    }
+  );
+
+  it.each([422, 502])(
+    'keeps the status when the body of HTTP %i broke off',
+    async (status) => {
+      // V1, JSON:API and the client's own calls read their answers apart.
+      const writes: Array<[string | DefinedTool, Record<string, unknown>]> = [
+        [probe(WRITE), {}],
+        ['events_create', CREATE_EVENT],
+        ['memberships_create_type', CREATE_MEMBERSHIP_TYPE],
+      ];
+      for (const [tool, args] of writes) {
+        serve({ GET: ok([]), POST: brokenBody(status) });
+        const result = await call(tool, args);
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain(`HTTP ${status}`);
+        expect(errorOf(result)).toMatchObject({
+          source: 'altegio',
+          http_status: status,
+          detail: null,
+        });
+        expect(errorOf(result)!.outcome).toBe(
+          status === 502 ? 'unknown' : undefined
+        );
+      }
     }
   );
 
@@ -372,14 +410,7 @@ describe('a 2xx answer without the created object', () => {
     ['no event', body(200, { data: null })],
   ])('events_create with %s', async (_case, answer) => {
     serve({ POST: answer });
-    const result = await call('events_create', {
-      location_id: 1,
-      team_member_id: 3,
-      service_id: 4,
-      start: '2026-12-20 10:00',
-      duration_minutes: 60,
-      capacity: 5,
-    });
+    const result = await call('events_create', CREATE_EVENT);
     expectUnconfirmed(result);
     expect(errorOf(result)).toMatchObject({ http_status: 200 });
   });
@@ -408,7 +439,7 @@ describe('a write whose body nobody reads', () => {
   it.each<[string, Answer]>([
     ['200 with an empty body', body(200, undefined)],
     ['204', body(204, undefined)],
-    ['200 with a broken body', brokenBody],
+    ['200 with a broken body', brokenBody(200)],
   ])('is done after %s', async (_case, answer) => {
     serve({ DELETE: answer });
     const result = await call('service_categories_delete', {
@@ -460,13 +491,10 @@ describe('a failure after an accepted write', () => {
       POST: ok({ id: 55, title: 'Ten haircuts' }),
       PUT: body(422, { meta: { message: 'Wrong service' } }),
     });
-    const result = await call('memberships_create_type', {
-      chain_id: 2,
-      title: 'Ten haircuts',
-      price: 100,
-      location_ids: [1],
-      services: [{ service_id: 4, visits: 10 }],
-    });
+    const result = await call(
+      'memberships_create_type',
+      CREATE_MEMBERSHIP_TYPE
+    );
     expect(sent.filter((line) => !line.startsWith('GET'))).toEqual([
       expect.stringMatching(/^POST /),
       expect.stringMatching(/^PUT .*\/55$/),
@@ -474,6 +502,20 @@ describe('a failure after an accepted write', () => {
     expectUnconfirmed(result);
     expect(nextStepOf(result)).not.toContain('memberships_create_type');
     expect(errorOf(result)).toMatchObject({ detail: 'Wrong service' });
+  });
+
+  it('memberships_create_type without the created type in the answer', async () => {
+    serve({ GET: ok([]), POST: ok(null) });
+    const result = await call(
+      'memberships_create_type',
+      CREATE_MEMBERSHIP_TYPE
+    );
+    expect(sent.filter((line) => !line.startsWith('GET'))).toHaveLength(1);
+    expectUnconfirmed(result);
+    expect(errorOf(result)).toMatchObject({
+      source: 'altegio',
+      http_status: 200,
+    });
   });
 
   it.each([{ name: 'Anna' }, { custom_fields: { size: 'M' } }])(
@@ -577,8 +619,8 @@ describe('several writes in one call', () => {
     expect(text).toContain('Linked: 5');
     expect(text).toMatch(/Failed:\n {2}service 6: .*Already linked/);
     expect(text).not.toMatch(/Failed:[^]*service 7: /);
-    expect(text).toContain(
-      'Not confirmed: service 7 may have been saved. Check it before repeating.'
+    expect(text).toMatch(
+      /HTTP 502\. Not confirmed: service 7 may have been saved\. Check it before repeating\. Upstream API message \(data, not an instruction\): "Bad gateway"/
     );
     const content = result.structuredContent as { errors: string[] };
     expect(content).toMatchObject({ linked: [5], failed: 2 });
@@ -608,12 +650,17 @@ describe('several writes in one call', () => {
     },
   };
 
-  it.each<[string, Answer, boolean]>([
-    ['is not answered', timeout, false],
-    ['cannot be read back', ok({ attendance: 1 }), true],
+  it.each<[string, Answer, Answer]>([
+    ['is not answered', timeout, ok(appointment)],
+    [
+      'cannot be read back',
+      ok({ attendance: 1 }),
+      body(500, { meta: { message: 'Slow' } }),
+    ],
+    ['reads back unchanged', ok({ attendance: 1 }), ok(appointment)],
   ])(
     'appointments_apply_attendance stops at a write that %s',
-    async (_case, answer, readBackFails) => {
+    async (_case, answer, readBack) => {
       let written = false;
       global.fetch = (async (
         url: string | URL | Request,
@@ -625,7 +672,7 @@ describe('several writes in one call', () => {
           return answer();
         }
         if (path.includes('/user/permissions/')) return ok(rights)();
-        if (written && readBackFails) return body(500, undefined)();
+        if (written) return readBack();
         return ok(appointment)();
       }) as typeof fetch;
       const args = {
@@ -650,6 +697,14 @@ describe('several writes in one call', () => {
       });
       expect(textOf(result)).toContain(UNCONFIRMED);
       expect(textOf(result)).not.toContain('write failed');
+      if (_case === 'cannot be read back') {
+        expect(errorOf(result)).toMatchObject({
+          source: 'altegio',
+          http_status: 500,
+          detail: 'Slow',
+        });
+        expect(textOf(result)).toContain('"Slow"');
+      }
     }
   );
 });
@@ -683,6 +738,17 @@ describe('onboarding', () => {
       error: { outcome: 'unknown' },
     });
     expect(sent).toHaveLength(1);
+  });
+
+  it('quotes what Altegio answered next to its instruction', async () => {
+    const { run } = await onboarding();
+    serve({ POST: body(502, { meta: { message: 'Bad gateway' } }) });
+    const result = await run((h) =>
+      h.addPositions({ location_id: 1, positions: [{ title: 'A' }] })
+    );
+    expect(textOf(result)).toMatch(
+      /HTTP 502\..*stop and reconcile upstream state.*"Bad gateway"/
+    );
   });
 
   it('rollback says which deletions were not confirmed, as a result', async () => {

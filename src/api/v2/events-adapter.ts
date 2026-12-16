@@ -24,7 +24,13 @@
  *   refuses a booking with product sales rather than drop them.
  */
 import { httpFromClient, type AltegioHttp } from '../altegio-http.js';
-import { failureOfResponse, withFailure } from '../failure.js';
+import {
+  failureFromBody,
+  failureOfResponse,
+  withFailure,
+  type ApiFailure,
+} from '../failure.js';
+import { sanitizeUntrusted } from '../../tools/tool-result.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
   EventsInputError,
@@ -885,7 +891,17 @@ export class EventsAdapter implements EventsApi {
         index: asNumber(e.index) ?? -1,
         error: asText(e.error),
       }));
-    return { booked, failed };
+    if (failed.length === 0 || !doc) return { booked, failed };
+    const failure: ApiFailure = {
+      ...failureFromBody(doc.status, undefined),
+      errors: failed.map((f) => ({
+        source: 'body',
+        pointer: `clients[${f.index}]`,
+        code: null,
+        message: sanitizeUntrusted(f.error, { maxChars: 300 }),
+      })),
+    };
+    return { booked, failed, failure };
   }
 
   async updateBooking(

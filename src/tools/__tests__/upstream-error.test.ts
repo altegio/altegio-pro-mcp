@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { AltegioClient } from '../../providers/altegio-client.js';
 import { failureFromBody, withFailure } from '../../api/failure.js';
 import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
+import { requireConfirmation } from '../confirmation.js';
 import * as definitions from '../definitions/index.js';
 import { defineTool, type DefinedTool } from '../factory.js';
 import type { ToolResult } from '../tool-result.js';
@@ -330,6 +331,24 @@ describe('a legacy web report', () => {
     expect(JSON.stringify(result)).not.toContain('synthetic-user');
   });
 
+  it('never repeats the user token a denial inside HTTP 200 echoes', async () => {
+    reportAnswers(
+      200,
+      JSON.stringify({
+        success: false,
+        meta: {
+          status_code: 403,
+          message: 'Denied at ?user_hash=synthetic-user',
+        },
+      }),
+      { 'content-type': 'application/json' }
+    );
+    const result = await report();
+    expect(errorOf(result)).toMatchObject({ http_status: 200 });
+    expect(JSON.stringify(result)).toContain('Denied at');
+    expect(JSON.stringify(result)).not.toContain('synthetic-user');
+  });
+
   it('quotes a denial sent inside HTTP 200', async () => {
     reportAnswers(
       200,
@@ -450,6 +469,82 @@ describe('errors a handler reports itself', () => {
       );
     }
   );
+
+  it('events_book_clients gives the refused clients as Altegio’s answer', async () => {
+    answer(200, {
+      data: [{ type: 'appointment', id: '9', attributes: { client_id: 5 } }],
+      meta: { errors: [{ index: 1, error: 'No seats' }] },
+    });
+    const result = await call('events_book_clients', {
+      location_id: 1,
+      event_id: 2,
+      clients: [{ client_id: 5 }, { client_id: 6 }],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      booked: [{ appointment_id: 9 }],
+      error: {
+        source: 'altegio',
+        http_status: 200,
+        errors: [{ pointer: 'clients[1]', message: 'No seats' }],
+      },
+    });
+    expect(errorOf(result)).not.toHaveProperty('outcome');
+  });
+
+  it('products_archive quotes why the product was not found before it asks to confirm', async () => {
+    route([
+      // The card is still there; the product list no longer has it.
+      ['GET', /\/v2\/.*\/products\/7$/, refused(404, 'No such record')],
+      ['GET', /./, ok({ id: 7, title: 'A' })],
+    ]);
+    const args = { location_id: 1, product_id: 7 };
+    const gate = await requireConfirmation({
+      toolName: 'products_archive',
+      prepared: tools.get('products_archive')!.prepareConfirmation!(args)!,
+      args,
+      client,
+      runtime: {
+        supportsElicitation: () => false,
+        elicit: async () => 'accept',
+        hasAnswered: () => false,
+      },
+    });
+    if (!('stop' in gate)) throw new Error('the gate let the call through');
+    const result = gate.stop;
+    expect(result.isError).toBe(true);
+    const { text } = result.content[0]!;
+    expect(text).toMatch(
+      /^HTTP 404\. Nothing was changed: Product 7 is not a live product/
+    );
+    expect(text).toContain('"No such record"');
+    expect(result.structuredContent).toMatchObject({
+      next_step: expect.not.stringContaining('No such record'),
+      error: { http_status: 404, detail: 'No such record' },
+    });
+  });
+
+  it('products_search names no status Altegio did not send', async () => {
+    route([
+      ['GET', /\/products\/7$/, json(200, { data: null })],
+      [
+        'GET',
+        /\/products$/,
+        json(200, {
+          data: [{ type: 'product', id: '7', attributes: { title: 'A' } }],
+          meta: {},
+        }),
+      ],
+      ['GET', /./, ok({ id: 1 })],
+    ]);
+    const result = await call('products_search', {
+      location_id: 1,
+      product_ids: [7],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('read product 7');
+    expect(result.content[0]!.text).not.toContain('HTTP 404');
+  });
 
   it('auth_login does not quote its own failure as Altegio’s', async () => {
     global.fetch = (async () => {

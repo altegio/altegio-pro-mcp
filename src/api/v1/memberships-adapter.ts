@@ -526,6 +526,7 @@ export class MembershipsAdapter implements MembershipsApi {
         {
           method: id === undefined ? 'POST' : 'PUT',
           body: toWireFields(chainId, fields, form, passthrough),
+          needsObject: true,
           hints: {
             invalid:
               'Check the services (they must belong to the chain), the price, the validity and the balance settings.',

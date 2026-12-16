@@ -215,6 +215,30 @@ export function failureFromBody(
   };
 }
 
+/** The credential a request carried in its address, by its response. */
+const addressCredentials = new WeakMap<Response, string>();
+
+/**
+ * Note that the request behind `response` carried `credential` in its query:
+ * an answer that echoes the address must not pass it on.
+ */
+export function withholdCredential(
+  response: Response,
+  credential: string
+): void {
+  addressCredentials.set(response, credential);
+}
+
+function withoutCredential(response: Response, body: unknown): unknown {
+  const credential = addressCredentials.get(response);
+  if (!credential || body === undefined) return body;
+  return JSON.parse(
+    JSON.stringify(body)
+      .replaceAll(credential, '[redacted]')
+      .replaceAll(encodeURIComponent(credential), '[redacted]')
+  ) as unknown;
+}
+
 /**
  * `failureFromBody` for a response in hand; `body` is its parsed JSON. Only
  * for an answer that ends in an error: a 2xx that says `success: false` is
@@ -225,7 +249,11 @@ export function failureOfResponse(
   body: unknown
 ): ApiFailure {
   if (asObject(body)?.success === false) noteWriteRefused(response);
-  return failureFromBody(response.status, body, response.headers);
+  return failureFromBody(
+    response.status,
+    withoutCredential(response, body),
+    response.headers
+  );
 }
 
 /**

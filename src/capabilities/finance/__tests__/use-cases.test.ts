@@ -31,6 +31,8 @@ import {
 import { FinanceInputError, FinanceNotFoundError } from '../errors.js';
 import { FinanceAdapter } from '../../../api/v1/finance-adapter.js';
 import { VisitsV1Adapter } from '../../../api/v1/visits-adapter.js';
+import { failureFromBody, withFailure } from '../../../api/failure.js';
+import { AltegioApiError } from '../../../utils/errors.js';
 import { ConfirmationRefusal } from '../../../tools/confirmation.js';
 import {
   createToolCallObservation,
@@ -457,7 +459,11 @@ describe('visits_add_payment', () => {
             wrote = true;
             return sale();
           }
-          if (wrote) throw new TypeError('fetch failed');
+          if (wrote)
+            throw withFailure(
+              new AltegioApiError('Retry in a moment.', 503),
+              failureFromBody(503, { meta: { message: 'Slow' } })
+            );
           return typeof value === 'function' ? value(call) : value;
         },
       ]),
@@ -473,6 +479,9 @@ describe('visits_add_payment', () => {
       'The payment was sent, but the visit could not be read back'
     );
     expect(result.text).not.toContain('shows no new payment');
+    expect(result.text).toMatch(/^HTTP 503\. .*"Slow"/);
+    expect(result.text).not.toContain('Retry in a moment');
+    expect(result.failure).toMatchObject({ http_status: 503, detail: 'Slow' });
     expect(observation.unknownWrites).toBe(1);
   });
 

@@ -102,6 +102,7 @@ import type { AltegioClient } from '../providers/altegio-client.js';
 import type { ApiFailure } from '../api/failure.js';
 import { failureOf } from '../utils/errors.js';
 import {
+  failureText,
   guidanceOf,
   sanitizeUntrusted,
   type NextStep,
@@ -577,11 +578,15 @@ export async function requireConfirmation(options: {
     detail = await resolveDetail(prepared, client);
   } catch (error) {
     if (!(error instanceof ConfirmationRefusal)) throw error;
+    const guidance = guidanceOf(error.message);
+    const failure = failureOf(error);
     return {
       stop: refusal(
-        `Nothing was changed: ${error.message}`,
-        guidanceOf(error.message),
-        failureOf(error)
+        failure
+          ? failureText(`Nothing was changed: ${guidance}`, failure)
+          : `Nothing was changed: ${error.message}`,
+        guidance,
+        failure
       ),
       reason: 'refused',
     };

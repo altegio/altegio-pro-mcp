@@ -472,6 +472,9 @@ describe('updateDocument', () => {
       http_status: 502,
       detail: 'Bad gateway',
     });
+    expect(result.text).toMatch(
+      /HTTP 502\. Not confirmed: line 31 may have been saved\. .*"Bad gateway"/
+    );
   });
 
   it('leaves saved steps unconfirmed when the document cannot be read back', async () => {

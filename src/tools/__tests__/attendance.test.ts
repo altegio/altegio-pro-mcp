@@ -1,6 +1,8 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
+import { failureFromBody, withFailure } from '../../api/failure.js';
 import { AltegioApiError } from '../../utils/errors.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
+import { UpstreamRateLimitedError } from '../../utils/upstream-budget.js';
 import type { DefinedTool } from '../factory.js';
 import {
   appointmentsApplyAttendanceTool,
@@ -230,7 +232,11 @@ describe('attendance apply', () => {
         2: { visit_id: 22, attendance: 0 },
       },
       (id, code, store) => {
-        if (id === 2) throw new AltegioApiError('forbidden', 403);
+        if (id === 2)
+          throw withFailure(
+            new AltegioApiError('forbidden', 403),
+            failureFromBody(403, undefined)
+          );
         store[id]!.attendance = code;
       }
     );
@@ -256,6 +262,18 @@ describe('attendance apply', () => {
     expect(result.content[0]!.text).toMatch(
       /rolled back automatically\. forbidden$/
     );
+  });
+
+  it('names no status for a write that was never sent', async () => {
+    const { client } = location({ 1: { visit_id: 21, attendance: 0 } }, () => {
+      throw new UpstreamRateLimitedError(40_000, 200, 60_000);
+    });
+    const token = content(await preview(client, one)).preview_token;
+    const result = await apply(client, one, token);
+    expect(content(result)).toMatchObject({
+      outcomes: [{ outcome: 'write_failed', http_status: null }],
+      error: { source: 'server', http_status: null },
+    });
   });
 
   it('marks an accepted write that the re-read does not confirm', async () => {

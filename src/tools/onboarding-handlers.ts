@@ -116,6 +116,7 @@ function requireDefinitiveWriteRejection(error: unknown): void {
     error.statusCode !== 408
   )
     return;
+  // `withErrorHandling` adds the status and Altegio's words from the cause.
   throw new Error(
     'An upstream write could not be confirmed. The batch remains interrupted; stop and reconcile upstream state before retrying or importing more rows.',
     { cause: error }

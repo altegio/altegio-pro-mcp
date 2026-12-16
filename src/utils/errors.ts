@@ -139,17 +139,36 @@ export class AltegioApiError extends Error implements AltegioError {
 /** Errors wrap errors a few levels deep; a longer chain is a cycle. */
 const MAX_CAUSES = 10;
 
+/** What was answered before the body broke off, by the error that broke it. */
+const brokenAnswers = new WeakMap<object, ApiFailure>();
+
+/**
+ * Note the answer whose body broke off with `error`: a transport error, which
+ * adapters pass on as it is.
+ */
+export function noteBrokenAnswer(error: unknown, failure: ApiFailure): void {
+  if (typeof error === 'object' && error !== null) {
+    brokenAnswers.set(error, failure);
+  }
+}
+
 /**
  * What Altegio answered, from the error or the errors that caused it. Nothing
  * is guessed from `response`: some errors keep local data there.
  */
 export function failureOf(error: unknown): ApiFailure | undefined {
   let current = error;
-  for (let i = 0; i < MAX_CAUSES && current instanceof Error; i++) {
-    if (current instanceof AltegioApiError && current.failure) {
-      return current.failure;
-    }
-    current = current.cause;
+  for (
+    let i = 0;
+    i < MAX_CAUSES && typeof current === 'object' && current !== null;
+    i++
+  ) {
+    const failure =
+      current instanceof AltegioApiError
+        ? current.failure
+        : brokenAnswers.get(current);
+    if (failure) return failure;
+    current = (current as { cause?: unknown }).cause;
   }
   return undefined;
 }
