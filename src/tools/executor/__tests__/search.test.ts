@@ -82,7 +82,7 @@ describe('api_search_operations ranking', () => {
     expect(hits).toHaveLength(3);
   });
 
-  it('excludes V3 preview operations by default and includes them on request', () => {
+  it('excludes V3 operations by default and includes them on request', () => {
     const hidden = searchOperations('oauth token', { limit: 10 });
     expect(hidden.hits.every((h) => h.source !== 'v3')).toBe(true);
 
@@ -91,7 +91,7 @@ describe('api_search_operations ranking', () => {
       limit: 10,
     });
     expect(shown.hits.some((h) => h.source === 'v3')).toBe(true);
-    expect(shown.hits.find((h) => h.source === 'v3')?.status).toBe('preview');
+    expect(shown.hits.find((h) => h.source === 'v3')?.status).toBe('available');
   });
 
   it('finds live V2 operations without the preview flag or a version', () => {

@@ -623,10 +623,10 @@ describe('api_call_operation', () => {
       ).rejects.toThrow(/curated tool `appointments_create`/);
     });
 
-    it('refuses a V3 preview read, which the live API does not serve yet', async () => {
+    it('refuses a V3 read, which the executor does not call', async () => {
       await expect(
         callOperation(client, 'getLocation', { location_id: 4564 })
-      ).rejects.toThrow(/preview contract/);
+      ).rejects.toThrow(/the executor does not call v3 operations/);
       expect(global.fetch).not.toHaveBeenCalled();
     });
 

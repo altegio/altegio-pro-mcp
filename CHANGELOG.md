@@ -30,6 +30,15 @@ is declared stable.
 - A response that is not JSON, such as a proxy's page, is no longer quoted as
   Altegio's message. Onboarding logs only the class and the status of an error.
 
+### Changed — operation catalog rebuilt from the current API reference
+
+- The operation catalog is rebuilt from the API reference at `164a7b3e`. It now
+  marks 57 V3 operations as `available`. `api_call_operation` still calls V1 and
+  V2 reads only, and its refusal of a V3 operation now says whether the API
+  already serves it.
+- Product and service operations describe the new `atg_code` and `nace_code`
+  fields, and `create_location_service` is documented.
+
 ### Added — edit a client card (`clients_update`)
 
 - `clients_update` changes one client card: name, surname, patronymic, phone,
