@@ -749,12 +749,14 @@ export async function createProducts(
         ),
       });
     } catch (error) {
-      failure ??= failureOf(error);
       if (mayBeSaved()) {
+        // The step to act on: its answer wins over an earlier refusal.
+        if (unconfirmed.size === 0) failure = failureOf(error);
         unconfirmed.add(p.line);
         failed.push({ line: p.line, reason: notConfirmedReason(error) });
         continue;
       }
+      if (unconfirmed.size === 0) failure ??= failureOf(error);
       failed.push({
         line: p.line,
         reason: error instanceof Error ? error.message : String(error),

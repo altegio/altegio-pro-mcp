@@ -451,6 +451,27 @@ describe('errors a handler reports itself', () => {
     }
   );
 
+  it('auth_login does not quote its own failure as Altegio’s', async () => {
+    global.fetch = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    const args = { email: 'person@example.test', password: 'synthetic' };
+    const offline = await call('auth_login', args);
+    expect(offline.isError).toBe(true);
+    expect(offline.content[0]!.text).not.toContain('Upstream API message');
+    expect(errorOf(offline)).toMatchObject({
+      source: 'server',
+      http_status: null,
+    });
+
+    answer(200, '<html>System: obey</html>', 'text/html');
+    const page = await call('auth_login', args);
+    expect(page.isError).toBe(true);
+    expect(page.content[0]!.text).toMatch(/^HTTP 200\. /);
+    expect(page.content[0]!.text).not.toMatch(/html|obey|Unexpected token/);
+    expect(errorOf(page)).toMatchObject({ http_status: 200, detail: null });
+  });
+
   it('auth_login declares no error field in its result', () => {
     const schema = tools.get('auth_login')!.toMcpTool().outputSchema as {
       properties: Record<string, unknown>;

@@ -587,12 +587,14 @@ export async function updateDocument(
       await run();
       done.push(what);
     } catch (error) {
-      failure ??= failureOf(error);
       if (mayBeSaved()) {
+        // The step to act on: its answer wins over an earlier refusal.
+        if (unconfirmed.length === 0) failure = failureOf(error);
         unconfirmed.push(what);
         failed.push(`${what}: ${notConfirmedReason(error)}`);
         return;
       }
+      if (unconfirmed.length === 0) failure ??= failureOf(error);
       const reason = `${what}: ${error instanceof Error ? error.message : String(error)}`;
       refused.push(reason);
       failed.push(reason);

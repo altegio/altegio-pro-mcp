@@ -17,6 +17,7 @@ import * as definitions from '../definitions/index.js';
 import { defineTool, type DefinedTool } from '../factory.js';
 import { OnboardingHandlers } from '../onboarding-handlers.js';
 import { OnboardingStateManager } from '../../providers/onboarding-state-manager.js';
+import { runOnView, type ServingView } from '../serving-view.js';
 import type { ToolResult } from '../tool-result.js';
 
 const UNCONFIRMED =
@@ -43,7 +44,8 @@ beforeEach(() => {
       partnerToken: 'synthetic-partner',
       userToken: 'synthetic-user',
       apiBase: 'https://api.example.test/api/v1',
-      retryConfig: { maxAttempts: 0 },
+      // Reads are repeated after a dropped connection; writes never are.
+      retryConfig: { maxAttempts: 3, initialDelay: 1 },
     },
     dir
   );
@@ -197,6 +199,13 @@ describe('a write without a confirmation', () => {
   it('may have been saved when the connection dropped', async () => {
     serve({ POST: socketError('ECONNRESET') });
     expectUnconfirmed(await call(probe(WRITE), {}));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('while a read is repeated after the same failure', async () => {
+    serve({ GET: socketError('ECONNRESET') });
+    expectRefused(await call('services_list', { location_id: 1 }));
+    expect(sent.filter((line) => line === sent[0]).length).toBeGreaterThan(1);
   });
 
   it('was refused by HTTP 422', async () => {
@@ -221,17 +230,22 @@ describe('a write without a confirmation', () => {
     expect(errorOf(result)).toMatchObject({ http_status: 200, detail: 'No' });
   });
 
-  it.each<[string, Answer]>([
-    ['broke off', brokenBody],
-    ['is empty', body(200, undefined)],
-    ['is not JSON', body(200, '<html>ok</html>')],
-    ['has no data', body(200, { success: true })],
-  ])('may have been saved when the 2xx body %s', async (_case, answer) => {
-    serve({ POST: answer });
-    const result = await call(probe(WRITE), {});
-    expectUnconfirmed(result);
-    expect(sent).toHaveLength(1);
-  });
+  it.each<[string, Answer, number | null]>([
+    ['broke off', brokenBody, null],
+    ['is empty', body(200, undefined), 200],
+    ['is not JSON', body(200, '<html>ok</html>'), 200],
+    ['has no data', body(200, { success: true }), 200],
+  ])(
+    'may have been saved when the 2xx body %s',
+    async (_case, answer, status) => {
+      serve({ POST: answer });
+      const result = await call(probe(WRITE), {});
+      expectUnconfirmed(result);
+      expect(sent).toHaveLength(1);
+      expect(errorOf(result)).toMatchObject({ http_status: status });
+      expect(textOf(result)).not.toContain('html');
+    }
+  );
 
   it('names the tool that shows the current state', async () => {
     serve({ POST: timeout });
@@ -243,6 +257,25 @@ describe('a write without a confirmation', () => {
     expect(nextStepOf(unnamed)).toBe(
       `${UNCONFIRMED} Read the current state before repeating the call; a blind repeat may create a duplicate.`
     );
+  });
+
+  it('names the check tool the way the connected view reaches it', async () => {
+    serve({ POST: timeout });
+    const on = (view: ServingView) =>
+      runOnView(view, () => call(probe(WRITE, 'positions_list'), {}));
+    expect(
+      nextStepOf(
+        await on({
+          serves: () => true,
+          lists: () => false,
+          dispatcherFor: () => 'tools_call_read',
+          addressesServing: () => [],
+        })
+      )
+    ).toContain('with positions_list (through tools_call_read) before');
+    expect(
+      nextStepOf(await on({ serves: () => false, addressesServing: () => [] }))
+    ).toContain('Read the current state before repeating');
   });
 });
 
@@ -407,15 +440,79 @@ describe('a failure after an accepted write', () => {
     expectUnconfirmed(await call(twoSteps('GET'), {}));
   });
 
-  it('keeps the answer when a later write is refused', async () => {
+  it('leaves the first write saved when a later one is refused', async () => {
     serve({
       POST: ok({ id: 1 }),
       PUT: body(422, { meta: { message: 'Bad title' } }),
     });
     const result = await call(twoSteps('PUT'), {});
-    expectRefused(result);
-    expect(errorOf(result)).toMatchObject({ http_status: 422 });
+    expectUnconfirmed(result);
+    expect(errorOf(result)).toMatchObject({
+      http_status: 422,
+      detail: 'Bad title',
+    });
   });
+
+  it('memberships_create_type does not ask to create the type again', async () => {
+    serve({
+      GET: ok([]),
+      // Created, but without the services: the adapter sends the other form.
+      POST: ok({ id: 55, title: 'Ten haircuts' }),
+      PUT: body(422, { meta: { message: 'Wrong service' } }),
+    });
+    const result = await call('memberships_create_type', {
+      chain_id: 2,
+      title: 'Ten haircuts',
+      price: 100,
+      location_ids: [1],
+      services: [{ service_id: 4, visits: 10 }],
+    });
+    expect(sent.filter((line) => !line.startsWith('GET'))).toEqual([
+      expect.stringMatching(/^POST /),
+      expect.stringMatching(/^PUT .*\/55$/),
+    ]);
+    expectUnconfirmed(result);
+    expect(nextStepOf(result)).not.toContain('memberships_create_type');
+    expect(errorOf(result)).toMatchObject({ detail: 'Wrong service' });
+  });
+
+  it.each([{ name: 'Anna' }, { custom_fields: { size: 'M' } }])(
+    'clients_update says the card was not read back, for %j',
+    async (change) => {
+      let written = false;
+      serve({
+        GET: () =>
+          written
+            ? (body(504, { meta: { message: 'Slow' } })() as Response)
+            : (ok({
+                id: 2,
+                name: 'Ann',
+                phone: '+10000000000',
+                custom_fields: { size: 'S' },
+              })() as Response),
+        PUT: () => {
+          written = true;
+          return ok({ id: 2 })();
+        },
+      });
+      const result = await call('clients_update', {
+        location_id: 1,
+        client_id: 2,
+        ...change,
+      });
+      expect(result.isError).toBe(true);
+      expect(errorOf(result)).toMatchObject({
+        source: 'altegio',
+        http_status: 504,
+        detail: 'Slow',
+        outcome: 'unknown',
+      });
+      expect(textOf(result)).toContain('could not be read back');
+      expect(JSON.stringify(result)).not.toMatch(/retry in a moment/i);
+      expect(nextStepOf(result)).toContain('clients_get_card');
+      expect(nextStepOf(result)).not.toContain('clients_update');
+    }
+  );
 });
 
 describe('calls at the same time', () => {
@@ -488,7 +585,12 @@ describe('several writes in one call', () => {
     expect(content.errors[1]).toMatch(
       /^service 7: .*HTTP 502.*may have been saved.*Bad gateway/
     );
-    expect(errorOf(result)).toMatchObject({ outcome: 'unknown' });
+    // The unconfirmed step is the one to act on, not the refusal before it.
+    expect(errorOf(result)).toMatchObject({
+      outcome: 'unknown',
+      http_status: 502,
+      detail: 'Bad gateway',
+    });
   });
 
   const appointment = {

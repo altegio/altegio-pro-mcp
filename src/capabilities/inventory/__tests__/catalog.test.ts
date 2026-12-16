@@ -712,6 +712,8 @@ describe('createProducts', () => {
         { line: 3, reason: expect.stringContaining('may have been saved') },
       ],
     });
+    // The refusal of line 2 must not pass for the answer to line 3.
+    expect(result.failure).toBeUndefined();
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(3);
   });
 

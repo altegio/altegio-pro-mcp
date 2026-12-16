@@ -15,7 +15,11 @@ import {
   InvalidParamsError,
   ToolInputError,
 } from '../utils/errors.js';
-import { callToolInstruction, signInInstruction } from './serving-view.js';
+import {
+  callToolInstruction,
+  reachableTool,
+  signInInstruction,
+} from './serving-view.js';
 import {
   noteUnexpectedError,
   noteValidationIssues,
@@ -273,9 +277,10 @@ export interface ErrorHandlingOptions {
 
 /** What to do after a write that may have been saved: look before repeating. */
 function unconfirmedInstruction(verifyWith?: string): string {
+  const check = verifyWith && reachableTool(verifyWith);
   return (
     'Altegio did not confirm the change: it may have been saved. ' +
-    `Read the current state ${verifyWith ? `with ${verifyWith} ` : ''}before repeating the call; ` +
+    `Read the current state ${check ? `with ${check} ` : ''}before repeating the call; ` +
     'a blind repeat may create a duplicate.'
   );
 }

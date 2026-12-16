@@ -742,12 +742,14 @@ export const linkTeamMemberServicesTool = defineTool({
         });
         linked.push(serviceId);
       } catch (error) {
-        failure ??= failureOf(error);
         if (mayBeSaved()) {
+          // The step to act on: its answer wins over an earlier refusal.
+          if (unconfirmed.length === 0) failure = failureOf(error);
           unconfirmed.push(serviceId);
           errors.push(`service ${serviceId}: ${notConfirmedReason(error)}`);
           continue;
         }
+        if (unconfirmed.length === 0) failure ??= failureOf(error);
         const reason = `service ${serviceId}: ${error instanceof Error ? error.message : 'unknown error'}`;
         refused.push(reason);
         errors.push(reason);

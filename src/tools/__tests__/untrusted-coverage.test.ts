@@ -1625,7 +1625,7 @@ const NO_FREE_TEXT: Record<string, string> = {
     'ids, canonical statuses and our own outcome labels only',
   // --- authentication ---
   auth_login:
-    'two fixed sentences; the API’s own wording on a failure goes through upstreamDetail',
+    'two fixed sentences; the API’s own wording on a failure goes through failureText',
   auth_logout: 'one fixed sentence',
 
   // --- agent feedback ---

@@ -14,7 +14,8 @@ is declared stable.
   message as data, also after a 401 and a 5xx, where it used to be dropped. A
   refusal of this server has `source: "server"` and a `null` status.
 - A write Altegio did not confirm — a timeout, a dropped connection, a 5xx, or
-  a success answer that is empty, unreadable or lacks the created object — is
+  a success answer that is empty, unreadable or lacks the created object, or a
+  saved step followed by a failed one in the same call — is
   reported with `error.outcome: "unknown"`. Text and `next_step` say to read the
   current state before repeating the call, instead of "retry in a moment".
   Fourteen write tools name the tool to check with. Onboarding keeps its own

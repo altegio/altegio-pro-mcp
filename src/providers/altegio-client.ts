@@ -158,7 +158,7 @@ async function successBody(
   try {
     return (await response.json()) as unknown;
   } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
+    if ((error as Error | undefined)?.name !== 'SyntaxError') throw error;
     noteUnexpectedError();
     throw unexpectedResponse(response, context, undefined);
   }
@@ -789,7 +789,10 @@ export class AltegioClient implements AltegioTransport {
         };
       }
 
-      const result = (await response.json()) as AltegioLoginResponse;
+      const result = (await successBody(
+        response,
+        'log in'
+      )) as AltegioLoginResponse;
 
       if (result.success && result.data?.user_token) {
         const token = result.data.user_token;
@@ -813,6 +816,9 @@ export class AltegioClient implements AltegioTransport {
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
+        ...(error instanceof AltegioApiError && error.failure
+          ? { failure: error.failure }
+          : {}),
       };
     }
   }

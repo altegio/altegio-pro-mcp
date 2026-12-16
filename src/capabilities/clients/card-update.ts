@@ -22,6 +22,9 @@ import type {
   ClientCardChanges,
   ClientCustomFieldValue,
 } from '../../api/clients-api.js';
+import { failureText, type ApiFailure } from '../../api/failure.js';
+import { failureOf } from '../../utils/errors.js';
+import { noteWriteOutcomeUnknown } from '../../utils/tool-call-observation.js';
 import { ClientsInputError } from './errors.js';
 
 export interface ClientCardUpdateInput extends ClientCardChanges {
@@ -52,6 +55,8 @@ export interface ClientCardUpdateResult {
   nothingConfirmed: boolean;
   /** At least one custom field is not confirmed. */
   customFieldsUnconfirmed: boolean;
+  /** What Altegio answered when the card could not be read back. */
+  failure?: ApiFailure;
 }
 
 // ========== reasons, in our own words ==========
@@ -377,20 +382,22 @@ export async function updateClientCard(
   await api.updateClientCard({ ...where, changes, current });
 
   let card: ClientCard | null = null;
-  let readFailure: string | null = null;
+  let readFailure: ApiFailure | undefined;
   try {
     card = await api.getClientCard(where);
   } catch (error) {
-    readFailure =
-      error instanceof Error ? error.message : 'the card read failed';
+    noteWriteOutcomeUnknown();
+    readFailure = failureOf(error);
   }
+  const notRead =
+    'The edit was sent, but the card could not be read back to confirm it.';
 
   const checks = card
     ? checkFields(changes, card, current)
     : checkFields(changes, current, current).map(({ field }) => ({
         field,
         stored: false,
-        reason: `The edit was sent, but the card could not be read back to confirm it: ${readFailure}`,
+        reason: readFailure ? failureText(notRead, readFailure) : notRead,
       }));
   const confirmed = checks.filter((c) => c.stored).map((c) => c.field);
   const unconfirmed: UnconfirmedField[] = checks
@@ -422,8 +429,10 @@ export async function updateClientCard(
       unconfirmed_fields: unconfirmed,
     },
     nothingConfirmed: confirmed.length === 0,
-    customFieldsUnconfirmed: unconfirmed.some(({ field }) =>
-      field.startsWith('custom_fields.')
-    ),
+    // Unread, the card says nothing about the keys that were sent.
+    customFieldsUnconfirmed:
+      card !== null &&
+      unconfirmed.some(({ field }) => field.startsWith('custom_fields.')),
+    ...(readFailure ? { failure: readFailure } : {}),
   };
 }

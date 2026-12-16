@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineTool } from '../factory.js';
 import { callToolInstruction } from '../serving-view.js';
 import { loginOutput } from '../output-schemas.js';
-import { failureText, upstreamDetail } from '../tool-result.js';
+import { failureText } from '../tool-result.js';
 
 export const loginTool = defineTool({
   name: 'auth_login',
@@ -35,14 +35,15 @@ export const loginTool = defineTool({
       };
     }
     // The failure sentence is ours; the API's own wording is quoted after it as
-    // data, never spliced into an instruction (ADR-001 D8).
+    // data, never spliced into an instruction (ADR-001 D8). Without an answer
+    // the reason is ours too: a refusal of this server, or a failed connection.
     const guidance =
       'Login failed. The credentials were not accepted; ask the user to check them or to authenticate through the host instead.';
     const { failure } = result;
     return {
       text: failure
         ? failureText(guidance, failure)
-        : [guidance, upstreamDetail(result.error)].filter(Boolean).join(' '),
+        : [guidance, result.error].filter(Boolean).join(' '),
       isError: true,
       failure,
       structuredContent: { success: false },

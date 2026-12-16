@@ -201,8 +201,8 @@ got no answer), `http_status`, `code`, `detail` (Altegio's own message), field
 `errors`, `request_id` and `retry_after`; what is not known is `null`. The text
 block starts with the HTTP status and quotes Altegio's message as data.
 `error.outcome` is `"unknown"` when a write may have been saved although Altegio
-did not confirm it: a timeout, a dropped connection, a 5xx or an unusable
-success answer. Read the current state before repeating such a call. The server
+did not confirm it: a timeout, a dropped connection, a 5xx, an unusable success
+answer, or a later step of the same call that failed. Read the current state before repeating such a call. The server
 never repeats a write itself.
 
 The public vocabulary is **location**, **team member**, **appointment**,
