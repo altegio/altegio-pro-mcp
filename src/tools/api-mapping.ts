@@ -1,3 +1,5 @@
+import { V3_OPERATIONS, type V3OperationId } from '../api/v3/operations.js';
+
 /**
  * Mapping between MCP tool names and OpenAPI spec endpoints.
  *
@@ -35,10 +37,33 @@ export interface ApiMapping {
   source?: 'documented' | 'extended';
   /**
    * Which published specification documents the operation: `v1` (default,
-   * `docs/en/b2b-v1/openapi.yaml`) or `v2` (`docs/en/b2b-v2/openapi.yaml`).
-   * The curated tool's adapter decides the version; the model never sees it.
+   * `docs/en/b2b-v1/openapi.yaml`), `v2` (`docs/en/b2b-v2/openapi.yaml`) or
+   * `v3` (`docs/en/b2b-v3/openapi.yaml`, declared with `v3Mapping`). The
+   * curated tool's adapter decides the version; the model sees it only when a
+   * tool of v3 refuses the old sign-in (`./v3-tools.ts`).
    */
-  spec?: 'v1' | 'v2';
+  spec?: 'v1' | 'v2' | 'v3';
+}
+
+/**
+ * The mapping of one API v3 operation. Address, method and id come from the
+ * entry `callV3` calls, so a tool cannot declare one operation and use another.
+ * `queryParams` and `bodyParams` are the wire names; for a body keyed by id or
+ * date they are the fields of one value.
+ */
+export function v3Mapping(
+  op: V3OperationId,
+  params: { queryParams?: string[]; bodyParams?: string[] } = {}
+): ApiMapping {
+  const { path, method, operationId } = V3_OPERATIONS[op];
+  return {
+    path,
+    method,
+    operationId,
+    pathParams: [...path.matchAll(/\{([^}]+)\}/g)].map(([, name]) => name!),
+    ...params,
+    spec: 'v3',
+  };
 }
 
 /**

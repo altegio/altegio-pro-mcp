@@ -9,6 +9,7 @@ import { ZodError } from 'zod';
 import type { ApiFailure } from '../api/failure.js';
 import {
   AuthenticationError,
+  LegacySignInError,
   AltegioApiError,
   ExecutorRefusalError,
   failureOf,
@@ -404,6 +405,9 @@ export async function withErrorHandling(
     } else if (error instanceof AuthenticationError) {
       next_step = signInInstruction(toolName);
       message = failureText(next_step, failure);
+    } else if (error instanceof LegacySignInError) {
+      message = error.message;
+      next_step = message;
     } else if (error instanceof ExecutorRefusalError) {
       // Already phrased as the instruction the caller needs; do not decorate.
       message = error.message;

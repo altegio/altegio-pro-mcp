@@ -18,6 +18,7 @@ import {
   cursorPagination,
   refuseCursorWithId,
 } from '../pagination.js';
+import { v3Mapping } from '../api-mapping.js';
 import { callV3Tool, withV3Client, type Reply } from './helpers/v3.js';
 
 const page = (
@@ -68,13 +69,23 @@ const listTool = (name = 'demo_list', annotations = { readOnlyHint: true }) =>
     },
   }) as DefinedTool;
 
+const callList = (
+  tool: DefinedTool,
+  args: Record<string, unknown>,
+  replies: Reply[]
+) =>
+  callV3Tool(tool, args, replies, {
+    mappings: [
+      v3Mapping('listPositions', { queryParams: ['limit', 'cursor'] }),
+    ],
+  });
 const textOf = (result: { content: unknown }) =>
   (result.content as Array<{ text?: string }>).map((c) => c.text).join('\n');
 const searchOf = (url: string) => new URL(url).searchParams;
 
 describe('a list read by cursor', () => {
   it('reports the page and names the cursor to continue with', async () => {
-    const { result, sent } = await callV3Tool(listTool(), { location_id: 1 }, [
+    const { result, sent } = await callList(listTool(), { location_id: 1 }, [
       page([5, 6], 'abc'),
     ]);
 
@@ -93,7 +104,7 @@ describe('a list read by cursor', () => {
   });
 
   it('passes the cursor on and ends on the last page', async () => {
-    const { result, sent } = await callV3Tool(
+    const { result, sent } = await callList(
       listTool(),
       { location_id: 1, cursor: 'abc', page_size: 10 },
       [page([7])]
@@ -107,7 +118,7 @@ describe('a list read by cursor', () => {
   });
 
   it('accepts page=1 from a cached schema and does not use it', async () => {
-    const { result, sent } = await callV3Tool(
+    const { result, sent } = await callList(
       listTool(),
       { location_id: 1, page: 1 },
       [page([5])]
@@ -120,7 +131,7 @@ describe('a list read by cursor', () => {
   it.each([{ page: 1 }, { cursor: 'abc' }, {}])(
     'serves page_size 200 at 100 and names the cursor, with %j',
     async (extra) => {
-      const { result, sent } = await callV3Tool(
+      const { result, sent } = await callList(
         listTool(),
         { location_id: 1, page_size: 200, ...extra },
         [page([5], 'next')]
@@ -136,7 +147,7 @@ describe('a list read by cursor', () => {
   it.each([{ page: 2 }, { page: 2, page_size: 200 }])(
     'explains %j',
     async (extra) => {
-      const { result, sent } = await callV3Tool(
+      const { result, sent } = await callList(
         listTool(),
         { location_id: 1, ...extra },
         []
@@ -152,7 +163,7 @@ describe('a list read by cursor', () => {
   );
 
   it('explains a renamed argument', async () => {
-    const { result, sent } = await callV3Tool(
+    const { result, sent } = await callList(
       listTool(),
       { location_id: 1, title: 'Ann' },
       []
@@ -165,7 +176,7 @@ describe('a list read by cursor', () => {
   });
 
   it('keeps a plain misspelling apart from a retired argument', async () => {
-    const { result } = await callV3Tool(
+    const { result } = await callList(
       listTool(),
       { location_id: 1, title: 'Ann', nmae: 'Ann' },
       []
@@ -177,7 +188,7 @@ describe('a list read by cursor', () => {
   });
 
   it('refuses a cursor together with an id', async () => {
-    const { result, sent } = await callV3Tool(
+    const { result, sent } = await callList(
       listTool(),
       { location_id: 1, position_id: 5, cursor: 'abc' },
       []
@@ -198,7 +209,7 @@ describe('an envelope the list cannot be trusted with', () => {
       { has_more: true, next_cursor: null, data: [] },
     ],
   ])('is an error, not an empty list: %s', async (_case, body) => {
-    const { result } = await callV3Tool(listTool(), { location_id: 1 }, [
+    const { result } = await callList(listTool(), { location_id: 1 }, [
       { body },
     ]);
 

@@ -7,6 +7,7 @@ import { callV3 } from '../../api/v3/http.js';
 import { V3_OPERATIONS } from '../../api/v3/operations.js';
 import { oauthGrantsCache } from '../../auth/oauth-access.js';
 import { LegacySignInError } from '../../utils/errors.js';
+import { v3Mapping } from '../../tools/api-mapping.js';
 import { defineTool } from '../../tools/factory.js';
 import type { ToolResult } from '../../tools/tool-result.js';
 import {
@@ -265,7 +266,9 @@ describe('the answer to a v3 write', () => {
     ['a 201 that is not JSON', { status: 201, body: '<html>' }],
     ['a 204 the contract does not promise', { status: 204 }],
   ])('is unconfirmed after %s', async (_case, reply) => {
-    const { result } = await callV3Tool(tool('createPosition'), {}, [reply]);
+    const { result } = await callV3Tool(tool('createPosition'), {}, [reply], {
+      mappings: [v3Mapping('createPosition')],
+    });
 
     expect(result.isError).toBe(true);
     expect(errorOf(result)).toMatchObject({
@@ -275,9 +278,12 @@ describe('the answer to a v3 write', () => {
   });
 
   it('is a success after the 204 the contract promises', async () => {
-    const { result } = await callV3Tool(tool('deletePosition'), {}, [
-      { status: 204 },
-    ]);
+    const { result } = await callV3Tool(
+      tool('deletePosition'),
+      {},
+      [{ status: 204 }],
+      { mappings: [v3Mapping('deletePosition')] }
+    );
 
     expect(result.isError).toBeUndefined();
   });

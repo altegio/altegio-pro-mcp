@@ -6,6 +6,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { V3_OPERATIONS } from '../../../api/v3/operations.js';
 import type { OauthGrants } from '../../../auth/oauth-access.js';
 import { AltegioClient } from '../../../providers/altegio-client.js';
 import { runWithContext } from '../../../request-context.js';
@@ -14,6 +15,7 @@ import {
   createToolCallObservation,
   runObservingToolCall,
 } from '../../../utils/tool-call-observation.js';
+import { allApiMappings, type ApiMapping } from '../../api-mapping.js';
 import type { DefinedTool } from '../../factory.js';
 import type { ToolResult } from '../../tool-result.js';
 
@@ -38,9 +40,12 @@ export interface V3ClientOptions {
   /** Serve the call as an HTTP request whose consent covers these locations. */
   locationIds?: number[];
   config?: Partial<AltegioConfig>;
+  /** Stand-in for the bindings of a tool that exists in one test only. */
+  mappings?: readonly ApiMapping[];
 }
 
 export const V3_TOKEN = 'ag_at_test';
+const ORIGIN = 'https://api.example.test';
 
 function responseOf({ status = 200, body, headers }: Reply): Response {
   const text =
@@ -95,7 +100,7 @@ export async function withV3Client<T>(
     {
       partnerToken: 'synthetic-partner',
       ...(token === null ? {} : { userToken: token }),
-      apiBase: 'https://api.example.test/api/v1',
+      apiBase: `${ORIGIN}/api/v1`,
       retryConfig: { maxAttempts: 0 },
       ...options.config,
     },
@@ -141,16 +146,90 @@ export async function withV3Client<T>(
   }
 }
 
-/** Call `tool` as the registry does, answering its requests with `replies`. */
-export function callV3Tool(
+/** Bodies keyed by a service id or a date: the fields are those of a value. */
+const KEYED_BODIES: ReadonlySet<string> = new Set([
+  'updateTeamMemberSchedule',
+  'updateTeamMemberServices',
+]);
+
+function bodyFields(operationId: string, body: unknown): string[] {
+  if (!body || typeof body !== 'object') return [];
+  const objects = KEYED_BODIES.has(operationId)
+    ? Object.values(body).flat()
+    : [body];
+  return objects.flatMap((value) =>
+    value && typeof value === 'object' ? Object.keys(value) : []
+  );
+}
+
+/** Where a v3 binding sends its request, as a pattern. */
+function addressOf({ operationId, path }: ApiMapping): RegExp {
+  const root = Object.values(V3_OPERATIONS).some(
+    (op) => op.operationId === operationId && 'root' in op
+  );
+  const escaped = `${ORIGIN}${root ? '' : '/api/v3'}${path}`
+    .replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+    .replace(/\{[^}]+\}/g, '[^/]+');
+  return new RegExp(`^${escaped}$`);
+}
+
+/** Fail when a request is not one the tool's v3 bindings declare. */
+function assertBound(
+  tool: string,
+  sent: readonly SentRequest[],
+  mappings: readonly ApiMapping[]
+): void {
+  for (const { method, url, body } of sent) {
+    const { origin, pathname, searchParams } = new URL(url);
+    const mapping = mappings.find(
+      (m) =>
+        m.spec === 'v3' &&
+        m.method === method.toLowerCase() &&
+        addressOf(m).test(origin + pathname)
+    );
+    const request = `${tool} sent ${method} ${pathname.replace('/api/v3', '')}`;
+    if (!mapping) {
+      throw new Error(`${request}, which no v3 binding of it declares`);
+    }
+    const undeclared = [
+      ...[...searchParams.keys()].filter(
+        (key) => !mapping.queryParams?.includes(key)
+      ),
+      ...bodyFields(mapping.operationId, body).filter(
+        (key) => !mapping.bodyParams?.includes(key)
+      ),
+    ];
+    if (undeclared.length > 0) {
+      throw new Error(
+        `${request} with ${undeclared.join(', ')}, which its binding does not declare`
+      );
+    }
+  }
+}
+
+/**
+ * Call `tool` as the registry does, answering its requests with `replies`.
+ * Every request has to be one the tool's bindings declare.
+ */
+export async function callV3Tool(
   tool: DefinedTool,
   args: Record<string, unknown>,
   replies: ReadonlyArray<Reply | Error>,
   options: V3ClientOptions = {}
 ): Promise<{ result: ToolResult; sent: SentRequest[] }> {
-  return withV3Client(
+  const { name } = tool.meta;
+  const answer = await withV3Client(
     replies,
     (client) => tool.createHandler(client)(args),
     options
   );
+  assertBound(
+    name,
+    answer.sent,
+    options.mappings ??
+      allApiMappings()
+        .filter(([bound]) => bound === name)
+        .map(([, mapping]) => mapping)
+  );
+  return answer;
 }

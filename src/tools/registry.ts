@@ -30,7 +30,14 @@ import {
   type FacetIndex,
 } from './facets.js';
 import { addressesServing, listView } from './listing.js';
-import { splitRetired, withNextStep, type ToolResult } from './tool-result.js';
+import {
+  splitRetired,
+  withErrorHandling,
+  withNextStep,
+  type ToolResult,
+} from './tool-result.js';
+import { isV3Tool } from './v3-tools.js';
+import { legacySignIn } from '../api/http-failure.js';
 import {
   ELICITATION_TIMEOUT_MS,
   ElicitationTimeout,
@@ -79,6 +86,7 @@ import {
   AuthenticationError,
   ExecutorRefusalError,
   InvalidParamsError,
+  LegacySignInError,
 } from '../utils/errors.js';
 import {
   createToolCallObservation,
@@ -264,6 +272,8 @@ export type ToolErrorClass =
   | 'upstream_4xx'
   | 'upstream_5xx'
   | 'auth'
+  /** A tool of API v3 called with the old Altegio sign-in. */
+  | 'legacy_sign_in'
   | 'scope_denied'
   | 'out_of_view'
   | 'confirmation_required'
@@ -449,6 +459,9 @@ function classifyFailure(
     return { error_class: 'cancelled' };
   const cause = thrown ?? observation.lastError;
   const status = observation.upstreamErrorStatus;
+  if (cause instanceof LegacySignInError) {
+    return { error_class: 'legacy_sign_in' };
+  }
   if (observation.upstreamFailure === 'timeout' || isTimeout(cause)) {
     return { error_class: 'timeout' };
   }
@@ -742,6 +755,20 @@ export function registerTools(
       if (denial) {
         call.errorClass = 'scope_denied';
         return denial;
+      }
+
+      // API v3 takes only an Altegio OAuth sign-in. Said before the
+      // confirmation and before any request, and only for arguments that fit:
+      // a wrong argument is the caller's to correct either way.
+      if (
+        isV3Tool(name) &&
+        client.userTokenKind() === 'legacy' &&
+        inputIssuesOf.get(name)?.(callArgs) === undefined
+      ) {
+        call.errorClass = 'legacy_sign_in';
+        return withErrorHandling(name, () =>
+          Promise.reject(legacySignIn(name))
+        );
       }
 
       // Destructive operations stop here until a human says yes. `stop` is
