@@ -30,6 +30,7 @@ import {
   unitsRoute,
   type Call,
   type Route,
+  overTransport,
 } from './fixtures.js';
 
 beforeEach(() => clearCurrencyCache());
@@ -664,6 +665,54 @@ describe('createProducts', () => {
       http_status: 201,
       detail: 'bad',
     });
+  });
+
+  it('tells a line Altegio did not confirm from one it refused', async () => {
+    const calls: Call[] = [];
+    let n = 0;
+    const result = await overTransport(
+      [
+        unitsRoute,
+        categoriesRoute,
+        ...categoryReadRoutes,
+        currencyRoute,
+        noMatches,
+        [
+          'POST',
+          /^\/locations\/1\/products$/,
+          201,
+          () => {
+            n++;
+            if (n === 1) return ok(cardRow({ good_id: 50 }));
+            if (n === 2) return { success: false, meta: { message: 'bad' } };
+            throw new DOMException('deadline exceeded', 'TimeoutError');
+          },
+        ],
+      ],
+      calls,
+      (client) =>
+        createProducts(client, {
+          location_id: 1,
+          skip_existing: false,
+          products: ['A', 'B', 'C'].map((title) => ({ title, category_id: 2 })),
+        })
+    );
+    const lines = summary(result.text).split('\n');
+    expect(lines.find((l) => l.startsWith('Not created'))).toMatch(
+      /^Not created: line 2 \((?!.*line 3).*"bad"\)\. The products created/
+    );
+    expect(lines).toContain(
+      'Not confirmed: line 3 may have been saved. Check it before repeating.'
+    );
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      created: [{ line: 1 }],
+      failed: [
+        { line: 2, reason: expect.stringContaining('"bad"') },
+        { line: 3, reason: expect.stringContaining('may have been saved') },
+      ],
+    });
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(3);
   });
 
   it('refuses a price with more decimals than the currency takes', async () => {

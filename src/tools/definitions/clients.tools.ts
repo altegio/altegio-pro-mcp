@@ -610,6 +610,7 @@ export const clientsDeleteTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'clients_lookup',
   input: z.object({
     location_id: locationId,
     client_id: z

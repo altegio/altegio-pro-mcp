@@ -18,11 +18,16 @@ import {
   mintConfirmationToken,
   verifyConfirmationToken,
 } from '../confirmation.js';
+import { failureText } from '../tool-result.js';
 import {
   AltegioApiError,
   ExecutorRefusalError,
   failureOf,
 } from '../../utils/errors.js';
+import {
+  noteWriteOutcomeUnknown,
+  openWriteStep,
+} from '../../utils/tool-call-observation.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type { AppointmentOutcome } from '../../api/clients-api.js';
 import {
@@ -341,12 +346,24 @@ export const appointmentsApplyAttendanceTool = defineTool({
         });
         continue;
       }
+      const mayBeSaved = openWriteStep();
       try {
         await client.postJson(
           `/locations/${input.location_id}/appointments/${pending.id}/attendance`,
           { attendance: targetCode }
         );
       } catch (error) {
+        if (mayBeSaved()) {
+          outcomes.push({
+            group,
+            appointment_id: pending.id,
+            outcome: 'write_unverified',
+            http_status: httpStatus(error),
+          });
+          const failure = failureOf(error);
+          const text = `Stopped: the attendance write for ${group} was not confirmed. Inspect the visit with appointments_list before retrying; earlier groups cannot be rolled back automatically.`;
+          return stopped(failure ? failureText(text, failure) : text, error);
+        }
         outcomes.push({
           group,
           appointment_id: pending.id,
@@ -373,6 +390,7 @@ export const appointmentsApplyAttendanceTool = defineTool({
           appointment_id: pending.id,
           outcome: 'write_unverified',
         });
+        if (!after) noteWriteOutcomeUnknown();
         return stopped(
           `The write for ${group} was accepted, but re-reading its appointments did not confirm status ${input.target_status}. Inspect the visit with appointments_list before retrying; earlier groups cannot be rolled back automatically.`
         );

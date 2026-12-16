@@ -14,6 +14,7 @@
  * repeated call finds the one it made — and a change re-reads the card and is
  * refused when it moved after the confirmation was shown.
  */
+import { openWriteStep } from '../../utils/tool-call-observation.js';
 import type { ApiFailure } from '../../api/failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { ProductCatalogAdapter } from '../../api/v1/product-catalog-adapter.js';
@@ -36,6 +37,8 @@ import { paginateCollection, type PageInput } from '../../tools/pagination.js';
 import {
   withUntrustedBlock,
   type UntrustedField,
+  notConfirmedLine,
+  notConfirmedReason,
 } from '../../tools/tool-result.js';
 import { planConfirmed, planForConfirmation } from '../guarded-change.js';
 import { failureOf } from '../../utils/errors.js';
@@ -731,9 +734,11 @@ export async function createProducts(
   const api = productCatalogApi(client);
   const created: { line: number; product: ProductCard }[] = [];
   const failed: { line: number; reason: string }[] = [];
+  const unconfirmed = new Set<number>();
   let failure: ApiFailure | undefined;
   for (const p of plan.planned) {
     if (p.existing.length) continue;
+    const mayBeSaved = openWriteStep();
     try {
       created.push({
         line: p.line,
@@ -745,6 +750,11 @@ export async function createProducts(
       });
     } catch (error) {
       failure ??= failureOf(error);
+      if (mayBeSaved()) {
+        unconfirmed.add(p.line);
+        failed.push({ line: p.line, reason: notConfirmedReason(error) });
+        continue;
+      }
       failed.push({
         line: p.line,
         reason: error instanceof Error ? error.message : String(error),
@@ -759,10 +769,12 @@ export async function createProducts(
     lines.push(
       `Skipped ${skipped.length} line(s) that already exist: ${skipped.map((p) => `line ${p.line} → product ${p.existing[0]!.product_id}`).join(', ')}.`
     );
-  if (failed.length)
+  const refused = failed.filter((f) => !unconfirmed.has(f.line));
+  if (refused.length)
     lines.push(
-      `Not created: ${failed.map((f) => `line ${f.line} (${f.reason})`).join('; ')}. The products created above stay; fix the failed lines and call again for them only.`
+      `Not created: ${refused.map((f) => `line ${f.line} (${f.reason})`).join('; ')}. The products created above stay; fix the failed lines and call again for them only.`
     );
+  lines.push(...[...unconfirmed].map((n) => notConfirmedLine(`line ${n}`)));
   lines.push(
     'Stock is not changed: record a product receipt with inventory_create_operation. Archive a product created by mistake with products_archive.'
   );

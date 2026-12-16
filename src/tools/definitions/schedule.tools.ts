@@ -103,6 +103,7 @@ export const createScheduleTool = defineTool({
     openWorldHint: true,
     idempotentHint: false,
   },
+  verifyWith: 'schedules_get',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z.number().int().positive().describe('Team member ID'),
@@ -148,6 +149,7 @@ export const updateScheduleTool = defineTool({
     openWorldHint: true,
     idempotentHint: true,
   },
+  verifyWith: 'schedules_get',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z.number().int().positive().describe('Team member ID'),
@@ -192,6 +194,7 @@ export const deleteScheduleTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'schedules_get',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z.number().int().positive().describe('Team member ID'),

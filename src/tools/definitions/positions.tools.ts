@@ -78,6 +78,7 @@ export const createPositionTool = defineTool({
     openWorldHint: true,
     idempotentHint: false,
   },
+  verifyWith: 'positions_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     title: z.string().min(1).max(100).describe('Position title'),
@@ -279,6 +280,7 @@ export const deletePositionTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'positions_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     position_id: z

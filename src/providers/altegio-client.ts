@@ -38,7 +38,9 @@ import {
 } from '../api/http-failure.js';
 import {
   isTimeout,
+  noteUnexpectedError,
   upstreamFailureRecorder,
+  writeRecorder,
   noteUpstreamRequest,
   noteUpstreamResponse,
   noteUpstreamRetry,
@@ -101,6 +103,8 @@ export const RATE_LIMIT_MAX_WAIT_MS = 5_000;
 /** Methods whose repeat cannot apply a change twice. */
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD']);
 
+const LOGIN_PATH = '/auth';
+
 export { retryAfterSeconds };
 
 /** How long to wait before repeating a rate-limited read; none when too long. */
@@ -140,6 +144,23 @@ async function errorBody(response: Response): Promise<unknown> {
     return (await response.json()) as unknown;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * The JSON of a 2xx answer. An empty body or a page is named as such instead
+ * of as a parser error; a body that broke off keeps its transport error.
+ */
+async function successBody(
+  response: Response,
+  context: string
+): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    noteUnexpectedError();
+    throw unexpectedResponse(response, context, undefined);
   }
 }
 
@@ -401,6 +422,9 @@ export class AltegioClient implements AltegioTransport {
     );
     const budget = new UpstreamBudget(this.timeoutMs, options.signal);
     const recordFailure = upstreamFailureRecorder(endpoint, options.method);
+    // A login is a POST that changes nothing in Altegio.
+    const write =
+      repeatable || endpoint === LOGIN_PATH ? undefined : writeRecorder();
     let phase: UpstreamPhase = 'admission';
     let attempt = 0;
     try {
@@ -449,9 +473,11 @@ export class AltegioClient implements AltegioTransport {
         }
         noteUpstreamResponse(response.status);
         if (response.status === 401) this.forgetRefusedToken();
-        return budget.response(response, (error) =>
+        const answer = budget.response(response, (error) =>
           recordFailure(error, 'body', budget.cancelled)
         );
+        write?.answered(answer);
+        return answer;
       }
     } catch (error) {
       budget.close();
@@ -460,6 +486,7 @@ export class AltegioClient implements AltegioTransport {
       if (!(error instanceof UpstreamRateLimitedError) || attempt > 0) {
         recordFailure(error, phase, budget.cancelled);
       }
+      if (phase === 'headers') write?.failed(error);
       throw error;
     }
   }
@@ -659,8 +686,11 @@ export class AltegioClient implements AltegioTransport {
       await this.throwApiError(response, context);
     }
 
-    const result = (await response.json()) as AltegioApiResponse<T>;
-    if (!result.success || result.data === undefined || result.data === null) {
+    const result = (await successBody(
+      response,
+      context
+    )) as AltegioApiResponse<T> | null;
+    if (!result?.success || result.data === undefined || result.data === null) {
       throw unexpectedResponse(response, context, result);
     }
     return result.data;
@@ -678,11 +708,10 @@ export class AltegioClient implements AltegioTransport {
       await this.throwApiError(response, context);
     }
 
-    const result = (await response.json()) as {
+    const result = (await successBody(response, context)) as {
       success?: boolean;
       data?: unknown;
-      meta?: { message?: string };
-    };
+    } | null;
     if (result?.success === false || result?.data === undefined) {
       throw unexpectedResponse(response, context, result);
     }
@@ -744,7 +773,7 @@ export class AltegioClient implements AltegioTransport {
     }
 
     try {
-      const response = await this.apiRequest('/auth', {
+      const response = await this.apiRequest(LOGIN_PATH, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1959,7 +1988,7 @@ export class AltegioClient implements AltegioTransport {
       await this.throwApiError(response, context);
     }
 
-    const body = (await response.json()) as unknown;
+    const body = await successBody(response, context);
 
     // V1 wraps payloads in `{success, data, meta}`; a few endpoints and the V3
     // contract return the payload directly.
@@ -2010,9 +2039,12 @@ export class AltegioClient implements AltegioTransport {
       'upload client file'
     );
     if (!Array.isArray(files)) {
-      throw new AltegioApiError(
-        'The client-file upload returned an invalid file list.',
-        502
+      throw withFailure(
+        new AltegioApiError(
+          'The client-file upload returned an invalid file list.',
+          502
+        ),
+        failureOfResponse(response, undefined)
       );
     }
     return files;

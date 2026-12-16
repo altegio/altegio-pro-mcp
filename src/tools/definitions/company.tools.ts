@@ -98,6 +98,7 @@ export const updateLocationTool = defineTool({
     openWorldHint: true,
     idempotentHint: true,
   },
+  verifyWith: 'locations_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     title: z.string().min(1).optional().describe('Location name'),

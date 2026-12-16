@@ -1,3 +1,4 @@
+import { openWriteStep } from '../../utils/tool-call-observation.js';
 import {
   paginationInput,
   paginateCollection,
@@ -6,7 +7,12 @@ import {
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
 import { callToolInstruction } from '../serving-view.js';
-import { withUntrustedBlock, type UntrustedField } from '../tool-result.js';
+import {
+  withUntrustedBlock,
+  type UntrustedField,
+  notConfirmedLine,
+  notConfirmedReason,
+} from '../tool-result.js';
 import { servicesOutput, serviceEntityOutput } from '../output-schemas.js';
 import type { AltegioService } from '../../types/altegio.types.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
@@ -353,6 +359,7 @@ export const createServiceTool = defineTool({
     openWorldHint: true,
     idempotentHint: false,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     title: z.string().min(1).describe('Service title'),
@@ -403,6 +410,7 @@ export const updateServiceTool = defineTool({
     openWorldHint: true,
     idempotentHint: true,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     service_id: z.number().int().positive().describe('Service ID'),
@@ -491,6 +499,7 @@ export const deleteServiceTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     service_id: z.number().int().positive().describe('Service ID to delete'),
@@ -654,6 +663,7 @@ export const unlinkServiceTeamMemberTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     service_id: z.number().int().positive().describe('Service ID'),
@@ -719,8 +729,11 @@ export const linkTeamMemberServicesTool = defineTool({
   handler: async ({ input, client }) => {
     const linked: number[] = [];
     const errors: string[] = [];
+    const refused: string[] = [];
+    const unconfirmed: number[] = [];
     let failure: ApiFailure | undefined;
     for (const serviceId of input.service_ids) {
+      const mayBeSaved = openWriteStep();
       try {
         await client.assignServiceToStaff(input.location_id, serviceId, {
           master_id: input.team_member_id,
@@ -730,9 +743,14 @@ export const linkTeamMemberServicesTool = defineTool({
         linked.push(serviceId);
       } catch (error) {
         failure ??= failureOf(error);
-        errors.push(
-          `service ${serviceId}: ${error instanceof Error ? error.message : 'unknown error'}`
-        );
+        if (mayBeSaved()) {
+          unconfirmed.push(serviceId);
+          errors.push(`service ${serviceId}: ${notConfirmedReason(error)}`);
+          continue;
+        }
+        const reason = `service ${serviceId}: ${error instanceof Error ? error.message : 'unknown error'}`;
+        refused.push(reason);
+        errors.push(reason);
       }
     }
     const summary = `Linked team member ${input.team_member_id} to ${linked.length}/${input.service_ids.length} service(s).`;
@@ -740,7 +758,10 @@ export const linkTeamMemberServicesTool = defineTool({
       text:
         summary +
         (linked.length > 0 ? `\nLinked: ${linked.join(', ')}` : '') +
-        (errors.length > 0 ? `\nFailed:\n  ${errors.join('\n  ')}` : ''),
+        (refused.length > 0 ? `\nFailed:\n  ${refused.join('\n  ')}` : '') +
+        unconfirmed
+          .map((id) => `\n${notConfirmedLine(`service ${id}`)}`)
+          .join(''),
       structuredContent: {
         team_member_id: input.team_member_id,
         linked,

@@ -19,6 +19,8 @@ import { callToolInstruction, signInInstruction } from './serving-view.js';
 import {
   noteUnexpectedError,
   noteValidationIssues,
+  openWriteStep,
+  unknownWriteCount,
 } from '../utils/tool-call-observation.js';
 
 /** The ordinary text block every tool returns. */
@@ -256,6 +258,61 @@ export function formatZodIssues(
     .join('; ');
 }
 
+export interface ErrorHandlingOptions {
+  acceptedKeysAt?: AcceptedKeysAt;
+  /** The tool changes nothing, even when it reads with a POST. */
+  readOnly?: boolean;
+  /** The read-only tool that shows whether a write was saved. */
+  verifyWith?: string;
+  /**
+   * The handler words a write Altegio did not confirm itself: its text, its
+   * next step and whether the result is an error all stay as they are.
+   */
+  wordsUnconfirmed?: boolean;
+}
+
+/** What to do after a write that may have been saved: look before repeating. */
+function unconfirmedInstruction(verifyWith?: string): string {
+  return (
+    'Altegio did not confirm the change: it may have been saved. ' +
+    `Read the current state ${verifyWith ? `with ${verifyWith} ` : ''}before repeating the call; ` +
+    'a blind repeat may create a duplicate.'
+  );
+}
+
+/** One step of a batch that may have been saved, on its own line. */
+export function notConfirmedLine(step: string): string {
+  return `Not confirmed: ${step} may have been saved. Check it before repeating.`;
+}
+
+/**
+ * Why a step of a batch ended unconfirmed: the status and Altegio's words,
+ * without the error's own advice, which may be to retry.
+ */
+export function notConfirmedReason(error: unknown): string {
+  return failureText(
+    'Not confirmed: it may have been saved. Check it before repeating.',
+    failureOf(error) ?? SERVER_FAILURE
+  );
+}
+
+/**
+ * A handler that caught an unconfirmed write must not pass for done: the
+ * result becomes an error, and keeps what the handler said.
+ */
+function asUnconfirmed(
+  result: PendingToolResult,
+  instruction: string
+): PendingToolResult {
+  return {
+    ...result,
+    isError: true,
+    content: [...result.content, { type: 'text' as const, text: instruction }],
+    failure: { ...(result.failure ?? SERVER_FAILURE), outcome: 'unknown' },
+    nextStep: (result.isError && result.nextStep) || instruction,
+  };
+}
+
 /**
  * Run a tool body and map any thrown error to a friendly `isError` result.
  * Preserves the typed-error messages relied on by the tool tests and clients.
@@ -263,12 +320,27 @@ export function formatZodIssues(
 export async function withErrorHandling(
   toolName: string,
   fn: () => Promise<PendingToolResult>,
-  options: { acceptedKeysAt?: AcceptedKeysAt } = {}
+  options: ErrorHandlingOptions = {}
 ): Promise<ToolResult> {
+  const instruction = unconfirmedInstruction(options.verifyWith);
+  const unknownBefore = unknownWriteCount();
+  const mayBeSaved = openWriteStep();
   try {
-    return withNextStep(await fn(), toolName);
+    const result = await fn();
+    const unconfirmed =
+      !options.readOnly &&
+      !options.wordsUnconfirmed &&
+      unknownWriteCount() > unknownBefore;
+    return withNextStep(
+      unconfirmed ? asUnconfirmed(result, instruction) : result,
+      toolName
+    );
   } catch (error) {
-    const failure = failureOf(error) ?? SERVER_FAILURE;
+    const unconfirmed = mayBeSaved() && !options.readOnly;
+    const failure: ApiFailure = {
+      ...(failureOf(error) ?? SERVER_FAILURE),
+      ...(unconfirmed ? { outcome: 'unknown' as const } : {}),
+    };
     let message: string;
     let next_step: NextStep;
 
@@ -304,6 +376,13 @@ export async function withErrorHandling(
       noteUnexpectedError();
       message = `${toolName} failed with an unexpected error`;
       next_step = null;
+    }
+
+    // The error's own advice (fix the arguments, retry in a moment) would have
+    // the agent repeat a write that may have been saved.
+    if (unconfirmed && !options.wordsUnconfirmed) {
+      message = failureText(instruction, failure);
+      next_step = instruction;
     }
 
     return {

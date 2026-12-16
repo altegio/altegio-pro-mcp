@@ -15,6 +15,10 @@
  * a payment is refused once the document is paid in full or when the same
  * payment was just recorded against it.
  */
+import {
+  noteWriteOutcomeUnknown,
+  openWriteStep,
+} from '../../utils/tool-call-observation.js';
 import type { ApiFailure } from '../../api/failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type {
@@ -45,6 +49,8 @@ import {
 import {
   withUntrustedBlock,
   type UntrustedField,
+  notConfirmedLine,
+  notConfirmedReason,
 } from '../../tools/tool-result.js';
 import { FinanceAccessError } from '../finance/errors.js';
 import { planConfirmed, planForConfirmation } from '../guarded-change.js';
@@ -572,16 +578,24 @@ export async function updateDocument(
   const options = writeOptions(confirmation);
   const done: string[] = [];
   const failed: string[] = [];
+  const refused: string[] = [];
+  const unconfirmed: string[] = [];
   let failure: ApiFailure | undefined;
   const step = async (what: string, run: () => Promise<unknown>) => {
+    const mayBeSaved = openWriteStep();
     try {
       await run();
       done.push(what);
     } catch (error) {
       failure ??= failureOf(error);
-      failed.push(
-        `${what}: ${error instanceof Error ? error.message : String(error)}`
-      );
+      if (mayBeSaved()) {
+        unconfirmed.push(what);
+        failed.push(`${what}: ${notConfirmedReason(error)}`);
+        return;
+      }
+      const reason = `${what}: ${error instanceof Error ? error.message : String(error)}`;
+      refused.push(reason);
+      failed.push(reason);
     }
   };
   if (plan.header) {
@@ -613,10 +627,19 @@ export async function updateDocument(
       api.deleteDocumentLine(input.location_id, l.id, options)
     );
   }
-  const after = await readView(client, input.location_id, plan.document.id);
+  const after = await readView(
+    client,
+    input.location_id,
+    plan.document.id
+  ).catch((error: unknown) => {
+    // The steps done are saved, whatever came of the last one.
+    if (done.length > 0) noteWriteOutcomeUnknown();
+    throw error;
+  });
   const lines = [
+    ...unconfirmed.map(notConfirmedLine),
     failed.length
-      ? `Document ${plan.document.id} was changed in part: done ${done.join(', ') || 'nothing'}; not done ${failed.join('; ')}. Read its lines with inventory_list_operations and document_id before trying again.`
+      ? `Document ${plan.document.id} was changed in part: done ${done.join(', ') || 'nothing'}${refused.length ? `; not done ${refused.join('; ')}` : ''}. Read its lines with inventory_list_operations and document_id before trying again.`
       : `Changed document ${plan.document.id} at location ${input.location_id}: ${done.join(', ')}.`,
     `It now has ${after.rows.length} line(s), total ${money(after.total, after.currency)}.`,
     ...after.rows.map((row) => lineText(row, after.currency)),

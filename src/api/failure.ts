@@ -14,6 +14,7 @@
  */
 import type { AltegioApiError } from '../utils/errors.js';
 import { sanitizeUntrusted } from '../tools/tool-result.js';
+import { noteWriteRefused } from '../utils/tool-call-observation.js';
 
 export { failureText } from '../tools/tool-result.js';
 
@@ -214,11 +215,16 @@ export function failureFromBody(
   };
 }
 
-/** `failureFromBody` for a response in hand; `body` is its parsed JSON. */
+/**
+ * `failureFromBody` for a response in hand; `body` is its parsed JSON. Only
+ * for an answer that ends in an error: a 2xx that says `success: false` is
+ * noted as a refusal here, so the write it answers is not taken for saved.
+ */
 export function failureOfResponse(
   response: Response,
   body: unknown
 ): ApiFailure {
+  if (asObject(body)?.success === false) noteWriteRefused(response);
   return failureFromBody(response.status, body, response.headers);
 }
 

@@ -95,6 +95,11 @@ export interface ToolDefinition<T extends ZodType> {
    */
   confirm?: ConfirmationSpec<z.infer<T>>;
   /**
+   * For a write: the read-only tool that shows whether it was saved. Named to
+   * the agent when Altegio did not confirm the write.
+   */
+  verifyWith?: string;
+  /**
    * Token scopes this tool's execution requires (see `./scopes.ts`).
    *
    * A definition never authors this: `defineTool` fills it from the one map
@@ -280,7 +285,11 @@ export function defineTool<T extends ZodType>(
             if (failure !== undefined) result.failure = failure;
             return result;
           },
-          { acceptedKeysAt: acceptedKeys }
+          {
+            acceptedKeysAt: acceptedKeys,
+            readOnly: def.annotations?.readOnlyHint === true,
+            ...(def.verifyWith ? { verifyWith: def.verifyWith } : {}),
+          }
         ),
 
     meta: { ...def, requiredScopes: requiredScopesFor(def.name) },

@@ -41,6 +41,8 @@ export interface JsonApiCall {
   /** Extra request headers, e.g. `Accept-Language` for messages to recognize. */
   headers?: Record<string, string>;
   mapError: (status: number, body: unknown, context: string) => AltegioApiError;
+  /** The caller cannot go on without a primary resource: none is an error. */
+  needsResource?: boolean;
 }
 
 /** Render a query with repeated keys and bracketed names, skipping empty values. */
@@ -120,7 +122,10 @@ export async function callJsonApi(
       failureOfResponse(response, payload)
     );
   if (!response.ok) throw refused(response.status);
-  if (payload === undefined) return null;
+  if (payload === undefined) {
+    if (call.needsResource) throw refused(502);
+    return null;
+  }
   // An explicit refusal first: it may carry no `data` at all.
   if (isRecord(payload) && payload.success === false) throw refused(422);
   if (!isRecord(payload) || !('data' in payload)) throw refused(502);
@@ -137,7 +142,9 @@ export async function callJsonApi(
     : [];
   // An empty `meta` arrives as `[]`; it carries nothing.
   const meta = isRecord(payload.meta) ? payload.meta : {};
-  return { data, included, meta };
+  const doc = { data, included, meta };
+  if (call.needsResource && !primaryOne(doc)) throw refused(502);
+  return doc;
 }
 
 /** Side-loaded resources, looked up by type and id. */

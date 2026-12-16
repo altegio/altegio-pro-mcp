@@ -6,6 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AltegioClient } from '../altegio-client.js';
 import { httpFromClient } from '../../api/altegio-http.js';
+import {
+  createToolCallObservation,
+  openWriteStep,
+  runObservingToolCall,
+} from '../../utils/tool-call-observation.js';
 
 describe('bounded upstream transport', () => {
   const servers: Server[] = [];
@@ -98,5 +103,75 @@ describe('bounded upstream transport', () => {
     const started = performance.now();
     await (await http.request('/auth', { method: 'POST' })).text();
     expect(performance.now() - started).toBeGreaterThanOrEqual(100);
+  });
+
+  describe('what a failed write may have changed', () => {
+    /** Runs one write as a step of a tool call. */
+    const mayBeSaved = (write: () => Promise<unknown>): Promise<boolean> =>
+      runObservingToolCall(createToolCallObservation(), async () => {
+        const failed = openWriteStep();
+        await expect(write()).rejects.toThrow();
+        return failed();
+      });
+    const post = (client: AltegioClient, signal?: AbortSignal) =>
+      httpFromClient(client)
+        .request('/locations/1/probe', {
+          method: 'POST',
+          ...(signal ? { signal } : {}),
+        })
+        .then((response) => response.text());
+
+    it.each(['headers', 'body'])(
+      'is unknown when the %s never arrive',
+      async (missing) => {
+        const client = await clientFor((_req, res) => {
+          if (missing === 'body') {
+            res.writeHead(200);
+            res.write('{');
+          }
+        });
+        expect(await mayBeSaved(() => post(client))).toBe(true);
+      }
+    );
+
+    it('is unknown when the connection drops after the request', async () => {
+      const client = await clientFor((req) => {
+        req.socket.destroy();
+      });
+      expect(await mayBeSaved(() => post(client))).toBe(true);
+    });
+
+    it('is nothing when no connection was made', async () => {
+      const client = await clientFor((_req, res) => res.end('{}'));
+      const [server] = servers.splice(0);
+      server!.closeAllConnections();
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+      expect(await mayBeSaved(() => post(client))).toBe(false);
+    });
+
+    it('is nothing when the call ends while it waits for its turn', async () => {
+      let requests = 0;
+      await clientFor((_req, res) => {
+        requests++;
+        res.end('{}');
+      });
+      const limited = new AltegioClient(
+        {
+          partnerToken: 'p',
+          userToken: 'u',
+          apiBase: `http://127.0.0.1:${(servers[0]!.address() as AddressInfo).port}`,
+          timeout: 5000,
+          rateLimit: { requests: 1, windowMs: 2000 },
+        },
+        dirs[0]
+      );
+      await post(limited);
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 50);
+      expect(await mayBeSaved(() => post(limited, controller.signal))).toBe(
+        false
+      );
+      expect(requests).toBe(1);
+    });
   });
 });
