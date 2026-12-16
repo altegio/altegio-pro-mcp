@@ -179,6 +179,11 @@ export function cursorPagination(
   };
 }
 
+/** One item read by id, in the shape of a list that ends with it. */
+export function onlyItem<T>(item: T): V3Envelope<T> {
+  return { data: [item], has_more: false, next_cursor: null };
+}
+
 /**
  * First line of a page. The size of the whole list is not known, so a page
  * that continues says so instead of passing for all of it.

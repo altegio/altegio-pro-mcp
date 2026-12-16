@@ -1181,20 +1181,6 @@ export class AltegioClient implements AltegioTransport {
     return null;
   }
 
-  /** Positions that can be assigned to team members at a location. */
-  async getPositions(companyId: number): Promise<AltegioPosition[]> {
-    this.requireAuth();
-
-    const response = await this.apiRequest(
-      v2Path(`/locations/${companyId}/positions`)
-    );
-    const data = await this.handleJsonApiData(response, 'fetch positions');
-    return (Array.isArray(data) ? data : []).flatMap((resource) => {
-      const position = positionFromJsonApi(resource);
-      return position ? [position] : [];
-    });
-  }
-
   /**
    * Get staff member schedule for a date range (B2B API, requires user auth)
    */

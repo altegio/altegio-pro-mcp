@@ -26,7 +26,7 @@ beforeEach(async () => {
   priorToken = process.env.ALTEGIO_USER_TOKEN;
   credentialsDir = mkdtempSync(join(tmpdir(), 'altegio-log-diagnostics-'));
   process.env.CREDENTIALS_DIR = credentialsDir;
-  process.env.ALTEGIO_USER_TOKEN = 'synthetic-private-token';
+  process.env.ALTEGIO_USER_TOKEN = 'ag_at_synthetic-private-token';
   ConfigLoader.getInstance().reset();
   server = createServer({ facet: 'readonly' });
   client = new Client({ name: 'diagnostics-test', version: '1' });

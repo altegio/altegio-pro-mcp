@@ -362,13 +362,10 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Staff (Team Members)
   // ==========================================
-  team_members_list: {
-    path: '/locations/{location_id}/team_members',
-    method: 'get',
-    operationId: 'get_team_member_list',
-    pathParams: ['location_id'],
-    queryParams: ['page', 'count'],
-  },
+  // With team_member_id: `getTeamMember`, in multiApiMapping.
+  team_members_list: v3Mapping('listTeamMembers', {
+    queryParams: ['limit', 'cursor'],
+  }),
   team_members_create: {
     path: '/locations/{location_id}/team_members/quick',
     method: 'post',
@@ -493,13 +490,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Service Categories
   // ==========================================
-  service_categories_list: {
-    path: '/service_categories/{location_id}/{id}',
-    method: 'get',
-    operationId: 'deprecated_get_service_category_list',
-    pathParams: ['location_id', 'id'],
-    queryParams: ['page', 'count'],
-  },
+  service_categories_list: v3Mapping('listServiceCategories', {
+    queryParams: ['limit', 'cursor'],
+  }),
   // The list is read first: a category with the same title refuses the create.
   service_categories_create: {
     path: '/service_categories/{location_id}',
@@ -527,13 +520,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Positions
   // ==========================================
-  positions_list: {
-    path: '/locations/{company_id}/positions',
-    method: 'get',
-    operationId: 'list_positions',
-    pathParams: ['company_id'],
-    spec: 'v2',
-  },
+  positions_list: v3Mapping('listPositions', {
+    queryParams: ['limit', 'cursor'],
+  }),
   positions_create: {
     path: '/locations/{company_id}/positions',
     method: 'post',
@@ -1102,6 +1091,7 @@ export const apiMapping: Record<string, ApiMapping> = {
  * or in `catalog/extended/*.yaml`, so the compliance test walks both maps.
  */
 export const multiApiMapping: Record<string, ApiMapping[]> = {
+  team_members_list: [v3Mapping('getTeamMember')],
   // --- Visits, payments and finance (V1: V2 has none, V3 is planned) -------
   visits_get: [
     {

@@ -436,22 +436,24 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   team_members_list: {
-    what: 'team-member name, specialization and position title',
+    what: 'team-member name and specialization',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/locations\/1\/team_members/,
-          body: ok(
-            envelope([
-              {
-                id: 2,
-                name: CANARY,
-                specialization: CANARY,
-                position: { id: 3, title: CANARY },
-              },
-            ])
-          ),
+          match: /\/v3\/locations\/1\/team_members/,
+          body: v3List([
+            {
+              id: 2,
+              object: 'team_member',
+              name: CANARY,
+              specialization: CANARY,
+              position_id: 3,
+              online_booking_enabled: true,
+              is_schedulable: true,
+              dismissal_date: null,
+            },
+          ]),
         },
       ],
     },
@@ -535,13 +537,21 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   service_categories_list: {
-    what: 'category title',
+    what: 'category name',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/service_categories\/1/,
-          body: ok(envelope([{ id: 4, title: CANARY }])),
+          match: /\/v3\/locations\/1\/service_categories/,
+          body: v3List([
+            {
+              id: 4,
+              object: 'service_category',
+              name: CANARY,
+              chain_id: null,
+              weight: 0,
+            },
+          ]),
         },
       ],
     },
@@ -561,21 +571,13 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   positions_list: {
-    what: 'position title and description',
+    what: 'position title',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/v2\/locations\/1\/positions/,
-          body: ok({
-            data: [
-              {
-                type: 'position',
-                id: '5',
-                attributes: { title: CANARY, description: CANARY },
-              },
-            ],
-          }),
+          match: /\/v3\/locations\/1\/positions/,
+          body: v3List([{ id: 5, object: 'position', title: CANARY }]),
         },
       ],
     },

@@ -1,5 +1,5 @@
-import { paginationInput, paginateCollection } from '../pagination.js';
 import { z } from 'zod';
+import { listPositions } from '../../api/v3/positions.js';
 import { defineTool } from '../factory.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type { AltegioPosition } from '../../types/altegio.types.js';
@@ -10,6 +10,7 @@ import {
   type ConfirmedCall,
 } from '../confirmation.js';
 import { positionsOutput, positionEntityOutput } from '../output-schemas.js';
+import { cursorInput, cursorPagination, pageHeading } from '../pagination.js';
 import {
   withUntrustedBlock,
   sanitizeUntrusted,
@@ -20,7 +21,7 @@ export const getPositionsTool = defineTool({
   name: 'positions_list',
   category: 'Positions',
   description:
-    'Get the positions that can be assigned to team members in a location, with their descriptions.',
+    'Get the positions that can be assigned to team members in a location: id and title. Paged: follow pagination.next_cursor.',
   annotations: {
     title: 'Get Positions',
     readOnlyHint: true,
@@ -28,41 +29,36 @@ export const getPositionsTool = defineTool({
   },
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
-    ...paginationInput,
+    ...cursorInput,
   }),
   outputSchema: positionsOutput,
   handler: async ({ input, client }) => {
-    const { items: positions, pagination } = paginateCollection(
-      await client.getPositions(input.location_id),
-      input
-    );
-
-    if (!positions || positions.length === 0) {
+    const page = await listPositions(client, input.location_id, input);
+    const items = page.data.map(({ id, title }) => ({ id, title }));
+    const structuredContent = {
+      items,
+      pagination: cursorPagination(input.page_size, page),
+    };
+    if (items.length === 0) {
       return {
         text: 'No positions found for this location.',
-        structuredContent: { items: [], count: 0, ...pagination },
+        structuredContent,
       };
     }
 
     // A position title is named by the staff of the location.
     const lines = [
-      `Found ${positions.length} position(s), ids: ${positions.map((p) => p.id).join(', ')}.`,
+      pageHeading('position(s)', page),
+      ...items.map((p) => `- Position ${p.id}`),
     ];
-    const untrusted: UntrustedField[] = positions.flatMap((p) => [
-      { label: `position ${p.id} title`, value: p.title },
-      { label: `position ${p.id} description`, value: p.description ?? null },
-    ]);
+    const untrusted: UntrustedField[] = items.map((p) => ({
+      label: `position ${p.id} title`,
+      value: p.title,
+    }));
 
     return {
       text: withUntrustedBlock(lines.join('\n'), untrusted, { maxChars: 200 }),
-      structuredContent: {
-        items: positions.map((p) => ({
-          id: p.id,
-          title: p.title,
-          description: p.description ?? null,
-        })),
-        pagination,
-      },
+      structuredContent,
     };
   },
 });

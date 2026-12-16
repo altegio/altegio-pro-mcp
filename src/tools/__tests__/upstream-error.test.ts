@@ -20,6 +20,7 @@ import { requireConfirmation } from '../confirmation.js';
 import * as definitions from '../definitions/index.js';
 import { defineTool, type DefinedTool } from '../factory.js';
 import type { ToolResult } from '../tool-result.js';
+import { isV3Tool } from '../v3-tools.js';
 
 const REFUSAL = 'No right to do this';
 
@@ -36,18 +37,21 @@ const realFetch = global.fetch;
 let dir: string;
 let client: AltegioClient;
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'altegio-upstream-error-'));
-  client = new AltegioClient(
+const signedInWith = (userToken: string) =>
+  new AltegioClient(
     {
       partnerToken: 'synthetic-partner',
-      userToken: 'synthetic-user',
+      userToken,
       apiBase: 'https://api.example.test/api/v1',
       legacyWebBase: 'https://web.example.test',
       retryConfig: { maxAttempts: 0 },
     },
     dir
   );
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'altegio-upstream-error-'));
+  client = signedInWith('synthetic-user');
 });
 
 afterEach(() => {
@@ -70,7 +74,10 @@ const call = (
 ): Promise<ToolResult> => {
   const tool = tools.get(name);
   if (!tool) throw new Error(`no tool ${name}`);
-  return tool.createHandler(client)(args);
+  // API v3 takes no other sign-in than an OAuth access token.
+  return tool.createHandler(
+    isV3Tool(name) ? signedInWith('ag_at_synthetic-user') : client
+  )(args);
 };
 
 const errorOf = (result: ToolResult) =>

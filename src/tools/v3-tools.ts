@@ -108,16 +108,7 @@ export const V3_PENDING: Readonly<
   Record<string, { operations: readonly string[]; release: 1 | 2 | 3 | 4 }>
 > = {
   clients_lookup: { operations: ['listClients'], release: 1 },
-  positions_list: { operations: ['listPositions'], release: 1 },
   schedules_get: { operations: ['getTeamMemberSchedule'], release: 1 },
-  service_categories_list: {
-    operations: ['listServiceCategories'],
-    release: 1,
-  },
-  team_members_list: {
-    operations: ['listTeamMembers', 'getTeamMember'],
-    release: 1,
-  },
   services_create: { operations: ['createService'], release: 2 },
   services_list: { operations: ['listServices', 'getService'], release: 2 },
   services_update: { operations: ['getService', 'updateService'], release: 2 },

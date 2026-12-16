@@ -71,7 +71,7 @@ const FORMER_CALLS: Array<[alias: string, args: Record<string, unknown>]> = [
   ['get_positions', { company_id: 4564, count: 10 }],
   ['get_resources', { company_id: 4564 }],
   ['get_booking_forms', { company_id: 4564, count: 10 }],
-  ['get_service_categories', { company_id: 4564, category_id: 3, count: 10 }],
+  ['get_service_categories', { company_id: 4564, count: 10 }],
   ['get_appointment_settings', { company_id: 4564 }],
   ['get_online_booking_settings', { company_id: 4564 }],
   [

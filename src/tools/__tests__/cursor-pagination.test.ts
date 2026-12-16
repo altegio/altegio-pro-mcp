@@ -11,7 +11,6 @@ import { ConfigLoader } from '../../config/schema.js';
 import { createServer } from '../../server.js';
 import { ToolInputError } from '../../utils/errors.js';
 import { defineTool, type DefinedTool } from '../factory.js';
-import * as inventory from '../inventory.js';
 import {
   cursorCollectionSchema,
   cursorInput,
@@ -34,12 +33,12 @@ const page = (
 });
 
 /** A cursor list that once took `title` and a page number. */
-const listTool = (name = 'demo_list', annotations = { readOnlyHint: true }) =>
+const listTool = () =>
   defineTool({
-    name,
+    name: 'demo_list',
     category: 'Demo',
     description: 'Demo.',
-    annotations,
+    annotations: { readOnlyHint: true },
     retired: { title: 'Pass name instead.' },
     input: z.object({
       location_id: z.number().int().positive(),
@@ -252,21 +251,10 @@ describe('listAllV3', () => {
 });
 
 describe('a retired argument on the way to a tool', () => {
-  // No served tool retires an argument of a former name yet, so a stand-in
-  // takes the place of one that has both a former name and a dispatcher.
-  const standIn = listTool('positions_create', { readOnlyHint: false });
   let client: Client;
   let close: () => Promise<void>;
 
   beforeEach(async () => {
-    const served = inventory.servedDefinedTools();
-    jest
-      .spyOn(inventory, 'servedDefinedTools')
-      .mockReturnValue(
-        served.map((tool) =>
-          tool.meta.name === 'positions_create' ? standIn : tool
-        )
-      );
     jest
       .spyOn(global, 'fetch')
       .mockRejectedValue(new Error('Unexpected network request in test'));
@@ -289,13 +277,13 @@ describe('a retired argument on the way to a tool', () => {
 
   it('gets the same hint under a former tool name', async () => {
     const result = await client.callTool({
-      name: 'create_position',
-      arguments: { company_id: 1, title: 'Ann', page: 2, nmae: 'x' },
+      name: 'get_service_categories',
+      arguments: { company_id: 1, category_id: 3, page: 2, nmae: 'x' },
     });
 
     expect(result.isError).toBe(true);
     expect(textOf(result as never)).toContain(
-      '"title" is retired: Pass name instead.'
+      '"category_id" is retired: It never filtered by parent. Omit it.'
     );
     expect(textOf(result as never)).toContain('"page" is retired:');
     expect(textOf(result as never)).toContain('1 argument it does not take');
@@ -303,18 +291,18 @@ describe('a retired argument on the way to a tool', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('gets the same hint through tools_call_write', async () => {
+  it('gets the same hint through tools_call_read', async () => {
     const result = await client.callTool({
-      name: 'tools_call_write',
+      name: 'tools_call_read',
       arguments: {
-        tool: 'positions_create',
-        arguments: { location_id: 1, title: 'Ann' },
+        tool: 'service_categories_list',
+        arguments: { location_id: 1, category_id: 3 },
       },
     });
 
     expect(result.isError).toBe(true);
     expect(textOf(result as never)).toContain(
-      '"title" is retired: Pass name instead.'
+      '"category_id" is retired: It never filtered by parent. Omit it.'
     );
     expect(global.fetch).not.toHaveBeenCalled();
   });

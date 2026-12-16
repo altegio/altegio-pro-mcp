@@ -112,19 +112,19 @@ describe('stale-list nudge, end to end', () => {
     const args = { location_id: 4564 };
     await withServer(async (call) => {
       for (let i = 0; i < STALE_LIST_NUDGE_LIMIT.nudges; i += 1) {
-        const nudged = await call('positions_list', args);
+        const nudged = await call('booking_forms_list', args);
         expect(nudged.isError).toBeFalsy();
-        expect(nudged.text.endsWith(staleListNudge('positions_list'))).toBe(
+        expect(nudged.text.endsWith(staleListNudge('booking_forms_list'))).toBe(
           true
         );
       }
-      const quiet = await call('positions_list', args);
+      const quiet = await call('booking_forms_list', args);
       expect(quiet.isError).toBeFalsy();
       expect(quiet.text).not.toContain(STALE);
-      const other = await call('positions_list', args, {
+      const other = await call('booking_forms_list', args, {
         token: 'user-token-b',
       });
-      expect(other.text).toContain(staleListNudge('positions_list'));
+      expect(other.text).toContain(staleListNudge('booking_forms_list'));
     });
     const flags = toolLog.mock.calls.map(
       ([fields]) =>
@@ -139,7 +139,7 @@ describe('stale-list nudge, end to end', () => {
       const listed = await call('locations_list', {});
       expect(listed.text).not.toContain(STALE);
       const dispatched = await call('tools_call_read', {
-        tool: 'positions_list',
+        tool: 'booking_forms_list',
         arguments: { location_id: 4564 },
       });
       expect(dispatched.isError).toBeFalsy();
@@ -159,7 +159,7 @@ describe('stale-list nudge, end to end', () => {
       );
       expect(renamed.text).toContain(staleListNudge('suppliers_list'));
       const current = await call(
-        'positions_list',
+        'booking_forms_list',
         { location_id: 4564 },
         { path: '/mcp/full' }
       );

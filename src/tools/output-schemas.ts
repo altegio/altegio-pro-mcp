@@ -158,18 +158,17 @@ export const bookingsOutput = listSchema(
   { location_id: idProp, contacts_included: boolProp }
 );
 
-export const staffListOutput = listSchema(
+export const staffListOutput = cursorListSchema(
   {
     id: idProp,
     name: strProp,
     specialization: strProp,
-    rating: numProp,
-    position_id: numProp,
-    position_title: strProp,
-    hidden_from_online_booking: nullableBoolProp,
-    dismissed: nullableBoolProp,
+    position_id: nullableNumProp,
+    online_booking_enabled: boolProp,
+    is_schedulable: boolProp,
+    dismissal_date: nullableStrProp,
   },
-  ['id', 'name']
+  ['id']
 );
 
 export const servicesOutput = listSchema(
@@ -199,18 +198,18 @@ export const servicesOutput = listSchema(
   ['id', 'title', 'team_members']
 );
 
-export const categoriesOutput = listSchema({ id: idProp, title: strProp }, [
-  'id',
-  'title',
-]);
+export const categoriesOutput = cursorListSchema(
+  { id: idProp, name: strProp, weight: numProp, chain_id: nullableNumProp },
+  ['id', 'name', 'weight', 'chain_id']
+);
 
 export const appointmentTagsOutput = listSchema(
   { id: idProp, title: strProp, color: strProp },
   ['id', 'title', 'color']
 );
 
-export const positionsOutput = listSchema(
-  { id: idProp, title: strProp, description: nullableStrProp },
+export const positionsOutput = cursorListSchema(
+  { id: idProp, title: strProp },
   ['id', 'title']
 );
 
