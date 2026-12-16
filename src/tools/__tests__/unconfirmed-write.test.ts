@@ -504,8 +504,11 @@ describe('a failure after an accepted write', () => {
     expect(errorOf(result)).toMatchObject({ detail: 'Wrong service' });
   });
 
-  it('memberships_create_type without the created type in the answer', async () => {
-    serve({ GET: ok([]), POST: ok(null) });
+  it.each<[string, unknown]>([
+    ['no type', null],
+    ['a type without an id', { title: 'Ten haircuts' }],
+  ])('memberships_create_type answered with %s', async (_case, data) => {
+    serve({ GET: ok([]), POST: ok(data) });
     const result = await call(
       'memberships_create_type',
       CREATE_MEMBERSHIP_TYPE
@@ -516,6 +519,32 @@ describe('a failure after an accepted write', () => {
       source: 'altegio',
       http_status: 200,
     });
+  });
+
+  it('memberships_update_type stays done when the answer is empty', async () => {
+    serve({
+      GET: ok({
+        id: 55,
+        title: 'Ten haircuts',
+        cost: 100,
+        period: 3,
+        period_unit_id: 3,
+        expiration_type_id: 1,
+        balance_edit_type_id: 2,
+        attached_salon_ids: [1, 2],
+        balance_container: {
+          links: [{ count: 10, service: { id: 4, title: 'Haircut' } }],
+        },
+      }),
+      PUT: ok(null),
+    });
+    const result = await call('memberships_update_type', {
+      chain_id: 2,
+      type_id: 55,
+      location_ids: [1],
+    });
+    expect(sent.filter((line) => line.startsWith('PUT'))).toHaveLength(1);
+    expect(result.isError).toBeUndefined();
   });
 
   it.each([{ name: 'Anna' }, { custom_fields: { size: 'M' } }])(

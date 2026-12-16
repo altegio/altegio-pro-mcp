@@ -26,6 +26,7 @@ import { prepareClientFile } from './client-file-upload.js';
 import {
   AuthenticationError,
   AltegioApiError,
+  failureOf,
   noteBrokenAnswer,
 } from '../utils/errors.js';
 import {
@@ -481,6 +482,8 @@ export class AltegioClient implements AltegioTransport {
         if (response.status === 401) this.forgetRefusedToken();
         const answer = budget.response(response, (error) => {
           recordFailure(error, 'body', budget.cancelled);
+          // Requests cancelled together end with one shared error.
+          if (budget.cancelled) return;
           noteBrokenAnswer(
             error,
             failureFromBody(response.status, undefined, response.headers)
@@ -814,9 +817,7 @@ export class AltegioClient implements AltegioTransport {
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
-        ...(error instanceof AltegioApiError && error.failure
-          ? { failure: error.failure }
-          : {}),
+        failure: failureOf(error),
       };
     }
   }

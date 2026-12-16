@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AltegioClient } from '../altegio-client.js';
+import { failureOf } from '../../utils/errors.js';
 import { httpFromClient } from '../../api/altegio-http.js';
 import {
   createToolCallObservation,
@@ -83,6 +84,28 @@ describe('bounded upstream transport', () => {
       })
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(requests).toBe(0);
+  });
+
+  it('gives two requests cancelled together no answer of each other', async () => {
+    const client = await clientFor((req, res) => {
+      res.writeHead(req.url === '/a' ? 200 : 404);
+      res.write('{');
+    });
+    const controller = new AbortController();
+    const http = httpFromClient(client);
+    const responses = await Promise.all(
+      ['/a', '/b'].map((path) =>
+        http.request(path, { signal: controller.signal })
+      )
+    );
+    const bodies = responses.map((response) =>
+      response.text().catch((error: unknown) => error)
+    );
+    controller.abort();
+    for (const error of await Promise.all(bodies)) {
+      expect(error).toMatchObject({ name: 'AbortError' });
+      expect(failureOf(error)).toBeUndefined();
+    }
   });
 
   it('enforces configured upstream admission for writes too', async () => {

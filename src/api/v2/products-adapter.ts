@@ -20,6 +20,7 @@
  */
 import type { AltegioHttp } from '../altegio-http.js';
 import { httpFromClient } from '../altegio-http.js';
+import { failureFromBody, failureText, withFailure } from '../failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
   InventoryNotFoundError,
@@ -170,9 +171,12 @@ export class ProductsAdapter implements ProductsApi {
     );
     const resource = primaryOne(doc);
     if (!resource) {
-      // Altegio answered, without the product: no status to name.
-      throw new InventoryNotFoundError(
-        `Not found while trying to read product ${productId}. Check the product id with products_search; a deleted product cannot be read.`
+      const guidance = `Not found while trying to read product ${productId}. Check the product id with products_search; a deleted product cannot be read.`;
+      if (!doc) throw new InventoryNotFoundError(guidance);
+      const failure = failureFromBody(doc.status, undefined);
+      throw withFailure(
+        new InventoryNotFoundError(failureText(guidance, failure)),
+        failure
       );
     }
     const product = productFromWire(resource);

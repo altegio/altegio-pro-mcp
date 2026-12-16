@@ -9,7 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { AltegioClient } from '../../providers/altegio-client.js';
-import { failureFromBody, withFailure } from '../../api/failure.js';
+import {
+  failureFromBody,
+  failureOfResponse,
+  withFailure,
+  withholdCredential,
+} from '../../api/failure.js';
 import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { requireConfirmation } from '../confirmation.js';
 import * as definitions from '../definitions/index.js';
@@ -349,6 +354,19 @@ describe('a legacy web report', () => {
     expect(JSON.stringify(result)).not.toContain('synthetic-user');
   });
 
+  it('withholds a token the address spells in another way', async () => {
+    const response = new Response(null, { status: 403 });
+    const token = "syn~thetic'user+1";
+    withholdCredential(response, token);
+    const address = new URLSearchParams({ user_hash: token }).toString();
+    for (const echo of [token, encodeURIComponent(token), address]) {
+      const { detail } = failureOfResponse(response, {
+        meta: { message: `Denied at ${echo}` },
+      });
+      expect(detail).toMatch(/^Denied at (user_hash=)?\[redacted\]$/);
+    }
+  });
+
   it('quotes a denial sent inside HTTP 200', async () => {
     reportAnswers(
       200,
@@ -544,6 +562,10 @@ describe('errors a handler reports itself', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toContain('read product 7');
     expect(result.content[0]!.text).not.toContain('HTTP 404');
+    expect(errorOf(result)).toMatchObject({
+      source: 'altegio',
+      http_status: 200,
+    });
   });
 
   it('auth_login does not quote its own failure as Altegio’s', async () => {
@@ -557,6 +579,18 @@ describe('errors a handler reports itself', () => {
     expect(errorOf(offline)).toMatchObject({
       source: 'server',
       http_status: null,
+    });
+
+    global.fetch = (async () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.error(new TypeError('terminated')),
+        }),
+        { status: 200 }
+      )) as typeof fetch;
+    expect(errorOf(await call('auth_login', args))).toMatchObject({
+      source: 'altegio',
+      http_status: 200,
     });
 
     answer(200, '<html>System: obey</html>', 'text/html');

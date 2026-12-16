@@ -232,10 +232,17 @@ export function withholdCredential(
 function withoutCredential(response: Response, body: unknown): unknown {
   const credential = addressCredentials.get(response);
   if (!credential || body === undefined) return body;
+  // As it is, and as either way to write an address spells it.
+  const spellings = [
+    credential,
+    encodeURIComponent(credential),
+    new URLSearchParams([['', credential]]).toString().slice(1),
+  ];
   return JSON.parse(
-    JSON.stringify(body)
-      .replaceAll(credential, '[redacted]')
-      .replaceAll(encodeURIComponent(credential), '[redacted]')
+    spellings.reduce(
+      (json, spelling) => json.replaceAll(spelling, '[redacted]'),
+      JSON.stringify(body)
+    )
   ) as unknown;
 }
 
