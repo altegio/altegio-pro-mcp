@@ -6,6 +6,37 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — services work through API v3 (breaking)
+
+`services_list`, `services_create`, `services_update`, `services_delete` and
+`services_unlink_team_member` use API v3 and nothing else. What the section
+below says about sign-in and about who sees what applies to them too.
+
+- **Names.** `name` replaces `title`. `online_booking_name` and
+  `online_booking_description` are what clients see; the latter replaces
+  `comment`. `online_booking_enabled` replaces `active`. The former arguments
+  are refused with the replacement named, under the former tool names too.
+- **Removed.** `discount` and `prepaid` are no longer arguments or fields:
+  change them in the service settings in Altegio.
+- **Prices** stay in the currency of the location (`500` is 500 EUR or 500 JPY,
+  never cents) and now come with `currency`. `price_min` equal to `price_max` is
+  a fixed price, `null` in one of them is "from" or "up to", and `0` in both is
+  free. An amount the currency cannot carry is refused, and nothing is written
+  when the currency cannot be read.
+- `services_list` continues by `pagination.next_cursor`, returns
+  `team_member_ids` in the list, and takes `service_id` for one service with
+  each team member's own price and duration and the content of a package. The
+  Bill of Materials of a link is no longer returned.
+- `services_create` requires `duration_seconds` (in steps of 300) and
+  `price_min`, and needs `locations:read` besides `services:write`.
+- `services_update` sends only what was passed; `null` clears a price bound, the
+  online booking name or the description. After a rename it says when clients
+  still see another online booking name.
+- `services_delete` says before the confirmation what keeps a service from being
+  deleted: its chain, or a membership with active auto-renewal.
+- `services_unlink_team_member` needs `team_members:write` instead of
+  `services:write`, and answers the same when there was no link.
+
 ### Changed — six read tools work through API v3 (breaking)
 
 `resources_list`, `positions_list`, `service_categories_list`,
