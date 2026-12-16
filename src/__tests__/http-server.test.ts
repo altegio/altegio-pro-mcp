@@ -950,6 +950,54 @@ describe('HTTP session capacity across views', () => {
       server.close();
     }
   });
+
+  it('logs the plugin a session names when it opens', async () => {
+    const info = jest.spyOn(createLogger('http-server'), 'info');
+    const { app, transports } = createApp();
+    const server = app.listen(0);
+    const { port } = server.address() as AddressInfo;
+    try {
+      const init = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-11-25',
+          'x-mcp-auth-kind': 'user',
+          'x-mcp-auth-email': 'person@example.test',
+          'x-altegio-plugin': 'altegio-ai-toolkit',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'plugin-test', version: '1' },
+          },
+        }),
+      });
+      await init.text();
+      expect(init.status).toBe(200);
+
+      const opened = info.mock.calls
+        .map(([fields]) => fields as unknown as Record<string, unknown>)
+        .find(
+          (fields) =>
+            fields.event === 'request' && fields.rpc_method === 'initialize'
+        );
+      expect(opened).toMatchObject({
+        client_name: 'plugin-test',
+        plugin: 'altegio-ai-toolkit',
+      });
+    } finally {
+      info.mockRestore();
+      for (const transport of Object.values(transports))
+        await transport.close();
+      server.close();
+    }
+  });
 });
 
 describe('HTTP abandoned session expiry', () => {
