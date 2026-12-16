@@ -120,6 +120,21 @@ const TOOLS: Record<string, { source: Source; fn: string; args: Source }> = {
     fn: 'getClientPayerCohorts',
     args: { date_from: '2026-01-01', date_to: '2026-03-31' },
   },
+  analytics_get_client_retention: {
+    source: legacyAnalytics,
+    fn: 'getClientRetention',
+    args: {},
+  },
+  analytics_get_team_member_sales: {
+    source: legacyAnalytics,
+    fn: 'getTeamMemberSales',
+    args: {},
+  },
+  analytics_get_revenue_leakage: {
+    source: decisionAnalytics,
+    fn: 'getRevenueLeakage',
+    args: {},
+  },
 };
 
 const STUB = { text: 'Stubbed result.', structuredContent: { stub: true } };
@@ -334,10 +349,10 @@ describe('counting_rules in tool results', () => {
   });
 
   it('leaves a tool without registry entries unchanged', async () => {
-    const tool = 'analytics_get_client_retention';
+    const tool = 'analytics_get_client_sales';
     expect(countingRulesFor(tool)).toBeUndefined();
     const source = jest
-      .spyOn(legacyAnalytics, 'getClientRetention')
+      .spyOn(legacyAnalytics, 'getClientSales')
       .mockResolvedValue(STUB as never);
     const result = await client.callTool({
       name: tool,
