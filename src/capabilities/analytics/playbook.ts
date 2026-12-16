@@ -343,7 +343,7 @@ export const SLICING_NOTES: readonly SlicingNote[] = [
   },
   {
     dimension: 'Group-by',
-    how: 'Curated grouped tables exist for client sales, client retention, service profitability, team-member sales and the team-member × service matrix. A dimension those tables do not group by can still be computed from tool results that carry it — revenue by weekday from the daily series, appointments by hour of day or online share from the appointment list, revenue per scheduled hour from team-member sales and capacity, any split of rows joined across tools on the shared ids in altegio://analytics/data-model — stated as a calculation with its formula. The ad-hoc report builder is switched off, so only a dimension no tool result carries is named as a gap rather than approximated.',
+    how: 'Curated grouped tables exist for client sales, client retention, service profitability, team-member sales and the team-member × service matrix. A dimension those tables do not group by can still be computed from tool results that carry it — revenue by weekday from the daily series, appointments by hour of day or online share from the appointment list, revenue per scheduled hour from team-member sales and capacity, any split of rows joined across tools on the shared ids in altegio://analytics/data-model — stated as a calculation with its formula. This server has no ad-hoc report builder: a dimension no tool result here carries comes from the Altegio Analytics tools when they are in the session, and is otherwise named as a gap rather than approximated.',
   },
   {
     dimension: 'Scope',

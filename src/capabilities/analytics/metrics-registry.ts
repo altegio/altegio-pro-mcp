@@ -469,18 +469,18 @@ export const COVERAGE_GAPS: readonly {
       'analytics_get_service_mix_trend attributes a visit’s service value to its resource when one resource type is assigned and keeps the rest unattributed; analytics_get_client_service_penetration counts every assigned resource for client adoption and returns cross-sell candidates. Both treat resource assignment as an operational proxy. For cash-basis client ranking use analytics_get_client_payer_cohorts.',
   },
   {
-    topic: 'The report builder (custom and template report tables)',
+    topic: 'Report-builder tables (custom and template) through this server',
     reason:
-      'The Analytics Constructor is not switched on for Altegio: its report-data API fails for every report, and the one endpoint that answers ignores the requested period, so any table it produced would be all-time data under the wrong label.',
+      'This server has no report-builder tools: the report-data API they called fails for every report, and the one endpoint that answers ignores the requested period.',
     alternative:
-      'Use the stable curated reports, including the profit-and-loss statement, capacity heatmap, leakage analysis, team-member × service matrix and inventory reorder risks; use the metric tools for other supported questions.',
+      'Altegio’s report builder is served by a separate MCP server, Altegio Analytics, for locations where it is enabled. When its tools (run_analytics_query) are in the session, use them for a table the curated reports lack and say which server each number came from. Otherwise use the stable curated reports, including the profit-and-loss statement, capacity heatmap, leakage analysis, team-member × service matrix and inventory reorder risks, and the metric tools for other supported questions.',
   },
   {
     topic: 'Custom report dimensions outside the curated stable reports',
     reason:
-      'The ad-hoc Analytics Constructor is switched off and its available data route ignores requested periods.',
+      'This server has no ad-hoc report tools: the report-builder data route they used ignores requested periods.',
     alternative:
-      'Use analytics_get_client_sales, analytics_get_service_profitability, analytics_get_team_member_sales or analytics_get_team_member_service_matrix when their fixed dimensions fit; otherwise compute the dimension in code from tool rows that carry it, joined on the shared ids in altegio://analytics/data-model, and name the gap only when no tool returns it.',
+      'When the Altegio Analytics tools (run_analytics_query) are in the session, use them for a dimension the curated reports do not have and say which server each number came from. Otherwise use analytics_get_client_sales, analytics_get_service_profitability, analytics_get_team_member_sales or analytics_get_team_member_service_matrix when their fixed dimensions fit; otherwise compute the dimension in code from tool rows that carry it, joined on the shared ids in altegio://analytics/data-model, and name the gap only when no tool returns it.',
   },
   {
     topic: 'Team member dynamics over time',
