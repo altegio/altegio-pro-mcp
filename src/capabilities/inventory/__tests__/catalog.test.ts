@@ -659,6 +659,11 @@ describe('createProducts', () => {
       created: [{ line: 1, id: 50 }],
       failed: [{ line: 2 }],
     });
+    expect(result.failure).toMatchObject({
+      source: 'altegio',
+      http_status: 201,
+      detail: 'bad',
+    });
   });
 
   it('refuses a price with more decimals than the currency takes', async () => {

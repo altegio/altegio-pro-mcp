@@ -44,7 +44,9 @@ export async function planForConfirmation<P extends GuardedPlan>(
     return await plan();
   } catch (error) {
     if (error instanceof refusal) {
-      throw new ConfirmationRefusal(error.message.replace(NOTHING_WAS, ''));
+      throw new ConfirmationRefusal(error.message.replace(NOTHING_WAS, ''), {
+        cause: error,
+      });
     }
     throw error;
   }

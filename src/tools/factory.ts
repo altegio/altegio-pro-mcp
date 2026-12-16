@@ -26,9 +26,11 @@ import {
   withErrorHandling,
   withNextStepSchema,
   type NextStep,
+  type PendingToolResult,
   type ToolContent,
   type ToolResult,
 } from './tool-result.js';
+import type { ApiFailure } from '../api/failure.js';
 import { requiredScopesFor, type ToolScope } from './scopes.js';
 import {
   withCountingRules,
@@ -58,6 +60,8 @@ export interface HandlerOutput {
   nextStep?: NextStep;
   /** A partial workflow or refused mutation did not finish its requested work. */
   isError?: boolean;
+  /** With `isError`: what Altegio answered, when its answer ended the work. */
+  failure?: ApiFailure;
   /**
    * Content blocks appended after the text summary — a `resource_link` to
    * output that does not fit in the result's size budget (ADR-001 D8).
@@ -245,13 +249,19 @@ export function defineTool<T extends ZodType>(
             const { value, cap } = prepared(args);
             const input = schema.parse(value) as z.infer<T>;
             if (cap) notePageSizeCapped();
-            const { text, structuredContent, nextStep, extraContent, isError } =
-              await def.handler({
-                input,
-                client,
-                ...(confirmation ? { confirmation } : {}),
-              });
-            const result: ToolResult & { nextStep?: NextStep } = {
+            const {
+              text,
+              structuredContent,
+              nextStep,
+              extraContent,
+              isError,
+              failure,
+            } = await def.handler({
+              input,
+              client,
+              ...(confirmation ? { confirmation } : {}),
+            });
+            const result: PendingToolResult = {
               content: [
                 { type: 'text' as const, text },
                 ...(cap ? [pageSizeCapNotice(cap)] : []),
@@ -267,6 +277,7 @@ export function defineTool<T extends ZodType>(
             }
             if (isError === true) result.isError = true;
             if (nextStep !== undefined) result.nextStep = nextStep;
+            if (failure !== undefined) result.failure = failure;
             return result;
           },
           { acceptedKeysAt: acceptedKeys }

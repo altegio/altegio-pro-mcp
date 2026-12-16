@@ -18,7 +18,11 @@ import {
   mintConfirmationToken,
   verifyConfirmationToken,
 } from '../confirmation.js';
-import { AltegioApiError, ExecutorRefusalError } from '../../utils/errors.js';
+import {
+  AltegioApiError,
+  ExecutorRefusalError,
+  failureOf,
+} from '../../utils/errors.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type { AppointmentOutcome } from '../../api/clients-api.js';
 import {
@@ -313,9 +317,10 @@ export const appointmentsApplyAttendanceTool = defineTool({
 
     const targetCode = OUTCOME_TO_ATTENDANCE_CODE[input.target_status];
     const outcomes: GroupOutcome[] = [];
-    const stopped = (text: string) => ({
+    const stopped = (text: string, error?: unknown) => ({
       text,
       isError: true,
+      failure: failureOf(error),
       nextStep: `Review outcomes and reconcile any uncertain writes first. ${callToolInstruction(PREVIEW_TOOL, 'with location_id, target_status and only the appointment_ids still needing a change')}`,
       structuredContent: {
         location_id: input.location_id,
@@ -353,7 +358,8 @@ export const appointmentsApplyAttendanceTool = defineTool({
         const reason =
           error instanceof AltegioApiError ? ` ${error.message}` : '';
         return stopped(
-          `Stopped: the attendance write failed for ${group}. Earlier groups in this call cannot be rolled back automatically.${reason}`
+          `Stopped: the attendance write failed for ${group}. Earlier groups in this call cannot be rolled back automatically.${reason}`,
+          error
         );
       }
       const after = await readSnapshot(

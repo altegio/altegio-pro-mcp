@@ -24,6 +24,7 @@
  *   refuses a booking with product sales rather than drop them.
  */
 import { httpFromClient, type AltegioHttp } from '../altegio-http.js';
+import { failureOfResponse, withFailure } from '../failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
   EventsInputError,
@@ -503,10 +504,9 @@ export class EventsAdapter implements EventsApi {
     const body = (await response.json().catch(() => undefined)) as
       { success?: boolean; data?: unknown } | undefined;
     if (!response.ok || body?.success === false) {
-      throw mapEventsHttpError(
-        response.ok ? 422 : response.status,
-        body,
-        context
+      throw withFailure(
+        mapEventsHttpError(response.ok ? 422 : response.status, body, context),
+        failureOfResponse(response, body)
       );
     }
     const rows = Array.isArray(body?.data) ? body.data : [];

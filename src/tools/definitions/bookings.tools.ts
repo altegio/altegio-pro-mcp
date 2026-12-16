@@ -15,7 +15,6 @@ import {
 import {
   withUntrustedBlock,
   sanitizeUntrusted,
-  upstreamDetail,
   type UntrustedField,
 } from '../tool-result.js';
 import { includeContactsArg, CONTACTS_WITHHELD_NOTICE } from '../contacts.js';
@@ -24,7 +23,12 @@ import {
   visitStatusToLegacyCode,
 } from '../../capabilities/analytics/vocabulary.js';
 import { hexColor } from '../../utils/color.js';
-import { AltegioApiError, ExecutorRefusalError } from '../../utils/errors.js';
+import { failureText, type ApiFailure } from '../../api/failure.js';
+import {
+  AltegioApiError,
+  ExecutorRefusalError,
+  failureOf,
+} from '../../utils/errors.js';
 import type {
   AltegioBooking,
   UpdateBookingRequest,
@@ -460,12 +464,10 @@ function createRefusal(
     datetime: string;
     services: Array<{ id: number }>;
   }
-): { text: string; nextStep: string } | undefined {
+): { text: string; nextStep: string; failure?: ApiFailure } | undefined {
   if (!(error instanceof AltegioApiError)) return undefined;
   if (error.statusCode !== 409 && error.statusCode !== 400) return undefined;
-  const meta = (error.response as { meta?: { message?: unknown } } | undefined)
-    ?.meta;
-  const detail = upstreamDetail(meta?.message);
+  const failure = failureOf(error);
   const args = `with location_id=${input.location_id}, service_ids=[${input.services.map((s) => s.id).join(', ')}], and date_from/date_to`;
   const search = `appointments_find_free_slots with location_id ${input.location_id}, service_ids [${input.services.map((s) => s.id).join(', ')}]`;
   const next =
@@ -479,7 +481,11 @@ function createRefusal(
           'appointments_find_free_slots',
           `${args}, omitting team_member_id to find team members who can perform the requested services`
         );
-  return { text: detail ? `${next} ${detail}` : next, nextStep: step };
+  return {
+    text: failure ? failureText(next, failure) : next,
+    nextStep: step,
+    failure,
+  };
 }
 
 /** The services as booked, priced as booked, for a full update that keeps them. */

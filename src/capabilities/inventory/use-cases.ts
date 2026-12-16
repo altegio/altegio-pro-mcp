@@ -14,6 +14,7 @@
  * otherwise move the stock twice. Each write hands the port the confirmed
  * call's idempotency key (`../../api/write-options.ts`).
  */
+import { withFailure } from '../../api/failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type {
   BillOfMaterials,
@@ -889,7 +890,8 @@ export async function describeOperation(
   } catch (error) {
     if (error instanceof InventoryInputError)
       throw new ConfirmationRefusal(
-        error.message.replace(/^Nothing was recorded: /, '')
+        error.message.replace(/^Nothing was recorded: /, ''),
+        { cause: error }
       );
     throw error;
   }
@@ -1007,11 +1009,12 @@ async function deletableDocument(
     ).catch(() => [] as InventoryMovement[]);
     if (listed.length === 0) throw error;
     const ids = listed.map((m) => m.id).join(', ');
-    throw new InventoryNotFoundError(
+    const explained = new InventoryNotFoundError(
       `Nothing was deleted: Altegio finds no inventory operation document ${input.document_id} at location ${input.location_id}, although inventory_list_operations still lists ${listed.length} line(s) for it (${ids}). ` +
         'Such lines belong to a document this tool cannot delete — a stocktaking (inventory count), a product sale on a visit or an appointment’s consumables — or were kept by Altegio from a document already deleted. ' +
         'Check the document in the Altegio app; inventory_delete_document deletes only documents recorded as a product sale, receipt or write-off.'
     );
+    throw error.failure ? withFailure(explained, error.failure) : explained;
   }
 }
 
@@ -1037,7 +1040,7 @@ export async function describeDocumentLines(
     await deletableDocument(client, input);
   } catch (error) {
     if (error instanceof InventoryNotFoundError)
-      throw new ConfirmationRefusal(error.message);
+      throw new ConfirmationRefusal(error.message, { cause: error });
     throw error;
   }
   const [lines, currency] = await Promise.all([

@@ -15,6 +15,7 @@
  * a payment is refused once the document is paid in full or when the same
  * payment was just recorded against it.
  */
+import type { ApiFailure } from '../../api/failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type {
   DocumentLine,
@@ -47,6 +48,7 @@ import {
 } from '../../tools/tool-result.js';
 import { FinanceAccessError } from '../finance/errors.js';
 import { planConfirmed, planForConfirmation } from '../guarded-change.js';
+import { failureOf } from '../../utils/errors.js';
 import { InventoryAccessError, InventoryInputError } from './errors.js';
 import {
   FIELD_MAX_CHARS,
@@ -570,11 +572,13 @@ export async function updateDocument(
   const options = writeOptions(confirmation);
   const done: string[] = [];
   const failed: string[] = [];
+  let failure: ApiFailure | undefined;
   const step = async (what: string, run: () => Promise<unknown>) => {
     try {
       await run();
       done.push(what);
     } catch (error) {
+      failure ??= failureOf(error);
       failed.push(
         `${what}: ${error instanceof Error ? error.message : String(error)}`
       );
@@ -638,7 +642,7 @@ export async function updateDocument(
       done,
       failed,
     },
-    ...(failed.length ? { isError: true } : {}),
+    ...(failed.length ? { isError: true, failure } : {}),
   };
 }
 

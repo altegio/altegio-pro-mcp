@@ -8,6 +8,7 @@
  */
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { AltegioApiError } from '../../utils/errors.js';
+import { failureOfResponse, failureText, withFailure } from '../failure.js';
 import {
   parseCashReceiptsHtml,
   type PostedIncomeMonth,
@@ -117,6 +118,33 @@ function assertWithinDeclaredLimit(
   }
 }
 
+/** The error for a report answer that is a refusal, whatever its status. */
+function refusedReport(
+  response: Response,
+  body: unknown,
+  guidance: string,
+  statusCode: number
+): AltegioApiError {
+  const failure = failureOfResponse(response, body);
+  return withFailure(
+    new AltegioApiError(failureText(guidance, failure), statusCode),
+    failure
+  );
+}
+
+/** `error` with the guidance of the report that needed the refused one. */
+function explainedReport(
+  error: AltegioApiError,
+  guidance: string
+): AltegioApiError {
+  const { failure, statusCode } = error;
+  const explained = new AltegioApiError(
+    failure ? failureText(guidance, failure) : guidance,
+    statusCode
+  );
+  return failure ? withFailure(explained, failure) : explained;
+}
+
 async function readBounded(
   response: Response,
   limit: number,
@@ -146,7 +174,9 @@ async function readBounded(
     if (error instanceof AltegioApiError) throw error;
     // A native stream error can carry implementation diagnostics. Keep the
     // transport URL (and its credential query) outside the surfaced error.
-    throw new AltegioApiError(
+    throw refusedReport(
+      response,
+      undefined,
       `The temporary ${report} report response could not be read safely. Retry later.`,
       502
     );
@@ -166,18 +196,26 @@ async function readBounded(
 const AUTHENTICATION_REJECTED =
   'The delegated Altegio authentication was not accepted by the legacy analytics report. Refresh it and retry.';
 
-function assertAuthenticatedBody(body: string): void {
+function assertAuthenticatedBody(response: Response, body: string): void {
   if (body.trim() === 'Need Auth') {
-    throw new AltegioApiError(AUTHENTICATION_REJECTED, 401);
+    throw refusedReport(response, undefined, AUTHENTICATION_REJECTED, 401);
   }
 }
 
 /** Surface the ERP's `success:false` 401/403 envelope as an access error. */
-function assertPermittedEnvelope(envelope: unknown, report: string): void {
+function assertPermittedEnvelope(
+  response: Response,
+  envelope: unknown,
+  report: string
+): void {
   const denial = legacyEnvelopeDenial(envelope);
-  if (denial === 401) throw new AltegioApiError(AUTHENTICATION_REJECTED, 401);
+  if (denial === 401) {
+    throw refusedReport(response, envelope, AUTHENTICATION_REJECTED, 401);
+  }
   if (denial === 403) {
-    throw new AltegioApiError(
+    throw refusedReport(
+      response,
+      envelope,
       `Access to the ${report} report is denied for the current Altegio user. Ask a location owner to grant the required analytics permission.`,
       403
     );
@@ -190,18 +228,18 @@ async function readSearchEnvelope(
   permissionErrorEnvelope = false
 ): Promise<{ html: string; count: number }> {
   if (response.headers.get('need_auth') === '1')
-    assertAuthenticatedBody('Need Auth');
+    assertAuthenticatedBody(response, 'Need Auth');
   const body = new TextDecoder().decode(
     await readBounded(response, MAX_HTML_BYTES, report)
   );
-  assertAuthenticatedBody(body);
+  assertAuthenticatedBody(response, body);
   let envelope: unknown;
   try {
     envelope = JSON.parse(body);
   } catch {
     /* The structural parser reports malformed JSON below. */
   }
-  assertPermittedEnvelope(envelope, report);
+  assertPermittedEnvelope(response, envelope, report);
   if (permissionErrorEnvelope) {
     if (
       envelope &&
@@ -210,7 +248,10 @@ async function readSearchEnvelope(
       'error' in envelope &&
       typeof envelope.error === 'string'
     ) {
-      throw new AltegioApiError(
+      // This report names its refusal in `error`, not in `meta.message`.
+      throw refusedReport(
+        response,
+        { meta: { message: envelope.error } },
         'Access to this analytics report is denied for the current Altegio user. Ask a location owner to grant the finance period-report permission.',
         403
       );
@@ -279,7 +320,7 @@ async function readReportTable(
   report: string
 ): Promise<string> {
   if (response.headers.get('need_auth') === '1')
-    assertAuthenticatedBody('Need Auth');
+    assertAuthenticatedBody(response, 'Need Auth');
   if (!response.body) return '';
   const tooLarge = () =>
     new AltegioApiError(
@@ -339,7 +380,9 @@ async function readReportTable(
     if (error instanceof AltegioApiError) throw error;
     // A native stream error can carry implementation diagnostics. Keep the
     // transport URL (and its credential query) outside the surfaced error.
-    throw new AltegioApiError(
+    throw refusedReport(
+      response,
+      undefined,
       `The temporary ${report} report response could not be read safely. Retry later.`,
       502
     );
@@ -357,7 +400,7 @@ async function readReportPage(
   report: string
 ): Promise<string> {
   const body = await readReportTable(response, report);
-  assertAuthenticatedBody(body);
+  assertAuthenticatedBody(response, body);
   // A refused HTML report comes back as the same HTTP 200 JSON envelope as a
   // refused search report (`{success: false, meta: {status_code: 403}}`), not
   // as HTML. Without this check the page parser reports a changed ERP markup
@@ -369,7 +412,7 @@ async function readReportPage(
     } catch {
       /* Not an envelope; the page parser reports the structure. */
     }
-    assertPermittedEnvelope(envelope, report);
+    assertPermittedEnvelope(response, envelope, report);
   }
   return body;
 }
@@ -379,10 +422,10 @@ async function readWorkbook(
   report = 'client forecast'
 ): Promise<Uint8Array> {
   if (response.headers.get('need_auth') === '1')
-    assertAuthenticatedBody('Need Auth');
+    assertAuthenticatedBody(response, 'Need Auth');
   const bytes = await readBounded(response, MAX_WORKBOOK_BYTES, report);
   const preview = new TextDecoder().decode(bytes.subarray(0, 128)).trim();
-  assertAuthenticatedBody(preview);
+  assertAuthenticatedBody(response, preview);
   if (response.headers.get('content-type')?.includes('application/json')) {
     let envelope: unknown;
     try {
@@ -393,7 +436,7 @@ async function readWorkbook(
         502
       );
     }
-    assertPermittedEnvelope(envelope, report);
+    assertPermittedEnvelope(response, envelope, report);
     throw new AltegioApiError(
       `The temporary ${report} report rejected the export request.`,
       502
@@ -994,9 +1037,9 @@ export class V1LegacyAnalyticsAdapter {
       this.getCashFlowDays({ ...input, cash_account_type: type }).catch(
         (error: unknown) => {
           if (error instanceof AltegioApiError && error.statusCode === 403)
-            throw new AltegioApiError(
-              'A profit and loss ledger for a period that is not whole calendar months is read from the cash-flow report, which needs the finance period-report permission. Ask for whole months (date_from on the 1st, date_to on a month end), or ask a location owner to grant the permission.',
-              403
+            throw explainedReport(
+              error,
+              'A profit and loss ledger for a period that is not whole calendar months is read from the cash-flow report, which needs the finance period-report permission. Ask for whole months (date_from on the 1st, date_to on a month end), or ask a location owner to grant the permission.'
             );
           throw error;
         }

@@ -1472,12 +1472,14 @@ export async function describeTransactionDeletion(
   } catch (error) {
     if (error instanceof FinanceNotFoundError) {
       throw new ConfirmationRefusal(
-        `financial transaction ${input.transaction_id} was not found at location ${input.location_id}; it may be deleted already. Check the id with financial_transactions_list.`
+        `financial transaction ${input.transaction_id} was not found at location ${input.location_id}; it may be deleted already. Check the id with financial_transactions_list.`,
+        { cause: error }
       );
     }
     if (error instanceof FinanceInputError) {
       throw new ConfirmationRefusal(
-        error.message.replace(/^Nothing was changed: /, '')
+        error.message.replace(/^Nothing was changed: /, ''),
+        { cause: error }
       );
     }
     throw error;

@@ -10,9 +10,15 @@ import { withUntrustedBlock, type UntrustedField } from '../tool-result.js';
 import { servicesOutput, serviceEntityOutput } from '../output-schemas.js';
 import type { AltegioService } from '../../types/altegio.types.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
+import {
+  failureOfResponse,
+  failureText,
+  withFailure,
+  type ApiFailure,
+} from '../../api/failure.js';
 import { decimalsOf, moneyInput } from '../../api/money.js';
 import { resolveLocationCurrency } from '../../api/v1/location-currency.js';
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, failureOf } from '../../utils/errors.js';
 
 const seanceLengthSchema = z
   .number()
@@ -72,10 +78,17 @@ async function readServicesData(
   const response = await client.apiRequest(path);
   const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
-    throw new AltegioApiError(
-      `Could not read ${what} (HTTP ${response.status}).`,
-      response.status,
-      body
+    const failure = failureOfResponse(response, body);
+    throw withFailure(
+      new AltegioApiError(
+        failureText(
+          `Could not read ${what} (HTTP ${response.status}).`,
+          failure
+        ),
+        response.status,
+        body
+      ),
+      failure
     );
   }
   const data = (body as { data?: unknown } | undefined)?.data;
@@ -586,10 +599,12 @@ export const updateServiceTeamMemberTool = defineTool({
         input.location_id,
         input.service_id
       ).catch((error: unknown) => {
-        throw new AltegioApiError(
+        const refusal = new AltegioApiError(
           `Nothing was changed: the current Bill of Materials of team member ${input.team_member_id} for service ${input.service_id} could not be read, and Altegio would detach it. Pass technological_card_id (null to detach). ${error instanceof Error ? error.message : ''}`.trim(),
           error instanceof AltegioApiError ? error.statusCode : 502
         );
+        refusal.cause = error;
+        throw refusal;
       });
       const link = details.get(input.service_id)?.get(input.team_member_id);
       if (!link) {
@@ -704,6 +719,7 @@ export const linkTeamMemberServicesTool = defineTool({
   handler: async ({ input, client }) => {
     const linked: number[] = [];
     const errors: string[] = [];
+    let failure: ApiFailure | undefined;
     for (const serviceId of input.service_ids) {
       try {
         await client.assignServiceToStaff(input.location_id, serviceId, {
@@ -713,6 +729,7 @@ export const linkTeamMemberServicesTool = defineTool({
         });
         linked.push(serviceId);
       } catch (error) {
+        failure ??= failureOf(error);
         errors.push(
           `service ${serviceId}: ${error instanceof Error ? error.message : 'unknown error'}`
         );
@@ -730,6 +747,7 @@ export const linkTeamMemberServicesTool = defineTool({
         failed: errors.length,
         errors,
       },
+      ...(errors.length > 0 ? { isError: true, failure } : {}),
     };
   },
 });

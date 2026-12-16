@@ -39,9 +39,7 @@ function entitySchema(props: Record<string, object>, required?: string[]) {
 
 // ========== Auth ==========
 
-export const loginOutput = entitySchema({ success: boolProp, error: strProp }, [
-  'success',
-]);
+export const loginOutput = entitySchema({ success: boolProp }, ['success']);
 
 // ========== Users ==========
 

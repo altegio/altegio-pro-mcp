@@ -9,6 +9,7 @@
  * error mapper, so each capability keeps its own next-action wording.
  */
 import { requireUserToken, v2Path, type AltegioHttp } from '../altegio-http.js';
+import { failureOfResponse, withFailure } from '../failure.js';
 import type { AltegioApiError } from '../../utils/errors.js';
 
 export type JsonApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -113,16 +114,16 @@ export async function callJsonApi(
     { method, headers, ...(body !== undefined ? { body } : {}) }
   );
   const payload = await readJson(response);
-  if (!response.ok) {
-    throw call.mapError(response.status, payload, call.context);
-  }
+  const refused = (status: number) =>
+    withFailure(
+      call.mapError(status, payload, call.context),
+      failureOfResponse(response, payload)
+    );
+  if (!response.ok) throw refused(response.status);
   if (payload === undefined) return null;
-  if (!isRecord(payload) || !('data' in payload)) {
-    throw call.mapError(502, payload, call.context);
-  }
-  if (payload.success === false) {
-    throw call.mapError(422, payload, call.context);
-  }
+  // An explicit refusal first: it may carry no `data` at all.
+  if (isRecord(payload) && payload.success === false) throw refused(422);
+  if (!isRecord(payload) || !('data' in payload)) throw refused(502);
 
   const data = Array.isArray(payload.data)
     ? payload.data

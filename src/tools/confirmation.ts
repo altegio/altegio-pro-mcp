@@ -99,7 +99,10 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { AltegioClient } from '../providers/altegio-client.js';
+import type { ApiFailure } from '../api/failure.js';
+import { failureOf } from '../utils/errors.js';
 import {
+  guidanceOf,
   sanitizeUntrusted,
   type NextStep,
   type ToolResult,
@@ -231,8 +234,9 @@ export type GateOutcome =
  * approve it. Nothing is performed either way; the message is the refusal.
  */
 export class ConfirmationRefusal extends Error {
-  constructor(message: string) {
-    super(message);
+  /** `options.cause`: the error the refusal restates, with Altegio's answer. */
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = 'ConfirmationRefusal';
   }
 }
@@ -481,10 +485,14 @@ export class ElicitationUndeliverable extends Error {
  * "cancelled" as "deleted". A confirmation request is not a refusal (see
  * `requireConfirmation`).
  */
-function refusal(message: string, next_step: NextStep = null): ToolResult {
+function refusal(
+  message: string,
+  next_step: NextStep = null,
+  failure?: ApiFailure
+): ToolResult {
   return {
     content: [{ type: 'text' as const, text: message }],
-    structuredContent: { next_step },
+    structuredContent: { next_step, ...(failure ? { error: failure } : {}) },
     isError: true,
   };
 }
@@ -570,7 +578,11 @@ export async function requireConfirmation(options: {
   } catch (error) {
     if (!(error instanceof ConfirmationRefusal)) throw error;
     return {
-      stop: refusal(`Nothing was changed: ${error.message}`, error.message),
+      stop: refusal(
+        `Nothing was changed: ${error.message}`,
+        guidanceOf(error.message),
+        failureOf(error)
+      ),
       reason: 'refused',
     };
   }

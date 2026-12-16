@@ -3,6 +3,7 @@
  */
 
 import { ProtocolErrorCode as ErrorCode } from '@modelcontextprotocol/server';
+import type { ApiFailure } from '../api/failure.js';
 import type { AltegioError } from '../types/altegio.types.js';
 import { noteError } from './tool-call-observation.js';
 
@@ -116,6 +117,12 @@ export class AltegioApiError extends Error implements AltegioError {
   public readonly code?: number;
   public readonly statusCode?: number;
   public readonly response?: unknown;
+  /**
+   * What Altegio answered, set by `withFailure` (`../api/failure.ts`) where the
+   * real response was read. Absent on a refusal of this server. `declare`: an
+   * initialized class field would be enumerable, and the logger prints those.
+   */
+  declare public readonly failure?: ApiFailure;
 
   constructor(message: string, statusCode?: number, response?: unknown) {
     super(message);
@@ -127,6 +134,24 @@ export class AltegioApiError extends Error implements AltegioError {
     // Keeps the cause of a tool's `isError` result for the tool_call log.
     noteError(this);
   }
+}
+
+/** Errors wrap errors a few levels deep; a longer chain is a cycle. */
+const MAX_CAUSES = 10;
+
+/**
+ * What Altegio answered, from the error or the errors that caused it. Nothing
+ * is guessed from `response`: some errors keep local data there.
+ */
+export function failureOf(error: unknown): ApiFailure | undefined {
+  let current = error;
+  for (let i = 0; i < MAX_CAUSES && current instanceof Error; i++) {
+    if (current instanceof AltegioApiError && current.failure) {
+      return current.failure;
+    }
+    current = current.cause;
+  }
+  return undefined;
 }
 
 /** A definitive input rejection with a server-authored recovery message. */

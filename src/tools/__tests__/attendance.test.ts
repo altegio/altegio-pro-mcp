@@ -184,6 +184,7 @@ describe('attendance apply', () => {
       next_step: expect.stringMatching(
         /appointments_preview_attendance.*appointment_ids.*preview_token/
       ),
+      error: expect.objectContaining({ source: 'server', http_status: null }),
     });
     expect(postJson).not.toHaveBeenCalled();
   });

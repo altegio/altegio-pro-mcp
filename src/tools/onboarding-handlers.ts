@@ -2,7 +2,11 @@ import { AltegioClient } from '../providers/altegio-client.js';
 import { OnboardingStateManager } from '../providers/onboarding-state-manager.js';
 import { z } from 'zod';
 import { randomInt } from 'node:crypto';
-import { AltegioApiError, ExecutorRefusalError } from '../utils/errors.js';
+import {
+  AltegioApiError,
+  ExecutorRefusalError,
+  failureOf,
+} from '../utils/errors.js';
 import { parseCSV, parseBooleanCell } from '../utils/csv-parser.js';
 import { logger } from '../utils/logger.js';
 import {
@@ -75,6 +79,19 @@ interface FailedRow {
 
 function failedRow(row: unknown, error: unknown): FailedRow {
   return { row, reason: error instanceof Error ? error.message : error };
+}
+
+/** What a log may carry of an API error: its text can quote client data. */
+function errorForLog(error: unknown): {
+  error_class: string;
+  http_status: number | null;
+} {
+  return {
+    error_class: error instanceof Error ? error.name : typeof error,
+    http_status:
+      failureOf(error)?.http_status ??
+      (error instanceof AltegioApiError ? (error.statusCode ?? null) : null),
+  };
 }
 
 /** Only an explicit client-error response proves a row was refused. */
@@ -1037,7 +1054,10 @@ export class OnboardingHandlers {
               createdId = appointment.id;
             } catch (error) {
               requireDefinitiveWriteRejection(error);
-              logger.warn({ error }, 'Failed to create test appointment');
+              logger.warn(
+                errorForLog(error),
+                'Failed to create test appointment'
+              );
               failures.push(
                 failedRow(`test appointment ${i + 1} at ${datetime}`, error)
               );
@@ -1261,7 +1281,7 @@ export class OnboardingHandlers {
               error instanceof AltegioApiError && error.statusCode === 404
             )) {
               logger.warn(
-                { error, id, phase_name },
+                { ...errorForLog(error), id, phase_name },
                 'Failed to delete onboarding entity'
               );
               deletedCount.failed++;

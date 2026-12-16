@@ -8,12 +8,8 @@
  * sentence as data, never spliced into it (ADR-001 D8).
  */
 import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
-import { upstreamDetail } from '../../tools/tool-result.js';
-import {
-  apiMessage,
-  mapHttpFailure,
-  type FailureHints,
-} from '../../api/http-failure.js';
+import { failureFromBody, failureText } from '../../api/failure.js';
+import { mapHttpFailure, type FailureHints } from '../../api/http-failure.js';
 
 /** Bad or impossible input, refused before or by the API. */
 export class EventsInputError extends ToolInputError {
@@ -60,9 +56,11 @@ export function mapEventsHttpError(
   hints: EventsErrorHints = {}
 ): AltegioApiError {
   if (status === 409) {
-    const detail = upstreamDetail(apiMessage(body));
     return new EventsConflictError(
-      `Could not ${context}: the team member or a resource is busy at that time. Pick another time, team member or resource, or pass force: true to keep the event despite the overlap.${detail ? ` ${detail}` : ''}`
+      failureText(
+        `Could not ${context}: the team member or a resource is busy at that time. Pick another time, team member or resource, or pass force: true to keep the event despite the overlap.`,
+        failureFromBody(status, body)
+      )
     );
   }
   return mapHttpFailure(

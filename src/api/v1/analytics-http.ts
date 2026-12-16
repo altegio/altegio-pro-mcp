@@ -12,6 +12,7 @@
  * to canonical keys.
  */
 import { requireUserToken, type AltegioHttp } from '../altegio-http.js';
+import { failureOfResponse, withFailure } from '../failure.js';
 import {
   mapAnalyticsHttpError,
   type AnalyticsEndpointKind,
@@ -40,12 +41,17 @@ async function safeJson(response: Response): Promise<unknown> {
   }
 }
 
-/** Perform one analytics request and return the parsed JSON payload. */
-export async function callAnalytics(
+interface AnalyticsAnswer {
+  payload: unknown;
+  /** The typed error for this answer read as `status`. */
+  refused: (status: number) => AltegioApiError;
+}
+
+async function send(
   http: AltegioHttp,
   path: string,
   options: CallOptions
-): Promise<unknown> {
+): Promise<AnalyticsAnswer> {
   requireUserToken(http, options.context);
 
   const headers: Record<string, string> = {
@@ -78,16 +84,23 @@ export async function callAnalytics(
     throw error;
   }
 
-  if (!response.ok) {
-    throw mapAnalyticsHttpError(
-      response.status,
-      await safeJson(response),
-      options.kind,
-      options.context
+  const parsed = await safeJson(response);
+  const refused = (status: number) =>
+    withFailure(
+      mapAnalyticsHttpError(status, parsed, options.kind, options.context),
+      failureOfResponse(response, parsed)
     );
-  }
+  if (!response.ok) throw refused(response.status);
+  return { payload: parsed, refused };
+}
 
-  return safeJson(response);
+/** Perform one analytics request and return the parsed JSON payload. */
+export async function callAnalytics(
+  http: AltegioHttp,
+  path: string,
+  options: CallOptions
+): Promise<unknown> {
+  return (await send(http, path, options)).payload;
 }
 
 /**
@@ -99,14 +112,10 @@ export async function callEnveloped<T = unknown>(
   path: string,
   options: CallOptions
 ): Promise<T> {
-  const payload = await callAnalytics(http, path, options);
-  if (!payload || typeof payload !== 'object') {
-    throw mapAnalyticsHttpError(502, payload, options.kind, options.context);
-  }
+  const { payload, refused } = await send(http, path, options);
+  if (!payload || typeof payload !== 'object') throw refused(502);
   const envelope = payload as { success?: boolean; data?: unknown };
-  if (envelope.success === false) {
-    throw mapAnalyticsHttpError(422, payload, options.kind, options.context);
-  }
+  if (envelope.success === false) throw refused(422);
   return (envelope.data ?? {}) as T;
 }
 

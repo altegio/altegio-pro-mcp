@@ -14,6 +14,7 @@
  * repeated call finds the one it made — and a change re-reads the card and is
  * refused when it moved after the confirmation was shown.
  */
+import type { ApiFailure } from '../../api/failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { ProductCatalogAdapter } from '../../api/v1/product-catalog-adapter.js';
 import type {
@@ -37,6 +38,7 @@ import {
   type UntrustedField,
 } from '../../tools/tool-result.js';
 import { planConfirmed, planForConfirmation } from '../guarded-change.js';
+import { failureOf } from '../../utils/errors.js';
 import { InventoryInputError, InventoryNotFoundError } from './errors.js';
 import {
   FIELD_MAX_CHARS,
@@ -729,6 +731,7 @@ export async function createProducts(
   const api = productCatalogApi(client);
   const created: { line: number; product: ProductCard }[] = [];
   const failed: { line: number; reason: string }[] = [];
+  let failure: ApiFailure | undefined;
   for (const p of plan.planned) {
     if (p.existing.length) continue;
     try {
@@ -741,6 +744,7 @@ export async function createProducts(
         ),
       });
     } catch (error) {
+      failure ??= failureOf(error);
       failed.push({
         line: p.line,
         reason: error instanceof Error ? error.message : String(error),
@@ -781,7 +785,7 @@ export async function createProducts(
       })),
       failed,
     },
-    ...(failed.length ? { isError: true } : {}),
+    ...(failed.length ? { isError: true, failure } : {}),
   };
 }
 
@@ -1146,7 +1150,8 @@ export async function describeProductArchive(
     .catch((error: unknown) => {
       if (error instanceof InventoryNotFoundError) {
         throw new ConfirmationRefusal(
-          `Product ${input.product_id} is not a live product of location ${input.location_id}: it is archived already or does not exist.`
+          `Product ${input.product_id} is not a live product of location ${input.location_id}: it is archived already or does not exist.`,
+          { cause: error }
         );
       }
       throw error;

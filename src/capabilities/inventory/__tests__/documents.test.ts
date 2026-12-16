@@ -396,6 +396,11 @@ describe('updateDocument', () => {
     expect(result.text).toMatch(
       /changed in part: done header; not done line 31/
     );
+    expect(result.failure).toMatchObject({
+      source: 'altegio',
+      http_status: 422,
+      detail: 'Not enough stock',
+    });
   });
 });
 
