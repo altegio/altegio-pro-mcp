@@ -7,6 +7,7 @@ import {
   projectServiceDetailsV3,
   projectServiceV3,
   updateServiceV3,
+  type ServiceFields,
   type ServiceView,
 } from '../../api/v3/services.js';
 import {
@@ -312,16 +313,54 @@ export const getServicesTool = defineTool({
   },
 });
 
-/** A written service as Altegio now has it; `note` is what else to know. */
-function writtenService(done: string, service: ServiceView, note?: string) {
+/** A written service as Altegio now has it; `notes` is what else to know. */
+function writtenService(
+  done: string,
+  service: ServiceView,
+  notes: readonly string[] = []
+) {
   return {
     text: withUntrustedBlock(
-      [done, serviceRow(service), ...(note ? [note] : [])].join('\n'),
+      [done, serviceRow(service), ...notes].join('\n'),
       serviceTexts(service),
       { maxChars: 200 }
     ),
     structuredContent: service,
   };
+}
+
+/**
+ * What an update may have done to the team members of the service. Said in the
+ * answer, not only in the description: an app may keep an older tool list. The
+ * answer of the write cannot tell whether a duration was carried over.
+ */
+function teamMemberEffects(
+  locationId: number,
+  service: ServiceView,
+  passed: ServiceFields
+): string[] {
+  const linked = service.team_member_ids.length > 0;
+  const priced =
+    passed.price_min !== undefined || passed.price_max !== undefined;
+  const notes: string[] = [];
+  if (linked && passed.online_booking_enabled !== undefined) {
+    notes.push(
+      'A change of online_booking_enabled also switches online booking of this service for every linked team member.'
+    );
+  }
+  if (linked && passed.duration_seconds !== undefined) {
+    notes.push(
+      `If all linked team members had the same duration, theirs changed too, provided the signed-in user may edit it; different durations stay as they were. To check: ${callToolInstruction('services_list', `with location_id=${locationId} and service_id=${service.id}`)} Right after a change it may still show the old state.`
+    );
+  }
+  // Also with nobody linked now: the rebuild may have removed the last link.
+  // Altegio does not rebuild the links of a package its chain manages.
+  if (priced && service.type === 'package' && service.chain_id === null) {
+    notes.push(
+      'A new price of a package also rebuilds its links to team members from the services in it: team_member_ids is the list after the change.'
+    );
+  }
+  return notes;
 }
 
 export const createServiceTool = defineTool({
@@ -409,13 +448,14 @@ export const updateServiceTool = defineTool({
       fields.name !== undefined &&
       fields.online_booking_name === undefined &&
       service.online_booking_name !== service.name;
-    return writtenService(
-      `Updated service ${service.id}:`,
-      service,
-      hiddenRename
-        ? 'Clients still see the online booking name below, not the new name. To change that, pass online_booking_name, or online_booking_name=null to show the name.'
-        : undefined
-    );
+    return writtenService(`Updated service ${service.id}:`, service, [
+      ...(hiddenRename
+        ? [
+            'Clients still see the online booking name below, not the new name. To change that, pass online_booking_name, or online_booking_name=null to show the name.',
+          ]
+        : []),
+      ...teamMemberEffects(location_id, service, fields),
+    ]);
   },
 });
 

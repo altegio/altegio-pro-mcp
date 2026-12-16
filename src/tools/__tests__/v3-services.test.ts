@@ -791,6 +791,90 @@ describe('services_update', () => {
     expect(follows.content[0]?.text).not.toContain('Clients still see');
   });
 
+  describe('what the change did to team members', () => {
+    const textAfter = async (
+      fields: Record<string, unknown>,
+      stored: Record<string, unknown>
+    ) => {
+      const priced = 'price_min' in fields || 'price_max' in fields;
+      const answer = service('EUR', stored);
+      const { result } = await update(
+        fields,
+        priced ? [answer, answer] : [answer]
+      );
+      expect(result.isError).toBeUndefined();
+      return result.content[0]?.text ?? '';
+    };
+    const DURATION = 'If all linked team members had the same duration';
+    const PACKAGE = 'rebuilds its links to team members';
+    const ONLINE = 'for every linked team member';
+
+    it('says whose duration may have changed, and where to see it', async () => {
+      const text = await textAfter(
+        { duration_seconds: 5400 },
+        { duration_seconds: 5400, team_member_ids: [5, 6] }
+      );
+
+      expect(text).toContain(DURATION);
+      expect(text).toContain(
+        'Call services_list with location_id=1 and service_id=100.'
+      );
+      expect(text).not.toContain(PACKAGE);
+      expect(text).not.toContain(ONLINE);
+    });
+
+    it('says that a new price of a package rebuilds its links', async () => {
+      const bundle = { type: 'package', duration_seconds: 5400 };
+      expect(
+        await textAfter({ price_min: 5 }, { ...bundle, team_member_ids: [5] })
+      ).toContain(PACKAGE);
+      // The rebuild may have removed the last link: that is worth saying too.
+      expect(
+        await textAfter({ price_max: 5 }, { ...bundle, team_member_ids: [] })
+      ).toContain(PACKAGE);
+    });
+
+    it('says that online booking was switched for them too', async () => {
+      expect(
+        await textAfter(
+          { online_booking_enabled: false },
+          { online_booking_enabled: false, team_member_ids: [5] }
+        )
+      ).toContain(ONLINE);
+    });
+
+    it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+      ['nobody is linked', { duration_seconds: 5400 }, { team_member_ids: [] }],
+      [
+        'nobody is linked',
+        { online_booking_enabled: false },
+        { team_member_ids: [] },
+      ],
+      ['only the name changed', { name: 'B' }, { team_member_ids: [5] }],
+      [
+        'the price of a simple service changed',
+        { price_min: 5 },
+        { team_member_ids: [5] },
+      ],
+      [
+        'the chain manages the package',
+        { price_min: 5 },
+        { type: 'package', chain_id: 9, team_member_ids: [5] },
+      ],
+      [
+        'only the name of a package changed',
+        { name: 'B' },
+        { type: 'package', team_member_ids: [5] },
+      ],
+    ])('says nothing of them when %s: %p', async (_case, fields, stored) => {
+      const text = await textAfter(fields, stored);
+
+      for (const note of [DURATION, PACKAGE, ONLINE]) {
+        expect(text).not.toContain(note);
+      }
+    });
+  });
+
   it('refuses a call that changes nothing', async () => {
     const { result, sent } = await update({}, []);
 

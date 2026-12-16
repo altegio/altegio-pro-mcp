@@ -32,6 +32,12 @@ below says about sign-in and about who sees what applies to them too.
 - `services_update` sends only what was passed; `null` clears a price bound, the
   online booking name or the description. After a rename it says when clients
   still see another online booking name.
+- An update may now reach the team members of the service, and the answer says
+  so. A new `duration_seconds` becomes theirs when all of them had the same
+  duration; before, the tool sent their durations back unchanged. A new price of
+  a package rebuilds its links to team members from the services in it. A change
+  of `online_booking_enabled` switches online booking for every linked team
+  member.
 - `services_delete` says before the confirmation what keeps a service from being
   deleted: its chain, or a membership with active auto-renewal.
 - `services_unlink_team_member` needs `team_members:write` instead of
