@@ -652,12 +652,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Resources (read-only)
   // ==========================================
-  resources_list: {
-    path: '/resources/{location_id}',
-    method: 'get',
-    operationId: 'get_resource_list',
-    pathParams: ['location_id'],
-  },
+  resources_list: v3Mapping('listResources', {
+    queryParams: ['limit', 'cursor'],
+  }),
 
   // ==========================================
   // Clients (client base)

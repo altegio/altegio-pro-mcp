@@ -109,7 +109,6 @@ export const V3_PENDING: Readonly<
 > = {
   clients_lookup: { operations: ['listClients'], release: 1 },
   positions_list: { operations: ['listPositions'], release: 1 },
-  resources_list: { operations: ['listResources'], release: 1 },
   schedules_get: { operations: ['getTeamMemberSchedule'], release: 1 },
   service_categories_list: {
     operations: ['listServiceCategories'],

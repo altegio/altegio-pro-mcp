@@ -179,6 +179,16 @@ export function cursorPagination(
   };
 }
 
+/**
+ * First line of a page. The size of the whole list is not known, so a page
+ * that continues says so instead of passing for all of it.
+ */
+export function pageHeading(noun: string, page: V3Envelope<unknown>): string {
+  return page.has_more
+    ? `${page.data.length} ${noun} on this page; more follow (pagination.next_cursor):`
+    : `${page.data.length} ${noun}:`;
+}
+
 /** A cursor continues a list; `idField` reads one item. */
 export function refuseCursorWithId<K extends string>(
   input: { cursor?: string | undefined } & Partial<Record<K, unknown>>,

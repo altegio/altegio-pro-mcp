@@ -72,6 +72,14 @@ const envelope = (data: unknown, meta?: unknown): unknown => ({
   ...(meta ? { meta } : {}),
 });
 
+/** One page of an API v3 list. */
+const v3List = (data: unknown[]): unknown => ({
+  object: 'list',
+  has_more: false,
+  next_cursor: null,
+  data,
+});
+
 /** A V2 event document whose free text is the canary. */
 function eventDoc(single = false): unknown {
   const event = {
@@ -595,13 +603,22 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   resources_list: {
-    what: 'resource title (a cabinet, a chair, a machine)',
+    what: 'titles of a resource (a cabinet, a chair, a machine) and of its instances',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/resources\/1/,
-          body: ok(envelope([{ id: 6, title: CANARY }])),
+          match: /\/v3\/locations\/1\/resources/,
+          body: v3List([
+            {
+              id: 6,
+              object: 'resource',
+              title: CANARY,
+              instances: [
+                { id: 9, object: 'resource_instance', title: CANARY },
+              ],
+            },
+          ]),
         },
       ],
     },
@@ -1718,7 +1735,9 @@ const NO_FREE_TEXT: Record<string, string> = {
 
 const config: AltegioConfig = {
   partnerToken: 'test-partner-token',
-  userToken: 'test-user-token',
+  // An OAuth access token: the tools of API v3 take no other, and the older
+  // APIs take it too.
+  userToken: 'ag_at_test-user-token',
 };
 
 function definedTools(): DefinedTool[] {

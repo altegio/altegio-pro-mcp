@@ -3,7 +3,11 @@
  * Each schema describes the shape of `structuredContent` returned by a tool.
  */
 import { AGENT_ONBOARDING_PHASES } from '../types/onboarding.types.js';
-import { collectionSchema, windowPaginationOutput } from './pagination.js';
+import {
+  collectionSchema,
+  cursorCollectionSchema,
+  windowPaginationOutput,
+} from './pagination.js';
 
 // Reusable property definitions
 const idProp = { type: 'number' as const };
@@ -27,6 +31,14 @@ function listSchema(
     },
     extraProps
   );
+}
+
+/** The same for a list of API v3, which continues by cursor. */
+function cursorListSchema(
+  itemProps: Record<string, object>,
+  itemRequired: string[]
+) {
+  return cursorCollectionSchema(entitySchema(itemProps, itemRequired));
 }
 
 function entitySchema(props: Record<string, object>, required?: string[]) {
@@ -439,10 +451,17 @@ export const bookingFormEntityOutput = entitySchema(
   ['id', 'title']
 );
 
-export const resourcesOutput = listSchema({ id: idProp, title: strProp }, [
-  'id',
-  'title',
-]);
+export const resourcesOutput = cursorListSchema(
+  {
+    id: idProp,
+    title: strProp,
+    instances: {
+      type: 'array' as const,
+      items: entitySchema({ id: idProp, title: strProp }, ['id', 'title']),
+    },
+  },
+  ['id', 'title', 'instances']
+);
 
 // ========== Feedback ==========
 

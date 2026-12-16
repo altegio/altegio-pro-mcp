@@ -168,7 +168,10 @@ const extendedMappings = allApiMappings().filter(
   ([, mapping]) => mappingSource(mapping) === 'extended'
 );
 
-/** Deduplicated documented mappings, keyed by tool + operation. */
+/**
+ * Deduplicated documented mappings, keyed by tool + operation. The parameters
+ * of a v3 binding have their own check below, which fails instead of warning.
+ */
 function documentedEntries(): Array<[string, ApiMapping]> {
   const seen = new Set<string>();
   return documentedMappings.filter(([tool, mapping]) => {
@@ -245,7 +248,7 @@ describe('Spec Compliance', () => {
 
   describe('Path parameters', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (mapping.pathParams.length === 0) continue;
+      if (mapping.spec === 'v3' || mapping.pathParams.length === 0) continue;
 
       it(`${toolName} → path params match spec`, () => {
         if (skipIfNoSpec()) return;
@@ -280,7 +283,7 @@ describe('Spec Compliance', () => {
 
   describe('Query parameters', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (!mapping.queryParams?.length) continue;
+      if (mapping.spec === 'v3' || !mapping.queryParams?.length) continue;
 
       it(`${toolName} → query params exist in spec`, () => {
         if (skipIfNoSpec()) return;
@@ -315,7 +318,7 @@ describe('Spec Compliance', () => {
 
   describe('Request body parameters', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (!mapping.bodyParams?.length) continue;
+      if (mapping.spec === 'v3' || !mapping.bodyParams?.length) continue;
 
       it(`${toolName} → body params exist in spec`, () => {
         if (skipIfNoSpec()) return;
@@ -365,7 +368,7 @@ describe('Spec Compliance', () => {
 
   describe('Required fields', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (!mapping.bodyParams?.length) continue;
+      if (mapping.spec === 'v3' || !mapping.bodyParams?.length) continue;
 
       it(`${toolName} → spec required fields are covered`, () => {
         if (skipIfNoSpec()) return;
