@@ -296,7 +296,7 @@ describe('a legacy web report', () => {
     headers: Record<string, string> = {}
   ) => {
     global.fetch = (async (url: string | URL | Request) =>
-      String(url).startsWith('https://web.example.test')
+      new URL(String(url)).origin === 'https://web.example.test'
         ? new Response(body, { status, headers })
         : new Response(
             JSON.stringify({ success: true, data: {} })
