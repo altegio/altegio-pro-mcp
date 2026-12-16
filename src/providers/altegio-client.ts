@@ -1371,67 +1371,6 @@ export class AltegioClient implements AltegioTransport {
     return this.handleResponse<AltegioService>(response, 'create service');
   }
 
-  async updateService(
-    companyId: number,
-    serviceId: number,
-    data: import('../types/altegio.types.js').UpdateServiceRequest
-  ): Promise<AltegioService> {
-    this.requireAuth();
-
-    // V1 PUT is replacement-shaped. Read the current service first and carry
-    // every documented writable field — especially `staff` — into the update.
-    // A partial PUT without the staff array silently removes the service links
-    // and makes existing appointment creation fail.
-    const current = await this.getService(companyId, serviceId);
-    if (!Array.isArray(current.staff)) {
-      throw new AltegioApiError(
-        `Cannot safely update service ${serviceId}: the service read did not include its team-member links`,
-        502,
-        current
-      );
-    }
-
-    const merged: Record<string, unknown> = {};
-    const writableFields = [
-      'title',
-      'category_id',
-      'price_min',
-      'price_max',
-      'duration',
-      'technical_break_duration',
-      'discount',
-      'comment',
-      'weight',
-      'active',
-      'api_id',
-    ] as const;
-    for (const field of writableFields) {
-      const value = current[field];
-      if (value !== undefined) merged[field] = value;
-    }
-    Object.assign(merged, data);
-    merged.staff = current.staff.map((link) => ({
-      id: link.id,
-      seance_length: link.seance_length,
-      ...(link.technological_card_id !== undefined
-        ? { technological_card_id: link.technological_card_id }
-        : {}),
-    }));
-
-    const response = await this.apiRequest(
-      `/services/${companyId}/${serviceId}`,
-      {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(merged),
-      }
-    );
-
-    return this.handleResponse<AltegioService>(response, 'update service');
-  }
-
   /**
    * Delete a service (B2B API, requires user auth).
    * DELETE /services/{location_id}/{service_id} — 204 No Content.

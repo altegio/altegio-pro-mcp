@@ -370,21 +370,6 @@ export interface CreateServiceRequest {
   active?: number;
 }
 
-export interface UpdateServiceRequest {
-  title?: string;
-  category_id?: number;
-  price_min?: number;
-  price_max?: number;
-  discount?: number;
-  comment?: string;
-  duration?: number;
-  technical_break_duration?: number | null;
-  weight?: number;
-  api_id?: string;
-  prepaid?: string;
-  active?: number;
-}
-
 // Service ↔ team member links (which team members provide a service)
 export interface AssignServiceStaffRequest {
   /** Team member ID that will provide the service. */

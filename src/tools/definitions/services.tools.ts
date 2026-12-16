@@ -1,9 +1,11 @@
 import { openWriteStep } from '../../utils/tool-call-observation.js';
 import {
+  createServiceV3,
   getServiceV3,
   listServicesV3,
   projectServiceDetailsV3,
   projectServiceV3,
+  updateServiceV3,
   type ServiceView,
 } from '../../api/v3/services.js';
 import {
@@ -24,7 +26,6 @@ import {
   notConfirmedReason,
 } from '../tool-result.js';
 import { servicesOutput, serviceEntityOutput } from '../output-schemas.js';
-import type { AltegioService } from '../../types/altegio.types.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
   failureOfResponse,
@@ -32,9 +33,11 @@ import {
   withFailure,
   type ApiFailure,
 } from '../../api/failure.js';
-import { decimalsOf, moneyInput } from '../../api/money.js';
-import { resolveLocationCurrency } from '../../api/v1/location-currency.js';
-import { AltegioApiError, failureOf } from '../../utils/errors.js';
+import {
+  AltegioApiError,
+  failureOf,
+  ToolInputError,
+} from '../../utils/errors.js';
 
 const seanceLengthSchema = z
   .number()
@@ -43,35 +46,43 @@ const seanceLengthSchema = z
   .max(86100)
   .describe('Session length for this team member, seconds (300–86100).');
 
-const durationSecondsArg = z
+const locationIdArg = z.number().int().positive().describe('Location ID');
+const serviceIdArg = z.number().int().positive().describe('Service ID');
+const nameArg = z
+  .string()
+  .min(1)
+  .describe('Internal name, without links or emoji.');
+const categoryIdArg = z
   .number()
   .int()
   .positive()
-  .optional()
-  .describe('Default duration, seconds.');
+  .describe('From service_categories_list.');
+const durationSecondsArg = z.number().int().min(0).max(86400).multipleOf(300);
+const priceArg = z.number().nonnegative().nullable();
+/** Shared by create and update; null clears one that is stored. */
+const onlineBookingTexts = {
+  online_booking_name: z
+    .string()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe('What clients see; null: name.'),
+  online_booking_description: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('Clients see it. Plain text.'),
+};
 
-const prepaidArg = z
-  .enum(['forbidden', 'allowed', 'required'])
-  .optional()
-  .describe('Online advance payment.');
-
-/**
- * Refuse a price the location's currency cannot carry (`../../api/money.ts`).
- * Every currency takes whole numbers, so the currency is read only for a price
- * with decimals.
- */
-async function checkPrices(
-  client: AltegioClient,
-  locationId: number,
-  input: { price_min?: number; price_max?: number }
-): Promise<void> {
-  const given = (['price_min', 'price_max'] as const).filter(
-    (key) => input[key] !== undefined && decimalsOf(input[key]) > 0
-  );
-  if (given.length === 0) return;
-  const currency = await resolveLocationCurrency(client, locationId);
-  for (const key of given) moneyInput(input[key]!, currency, key);
-}
+const REMOVED = 'Removed: change it in the service settings in Altegio.';
+/** Arguments of the v1 tools. */
+const retiredServiceArgs = {
+  title: 'Pass name instead.',
+  comment: 'Pass online_booking_description instead; clients see it.',
+  active: 'Pass online_booking_enabled instead.',
+  discount: REMOVED,
+  prepaid: REMOVED,
+};
 
 // ========== team member link details ==========
 
@@ -107,7 +118,13 @@ async function readLinkDetails(
       failure
     );
   }
-  const service = (body as { data?: { staff?: unknown } } | undefined)?.data;
+  // Documented as one service; a list of them is accepted as well.
+  const data = [(body as { data?: unknown } | undefined)?.data].flat();
+  const service = data.find(
+    (item): item is { staff?: unknown } =>
+      positiveInt((item as { id?: unknown } | null | undefined)?.id) ===
+      serviceId
+  );
   const links = new Map<number, number | null>();
   for (const raw of Array.isArray(service?.staff) ? service.staff : []) {
     const link = (raw ?? {}) as Record<string, unknown>;
@@ -118,75 +135,12 @@ async function readLinkDetails(
   return links;
 }
 
-/**
- * The service's price as a range. Altegio stores a fixed price as
- * `price_min` with `price_max` 0 (or equal), and only a larger `price_max`
- * makes it a range — so "1700–0" is a fixed price of 1700, not a range.
- */
-function servicePrice(service: AltegioService): {
-  min: number | null;
-  max: number | null;
-} {
-  const min = service.price_min ?? service.cost ?? null;
-  const upper = service.price_max;
-  const max =
-    min !== null && typeof upper === 'number' && upper > min ? upper : min;
-  return { min, max };
-}
-
-/**
- * How long the service takes. The documented list leaves `duration` out of
- * every row, so the per-team-member session lengths of its links stand in:
- * one length when they agree, the shortest and longest when they do not.
- */
-function serviceDuration(service: AltegioService): {
-  seconds: number | null;
-  min: number | null;
-  max: number | null;
-} {
-  if (typeof service.duration === 'number' && service.duration > 0) {
-    return {
-      seconds: service.duration,
-      min: service.duration,
-      max: service.duration,
-    };
-  }
-  const lengths = (service.staff ?? [])
-    .map((link) => link.seance_length)
-    .filter((length) => typeof length === 'number' && length > 0);
-  if (lengths.length === 0) return { seconds: null, min: null, max: null };
-  const min = Math.min(...lengths);
-  const max = Math.max(...lengths);
-  return { seconds: min === max ? min : null, min, max };
-}
-
 function minutes(seconds: number): string {
   return `${Math.round(seconds / 60)} min`;
 }
 
 /** At most this many linked team member ids on one text line. */
 const LINKED_IDS_SHOWN = 10;
-
-function projectService(service: AltegioService) {
-  const { min, max } = servicePrice(service);
-  return {
-    id: service.id,
-    title: service.title,
-    category_id: service.category_id ?? null,
-    price_min: min,
-    price_max: max,
-    duration_seconds: serviceDuration(service).seconds,
-    active:
-      service.active === undefined ? null : Boolean(Number(service.active)),
-    discount: service.discount ?? null,
-    comment: service.comment ?? null,
-    team_members: (service.staff ?? []).map((link) => ({
-      team_member_id: link.id,
-      session_length_seconds: link.seance_length,
-      technological_card_id: link.technological_card_id ?? null,
-    })),
-  };
-}
 
 /** `10 EUR`, `10–20 EUR`, `from 10 EUR`, `up to 20 EUR`, or null without a price. */
 function priceRange(
@@ -353,11 +307,23 @@ export const getServicesTool = defineTool({
   },
 });
 
+/** A written service as Altegio now has it; `note` is what else to know. */
+function writtenService(done: string, service: ServiceView, note?: string) {
+  return {
+    text: withUntrustedBlock(
+      [done, serviceRow(service), ...(note ? [note] : [])].join('\n'),
+      serviceTexts(service),
+      { maxChars: 200 }
+    ),
+    structuredContent: service,
+  };
+}
+
 export const createServiceTool = defineTool({
   name: 'services_create',
   category: 'Services',
   description:
-    'Create a service (title, category_id), active unless active=false. Link a team member (services_link_team_member) before booking.',
+    'Create a simple service, open for online booking unless online_booking_enabled=false. Link a team member (services_link_team_member) before booking.',
   annotations: {
     title: 'Create Service',
     destructiveHint: false,
@@ -365,41 +331,32 @@ export const createServiceTool = defineTool({
     idempotentHint: false,
   },
   verifyWith: 'services_list',
+  retired: retiredServiceArgs,
   input: z.object({
-    location_id: z.number().int().positive().describe('Location ID'),
-    title: z.string().min(1).describe('Service title'),
-    category_id: z.number().int().positive().describe('Service category ID'),
-    price_min: z.number().nonnegative().optional().describe('Minimum price'),
-    price_max: z.number().nonnegative().optional().describe('Maximum price'),
-    discount: z
-      .number()
-      .nonnegative()
-      .optional()
-      .describe('Discount percentage'),
-    comment: z.string().optional().describe('Service description'),
+    location_id: locationIdArg,
+    name: nameArg,
+    category_id: categoryIdArg,
     duration_seconds: durationSecondsArg,
-    prepaid: prepaidArg,
-    active: z.boolean().default(true).describe('false creates a hidden draft.'),
+    price_min: priceArg.describe(
+      'In the location currency, not in cents. 0: free; null: "up to price_max".'
+    ),
+    price_max: priceArg
+      .optional()
+      .describe('Omit for a fixed price; null: "from price_min".'),
+    ...onlineBookingTexts,
+    online_booking_enabled: z.boolean().default(true),
   }),
   outputSchema: serviceEntityOutput,
   handler: async ({ input, client }) => {
-    const { location_id, duration_seconds, active, ...serviceData } = input;
-    await checkPrices(client, location_id, input);
-    const service = await client.createService(location_id, {
-      ...serviceData,
-      ...(duration_seconds !== undefined ? { duration: duration_seconds } : {}),
-      active: active ? 1 : 0,
-    });
+    const { location_id, ...fields } = input;
+    const service = projectServiceV3(
+      await createServiceV3(client, location_id, fields)
+    );
     return {
-      text: withUntrustedBlock(
-        `Created service ${service.id} in category ${service.category_id ?? 'not reported'}; active: ${service.active === undefined ? 'not reported by the create response' : Boolean(Number(service.active))}.`,
-        [{ label: 'title', value: service.title }]
-      ),
-      structuredContent: projectService(service),
-      nextStep:
-        active || Boolean(Number(service.active))
-          ? null
-          : `Ask the user to review the draft. If they want to publish it, use the following call. ${callToolInstruction('services_update', `with location_id=${location_id}, service_id=${service.id}, and active=true`)}`,
+      ...writtenService(`Created service ${service.id}:`, service),
+      nextStep: service.online_booking_enabled
+        ? null
+        : `Clients cannot book this service online. Ask the user to review it. If they want to open it, use the following call. ${callToolInstruction('services_update', `with location_id=${location_id}, service_id=${service.id}, and online_booking_enabled=true`)}`,
     };
   },
 });
@@ -408,7 +365,7 @@ export const updateServiceTool = defineTool({
   name: 'services_update',
   category: 'Services',
   description:
-    'Update a service: pass only changes; the rest and its team-member links are kept.',
+    'Update a service: pass only changes. online_booking_enabled switches online booking for every linked team member; duration_seconds may change their durations too.',
   annotations: {
     title: 'Update Service',
     destructiveHint: false,
@@ -416,80 +373,44 @@ export const updateServiceTool = defineTool({
     idempotentHint: true,
   },
   verifyWith: 'services_list',
+  retired: retiredServiceArgs,
   input: z.object({
-    location_id: z.number().int().positive().describe('Location ID'),
-    service_id: z.number().int().positive().describe('Service ID'),
-    title: z.string().min(1).optional().describe('Service title'),
-    category_id: z
-      .number()
-      .int()
-      .positive()
+    location_id: locationIdArg,
+    service_id: serviceIdArg,
+    name: nameArg.optional(),
+    category_id: categoryIdArg.optional(),
+    duration_seconds: durationSecondsArg.optional(),
+    price_min: priceArg
       .optional()
-      .describe('Service category ID'),
-    price_min: z.number().nonnegative().optional().describe('Minimum price'),
-    price_max: z.number().nonnegative().optional().describe('Maximum price'),
-    discount: z
-      .number()
-      .nonnegative()
-      .optional()
-      .describe('Discount percentage'),
-    comment: z.string().optional().describe('Service description'),
-    duration_seconds: durationSecondsArg,
-    prepaid: prepaidArg,
-    active: z.boolean().optional().describe('false hides it from booking.'),
+      .describe(
+        'In the location currency, not in cents. Alone it changes a fixed price; null: "up to price_max".'
+      ),
+    price_max: priceArg.optional().describe('null: "from price_min".'),
+    ...onlineBookingTexts,
+    online_booking_enabled: z.boolean().optional(),
   }),
   outputSchema: serviceEntityOutput,
   handler: async ({ input, client }) => {
-    const { location_id, service_id, duration_seconds, active, ...rest } =
-      input;
-    await checkPrices(client, location_id, input);
-    const updateData = {
-      ...rest,
-      ...(duration_seconds !== undefined ? { duration: duration_seconds } : {}),
-      ...(active !== undefined ? { active: active ? 1 : 0 } : {}),
-    };
-    const service = await client.updateService(
-      location_id,
-      service_id,
-      updateData
-    );
-    // Altegio answers success but keeps the title and category of a service
-    // that belongs to the chain, or when the user may not edit them.
-    const kept = [
-      ...(rest.title !== undefined &&
-      typeof service.title === 'string' &&
-      service.title.trim() !== rest.title.trim()
-        ? ['title']
-        : []),
-      ...(rest.category_id !== undefined &&
-      service.category_id !== undefined &&
-      Number(service.category_id) !== rest.category_id
-        ? ['category']
-        : []),
-    ];
-    if (kept.length > 0) {
-      return {
-        text: withUntrustedBlock(
-          `Service ${service_id} was saved, but Altegio kept its ${kept.join(' and ')}: the service belongs to the chain, where ${kept.length === 1 ? 'it is' : 'they are'} changed (in the chain's service settings), or the user has no right to change ${kept.length === 1 ? 'it' : 'them'} at this location. Other changes in this call were applied.`,
-          [{ label: 'title as stored', value: service.title }],
-          { maxChars: 200 }
-        ),
-        structuredContent: { ...projectService(service), not_applied: kept },
-        isError: true,
-        nextStep: `Review not_applied. Change chain-owned fields in the chain’s service settings or obtain the required rights at the location before trying services_update again.`,
-      };
+    const { location_id, service_id, ...fields } = input;
+    if (Object.values(fields).every((value) => value === undefined)) {
+      throw new ToolInputError(
+        'Nothing to change: pass at least one field besides location_id and service_id.'
+      );
     }
-    return {
-      // A partial update reads back a title this call never sent.
-      text: withUntrustedBlock(
-        `Successfully updated service ${service_id}.\n` +
-          `Active: ${service.active === undefined ? 'not reported' : Boolean(Number(service.active))}\n` +
-          `Team-member links preserved: ${service.staff?.length ?? 'not reported by update response'}`,
-        [{ label: 'title as stored', value: service.title }],
-        { maxChars: 200 }
-      ),
-      structuredContent: projectService(service),
-    };
+    const service = projectServiceV3(
+      await updateServiceV3(client, location_id, service_id, fields)
+    );
+    const hiddenRename =
+      fields.name !== undefined &&
+      fields.online_booking_name === undefined &&
+      service.online_booking_name !== service.name;
+    return writtenService(
+      `Updated service ${service.id}:`,
+      service,
+      hiddenRename
+        ? 'Clients still see the online booking name below, not the new name. To change that, pass online_booking_name, or online_booking_name=null to show the name.'
+        : undefined
+    );
   },
 });
 

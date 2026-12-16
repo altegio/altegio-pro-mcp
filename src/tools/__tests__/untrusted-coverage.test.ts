@@ -536,21 +536,34 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   services_update: {
-    what: 'the service title read back; a partial update returns a title this call never sent',
+    what: 'the service read back; a partial update returns texts this call never sent',
     canary: {
       args: { location_id: 1, service_id: 3, price_min: 100 },
       routes: [
         {
-          // The tool reads the service before writing it, so the same body
-          // answers both calls; the links must be present or it refuses.
-          match: /\/services\/1\/3/,
-          body: ok(
-            envelope({
-              id: 3,
-              title: CANARY,
-              staff: [{ id: 10, seance_length: 3600 }],
-            })
-          ),
+          // A price is written after a read of the service: one body for both.
+          match: /\/v3\/locations\/1\/services\/3/,
+          body: v3Service,
+        },
+      ],
+    },
+  },
+
+  services_create: {
+    what: 'the service as Altegio saved it',
+    canary: {
+      args: {
+        location_id: 1,
+        name: 'Haircut',
+        category_id: 4,
+        duration_seconds: 3600,
+        price_min: 10,
+      },
+      routes: [
+        { match: /\/v3\/locations\/1\/services/, body: v3Service },
+        {
+          match: /\/v3\/locations\/1$/,
+          body: { id: 1, object: 'location', name: CANARY, currency: 'EUR' },
         },
       ],
     },
@@ -1700,7 +1713,6 @@ const NO_FREE_TEXT: Record<string, string> = {
   team_members_create: 'name and specialization as supplied by this call',
   positions_create: 'title as supplied by this call',
   appointments_create_tag: 'title as supplied by this call',
-  services_create: 'title as supplied by this call',
   booking_forms_create: 'title as supplied by this call',
   appointments_create: 'ids and the datetime; no name or comment is read back',
   appointments_update: 'ids and the datetime; no name or comment is read back',

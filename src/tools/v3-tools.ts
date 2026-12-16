@@ -107,8 +107,6 @@ export const V3_EXCEPTIONS: readonly V3Exception[] = [
 export const V3_PENDING: Readonly<
   Record<string, { operations: readonly string[]; release: 1 | 2 | 3 | 4 }>
 > = {
-  services_create: { operations: ['createService'], release: 2 },
-  services_update: { operations: ['getService', 'updateService'], release: 2 },
   clients_delete: { operations: ['getClient', 'deleteClient'], release: 3 },
   locations_update: {
     operations: ['getLocation', 'updateLocation'],

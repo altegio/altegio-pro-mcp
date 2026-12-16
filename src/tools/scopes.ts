@@ -291,7 +291,8 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
 
   // --- Services and categories ---------------------------------------------
   services_list: 'services:read',
-  services_create: 'services:write',
+  // The price is written in the location's currency, read first.
+  services_create: ['services:write', 'locations:read'],
   services_update: 'services:write',
   services_delete: 'services:write',
   services_link_team_member: 'services:write',

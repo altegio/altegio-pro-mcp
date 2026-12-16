@@ -412,39 +412,33 @@ export const apiMapping: Record<string, ApiMapping> = {
   services_list: v3Mapping('listServices', {
     queryParams: ['limit', 'cursor'],
   }),
-  services_create: {
-    path: '/services/{location_id}',
-    method: 'post',
-    operationId: 'create_service',
-    pathParams: ['location_id'],
+  // `getLocation` first, in multiApiMapping: the price is in its currency.
+  services_create: v3Mapping('createService', {
     bodyParams: [
-      'title',
+      'type',
+      'name',
+      'online_booking_name',
+      'online_booking_description',
       'category_id',
-      'price_min',
-      'price_max',
-      'discount',
-      'comment',
-      'duration',
-      'prepaid',
-      'active',
+      'duration_seconds',
+      'price_min_minor',
+      'price_max_minor',
+      'online_booking_enabled',
     ],
-  },
-  services_update: {
-    path: '/services/{location_id}/{service_id}',
-    method: 'put',
-    operationId: 'deprecated_update_service_by_id',
-    pathParams: ['location_id', 'service_id'],
+  }),
+  // With a price `getService` first, in multiApiMapping: for its currency.
+  services_update: v3Mapping('updateService', {
     bodyParams: [
-      'title',
+      'name',
+      'online_booking_name',
+      'online_booking_description',
       'category_id',
-      'price_min',
-      'price_max',
-      'discount',
-      'comment',
-      'duration',
-      'active',
+      'duration_seconds',
+      'price_min_minor',
+      'price_max_minor',
+      'online_booking_enabled',
     ],
-  },
+  }),
   services_delete: {
     path: '/services/{location_id}/{service_id}',
     method: 'delete',
@@ -1082,6 +1076,8 @@ export const apiMapping: Record<string, ApiMapping> = {
 export const multiApiMapping: Record<string, ApiMapping[]> = {
   team_members_list: [v3Mapping('getTeamMember')],
   services_list: [v3Mapping('getService', { queryParams: ['include[]'] })],
+  services_create: [v3Mapping('getLocation')],
+  services_update: [v3Mapping('getService')],
   // --- Visits, payments and finance (V1: V2 has none, V3 is planned) -------
   visits_get: [
     {

@@ -21,6 +21,8 @@ import type { V3Operation } from './operations.js';
 export interface V3Hints {
   notFound?: string;
   conflict?: string;
+  /** For a 400 or 422: how the fields Altegio names relate to the arguments. */
+  invalid?: string;
 }
 
 /** Field codes of a cursor the list no longer accepts. */
@@ -60,7 +62,7 @@ function guidanceFor(
   if (status === 400 || status === 422) {
     return failure.errors.some((e) => CURSOR_CODES.has(e.code))
       ? 'The cursor is no longer valid. Start again without cursor.'
-      : 'Correct the fields listed below and retry.';
+      : (call.hints?.invalid ?? 'Correct the fields listed below and retry.');
   }
   if (status === 429) {
     return rateLimitedMessage(call.context, failure.retry_after ?? undefined);

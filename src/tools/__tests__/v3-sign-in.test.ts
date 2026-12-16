@@ -34,8 +34,16 @@ const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
     date_to: '2026-12-07',
   },
   service_categories_list: { location_id: 1 },
+  services_create: {
+    location_id: 1,
+    name: 'Haircut',
+    category_id: 2,
+    duration_seconds: 3600,
+    price_min: 10,
+  },
   services_delete: { location_id: 1, service_id: 2 },
   services_list: { location_id: 1 },
+  services_update: { location_id: 1, service_id: 2, price_min: 10 },
   team_members_list: { location_id: 1 },
 };
 

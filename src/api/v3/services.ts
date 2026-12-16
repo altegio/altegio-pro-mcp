@@ -2,8 +2,15 @@
  * Services of a location in API v3. Prices cross into major units here, both
  * ways, so no tool sees a `_minor` field.
  */
+import {
+  AltegioApiError,
+  AuthenticationError,
+  LegacySignInError,
+} from '../../utils/errors.js';
+import type { V3Hints } from './errors.js';
 import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
-import { majorFromMinor } from './money.js';
+import { getLocationV3 } from './locations.js';
+import { majorFromMinor, minorFromMajor } from './money.js';
 
 interface V3Price {
   /** Null with a maximum is "up to"; both bounds zero is free. */
@@ -135,4 +142,112 @@ export function projectServiceDetailsV3(service: V3Service) {
       online_booking_enabled: member.online_booking_enabled,
     })),
   };
+}
+
+/** What a service is written with; prices in major units, null opens a bound. */
+export interface ServiceFields {
+  name?: string | undefined;
+  online_booking_name?: string | null | undefined;
+  online_booking_description?: string | null | undefined;
+  category_id?: number | undefined;
+  duration_seconds?: number | undefined;
+  price_min?: number | null | undefined;
+  price_max?: number | null | undefined;
+  online_booking_enabled?: boolean | undefined;
+}
+
+/** Altegio names its own fields in a refusal; the agent must not copy the unit. */
+const PRICE_HINT: V3Hints = {
+  invalid:
+    'Correct the fields listed below and retry. price_min_minor and price_max_minor are the arguments price_min and price_max: pass those in the location currency, not in minor units.',
+};
+
+/**
+ * The currency a price is about to be written in. Even a whole number needs
+ * it: 500 is 500 minor units in JPY and 50000 in EUR. When it cannot be read,
+ * nothing is written.
+ */
+async function currencyOf(read: Promise<{ currency: string }>) {
+  try {
+    return (await read).currency;
+  } catch (error) {
+    // Signing in again comes first, whatever the read was for.
+    if (
+      error instanceof AuthenticationError ||
+      error instanceof LegacySignInError
+    ) {
+      throw error;
+    }
+    const refusal = new AltegioApiError(
+      `Nothing was changed: a price is sent in the currency of the location, which could not be read. ${error instanceof Error ? error.message : ''}`.trim(),
+      error instanceof AltegioApiError ? error.statusCode : 502
+    );
+    refusal.cause = error;
+    throw refusal;
+  }
+}
+
+/** The fields as API v3 takes them: passed prices in minor units of `currency`. */
+function bodyOf(
+  { price_min, price_max, ...rest }: ServiceFields,
+  currency: string
+): Record<string, unknown> {
+  return {
+    ...rest,
+    ...(price_min === undefined
+      ? {}
+      : { price_min_minor: minorFromMajor(price_min, currency, 'price_min') }),
+    ...(price_max === undefined
+      ? {}
+      : { price_max_minor: minorFromMajor(price_max, currency, 'price_max') }),
+  };
+}
+
+/** Create a simple service, after reading the currency its price is in. */
+export async function createServiceV3(
+  client: V3Transport,
+  locationId: number,
+  fields: ServiceFields
+): Promise<V3Service> {
+  const currency = await currencyOf(getLocationV3(client, locationId));
+  return callV3<V3Service>(
+    client,
+    'createService',
+    {
+      path: { location_id: locationId },
+      body: { type: 'simple', ...bodyOf(fields, currency) },
+    },
+    'create the service',
+    PRICE_HINT
+  );
+}
+
+/**
+ * Change the passed fields of a service; null clears one. The service is read
+ * first only for a price, which needs its currency.
+ */
+export async function updateServiceV3(
+  client: V3Transport,
+  locationId: number,
+  serviceId: number,
+  fields: ServiceFields
+): Promise<V3Service> {
+  const priced =
+    fields.price_min !== undefined || fields.price_max !== undefined;
+  const body = priced
+    ? bodyOf(
+        fields,
+        await currencyOf(getServiceV3(client, locationId, serviceId))
+      )
+    : fields;
+  return callV3<V3Service>(
+    client,
+    'updateService',
+    {
+      path: { location_id: locationId, service_id: serviceId },
+      body,
+    },
+    'update the service',
+    { notFound: NO_SERVICE, ...(priced ? PRICE_HINT : {}) }
+  );
 }

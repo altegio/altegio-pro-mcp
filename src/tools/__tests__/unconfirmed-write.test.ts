@@ -139,13 +139,6 @@ function expectRefused(result: ToolResult): void {
   expect(textOf(result)).not.toContain(UNCONFIRMED);
 }
 
-const CREATE_SERVICE = {
-  location_id: 1,
-  title: 'Haircut',
-  category_id: 2,
-  price_min: 10,
-  duration_seconds: 3600,
-};
 const CREATE_EVENT = {
   location_id: 1,
   team_member_id: 3,
@@ -355,7 +348,6 @@ describe('a login', () => {
 describe('a 2xx answer without the created object', () => {
   it.each<[string, Record<string, unknown>]>([
     ['positions_create', CREATE_POSITION],
-    ['services_create', CREATE_SERVICE],
   ])('%s may have saved it', async (tool, args) => {
     serve({ POST: body(200, { success: true, data: null }) });
     const result = await call(tool, args);

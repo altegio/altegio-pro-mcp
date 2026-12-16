@@ -313,28 +313,8 @@ export const staffEntityOutput = entitySchema(
 );
 
 export const serviceEntityOutput = entitySchema(
-  {
-    id: idProp,
-    title: strProp,
-    category_id: nullableNumProp,
-    price_min: nullableNumProp,
-    price_max: nullableNumProp,
-    duration_seconds: nullableNumProp,
-    active: nullableBoolProp,
-    team_members: {
-      type: 'array' as const,
-      items: {
-        type: 'object' as const,
-        properties: {
-          team_member_id: idProp,
-          session_length_seconds: numProp,
-          technological_card_id: nullableNumProp,
-        },
-        required: ['team_member_id', 'session_length_seconds'],
-      },
-    },
-  },
-  ['id', 'title']
+  serviceProps,
+  Object.keys(serviceProps)
 );
 
 export const appointmentTagEntityOutput = entitySchema(
