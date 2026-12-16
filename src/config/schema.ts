@@ -157,6 +157,9 @@ export const EnvSchema = z.object({
   // Optional
   ALTEGIO_USER_TOKEN: z.string().optional(),
   ALTEGIO_API_BASE: z.string().url().default('https://api.alteg.io/api/v1'),
+  // API v3 of the same Altegio. Unset, it is the host of ALTEGIO_API_BASE plus
+  // /api/v3, so a test setup that overrides only the base stays on one host.
+  ALTEGIO_API_V3_BASE: z.string().url().optional(),
   // Temporary bridge to stable ERP web reports until V3 analytics replaces it.
   ALTEGIO_LEGACY_WEB_BASE: z
     .string()
@@ -294,6 +297,7 @@ export type ServerConfig = z.infer<typeof ServerConfigSchema>;
 // Altegio client configuration
 export const AltegioConfigSchema = z.object({
   apiBase: z.string().url(),
+  apiV3Base: z.string().url().optional(),
   legacyWebBase: z.string().url().default(DEFAULT_LEGACY_WEB_BASE),
   partnerToken: z.string().min(1),
   userToken: z.string().optional(),
@@ -354,6 +358,7 @@ export class ConfigLoader {
         ALTEGIO_API_TOKEN: env.ALTEGIO_API_TOKEN,
         ALTEGIO_USER_TOKEN: env.ALTEGIO_USER_TOKEN,
         ALTEGIO_API_BASE: env.ALTEGIO_API_BASE,
+        ALTEGIO_API_V3_BASE: env.ALTEGIO_API_V3_BASE,
         ALTEGIO_LEGACY_WEB_BASE: env.ALTEGIO_LEGACY_WEB_BASE,
         NODE_ENV: env.NODE_ENV,
         LOG_LEVEL: env.LOG_LEVEL,
@@ -395,6 +400,7 @@ export class ConfigLoader {
       // Build Altegio client config
       const altegioConfig = AltegioConfigSchema.parse({
         apiBase: envConfig.ALTEGIO_API_BASE,
+        apiV3Base: envConfig.ALTEGIO_API_V3_BASE,
         legacyWebBase: envConfig.ALTEGIO_LEGACY_WEB_BASE,
         partnerToken: envConfig.ALTEGIO_API_TOKEN,
         userToken: envConfig.ALTEGIO_USER_TOKEN,

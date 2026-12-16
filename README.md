@@ -166,7 +166,10 @@ Data the server holds locally (stored report CSVs, onboarding
 checkpoints) is served only after a fresh verdict on the token. API calls go
 out as `Authorization: Bearer <partner token>, User ag_at_…`, so the partner
 token must be the one Altegio issued to the MCP platform; the ERP web reports
-take the same header and never a `user_hash` query.
+take the same header and never a `user_hash` query. Tools that work through API
+v3 send `Authorization: Bearer ag_at_…` alone, to `ALTEGIO_API_V3_BASE`: by
+default the host of `ALTEGIO_API_BASE` plus `/api/v3`. They refuse an older user
+token before sending anything.
 
 `MCP_PUBLIC_BASE_URL` names the externally reachable full MCP endpoint in tool
 hints. For a local deployment this may be `http://localhost:3000/mcp`; it does not

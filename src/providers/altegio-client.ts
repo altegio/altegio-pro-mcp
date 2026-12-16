@@ -39,6 +39,7 @@ import {
   type ApiFailure,
 } from '../api/failure.js';
 import {
+  legacySignIn,
   notSignedIn,
   rateLimitedMessage,
   sessionExpired,
@@ -143,6 +144,32 @@ function chainIdFromPath(endpoint: string): number | undefined {
   if (!match) return undefined;
   const id = Number(match[1]);
   return Number.isInteger(id) && id > 0 ? id : undefined;
+}
+
+/**
+ * Confine a request to the caller's declared company scope, if any. Every
+ * upstream call of every API version passes here — curated tools, the
+ * analytics/clients ports, and the executor — so an out-of-scope company is
+ * rejected regardless of which tool asked (a no-op when no scope was declared).
+ */
+function assertInScope(
+  endpoint: string,
+  scopedCompanyOverride?: number | null
+): void {
+  const targetChain =
+    scopedCompanyOverride === undefined ? chainIdFromPath(endpoint) : undefined;
+  const targetCompany =
+    scopedCompanyOverride === undefined
+      ? targetChain === undefined
+        ? companyIdFromPath(endpoint)
+        : undefined
+      : (scopedCompanyOverride ?? undefined);
+  if (targetChain !== undefined) {
+    assertChainAllowed(targetChain);
+  }
+  if (targetCompany !== undefined) {
+    assertCompanyAllowed(targetCompany);
+  }
 }
 
 /** The JSON of an error answer. A proxy's page is not Altegio's: undefined. */
@@ -265,6 +292,7 @@ export interface LegacyWebRequest {
 
 export class AltegioClient implements AltegioTransport {
   private apiUrl: string;
+  private apiV3Url: string;
   private legacyWebUrl: string;
   private partnerToken: string;
   /** Legacy single-user token (stdio / transition mode only). */
@@ -297,6 +325,9 @@ export class AltegioClient implements AltegioTransport {
         config.rateLimit?.windowMs ?? 60_000
       );
     this.apiUrl = config.apiBase || 'https://api.alteg.io/api/v1';
+    this.apiV3Url = (
+      config.apiV3Base || `${new URL(this.apiUrl).origin}/api/v3`
+    ).replace(/\/+$/, '');
     this.legacyWebUrl = (
       config.legacyWebBase || 'https://app.alteg.io'
     ).replace(/\/+$/, '');
@@ -379,27 +410,7 @@ export class AltegioClient implements AltegioTransport {
     options: RequestInit = {},
     scopedCompanyOverride?: number | null
   ): Promise<Response> {
-    // Confine the request to the caller's declared company scope, if any. This
-    // is the one choke point every upstream call funnels through — curated
-    // tools, the analytics/clients ports, and the executor — so an out-of-scope
-    // company is rejected here regardless of which tool asked (a no-op when no
-    // scope was declared).
-    const targetChain =
-      scopedCompanyOverride === undefined
-        ? chainIdFromPath(endpoint)
-        : undefined;
-    const targetCompany =
-      scopedCompanyOverride === undefined
-        ? targetChain === undefined
-          ? companyIdFromPath(endpoint)
-          : undefined
-        : (scopedCompanyOverride ?? undefined);
-    if (targetChain !== undefined) {
-      assertChainAllowed(targetChain);
-    }
-    if (targetCompany !== undefined) {
-      assertCompanyAllowed(targetCompany);
-    }
+    assertInScope(endpoint, scopedCompanyOverride);
 
     // UC2 (application agent) supplies its own partner token per request; UC1
     // (human via a generic agent) signs with the server's own partner token.
@@ -424,6 +435,58 @@ export class AltegioClient implements AltegioTransport {
       endpoint = `${path}?${params.toString()}`;
     }
 
+    return this.send(`${this.apiUrl}${endpoint}`, endpoint, options, headers);
+  }
+
+  /**
+   * One request to API v3. It carries the user's OAuth access token alone: v3
+   * refuses the partner token next to it, and an old user token is refused
+   * here, so it never leaves for v3. Redirects are not followed: the token
+   * belongs to this host only.
+   *
+   * @param path  below the v3 base, or below the host with `root: 'origin'`.
+   */
+  async apiV3Request(
+    path: string,
+    init: RequestInit = {},
+    options: { root?: 'origin'; scopedCompany?: number | null } = {}
+  ): Promise<Response> {
+    assertInScope(path, options.scopedCompany);
+    const token = this.resolveUserToken();
+    if (!token) throw notSignedIn();
+    if (!isOauthAccessToken(token)) throw legacySignIn();
+    const base =
+      options.root === 'origin' ? new URL(this.apiV3Url).origin : this.apiV3Url;
+    return this.send(
+      `${base}${path}`,
+      path,
+      { ...init, redirect: 'manual' },
+      {
+        ...((init.headers as Record<string, string>) || {}),
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      }
+    );
+  }
+
+  /** Which sign-in this request has: only `oauth` works with API v3. */
+  userTokenKind(): 'none' | 'oauth' | 'legacy' {
+    const token = this.resolveUserToken();
+    if (!token) return 'none';
+    return isOauthAccessToken(token) ? 'oauth' : 'legacy';
+  }
+
+  /**
+   * Send one request: pace, deadline, retries of reads and the record of what
+   * happened, the same for every API version. `endpoint` is the path the
+   * diagnostics name.
+   */
+  private async send(
+    url: string,
+    endpoint: string,
+    options: RequestInit,
+    headers: Record<string, string>
+  ): Promise<Response> {
     const repeatable = IDEMPOTENT_METHODS.has(
       (options.method ?? 'GET').toUpperCase()
     );
@@ -442,10 +505,7 @@ export class AltegioClient implements AltegioTransport {
           budget.signal.throwIfAborted();
           phase = 'headers';
           noteUpstreamRequest();
-          response = await budget.fetch(`${this.apiUrl}${endpoint}`, {
-            ...options,
-            headers,
-          });
+          response = await budget.fetch(url, { ...options, headers });
         } catch (error) {
           // Cancellation/deadlines never replay a call. Writes are never retried,
           // even when no response arrived: the upstream may have committed them.
