@@ -22,7 +22,7 @@ const tool = (op: V3OperationId, call: V3Call) =>
   }) as DefinedTool;
 
 const run = (op: V3OperationId, call: V3Call, mappings: ApiMapping[]) =>
-  callV3Tool(tool(op, call), {}, [{ body: {} }], { mappings });
+  callV3Tool(tool(op, call), {}, [{ body: { object: 'demo' } }], { mappings });
 
 const LOCATION = { path: { location_id: 1 } };
 

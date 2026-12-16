@@ -86,16 +86,18 @@ describe('a request to API v3', () => {
   });
 
   it('repeats a list parameter and leaves out an unset one', async () => {
-    const { sent } = await withV3Client([{ body: { id: 2 } }], (client) =>
-      callV3(
-        client,
-        'getService',
-        {
-          path: { location_id: 1, service_id: 2 },
-          query: { 'include[]': ['team_members'], cursor: undefined },
-        },
-        'read a service'
-      )
+    const { sent } = await withV3Client(
+      [{ body: { id: 2, object: 'service' } }],
+      (client) =>
+        callV3(
+          client,
+          'getService',
+          {
+            path: { location_id: 1, service_id: 2 },
+            query: { 'include[]': ['team_members'], cursor: undefined },
+          },
+          'read a service'
+        )
     );
 
     expect(new URL(sent[0]!.url).search).toBe('?include%5B%5D=team_members');
@@ -130,8 +132,10 @@ describe('a request to API v3', () => {
   });
 
   it('keeps a location read free of the v1 my=1 parameter', async () => {
-    const { sent } = await withV3Client([{ body: { id: 1 } }], (client) =>
-      callV3(client, 'getLocation', { path: { location_id: 1 } }, 'read it')
+    const { sent } = await withV3Client(
+      [{ body: { id: 1, object: 'location' } }],
+      (client) =>
+        callV3(client, 'getLocation', { path: { location_id: 1 } }, 'read it')
     );
 
     expect(sent[0]!.url).toBe('https://api.example.test/api/v3/locations/1');
@@ -145,7 +149,7 @@ describe('a request to API v3', () => {
       { config }
     );
     const write = await withV3Client(
-      [droppedConnection(), { body: { id: 2 } }],
+      [droppedConnection(), { body: { id: 2, object: 'service' } }],
       (client) =>
         failure(client, (c) =>
           callV3(

@@ -2,8 +2,16 @@ import { z } from 'zod';
 import { listResources } from '../../api/v3/resources.js';
 import { defineTool } from '../factory.js';
 import { resourcesOutput } from '../output-schemas.js';
-import { cursorInput, cursorPagination, pageHeading } from '../pagination.js';
+import {
+  cursorInput,
+  cursorPagination,
+  emptyPageText,
+  pageHeading,
+} from '../pagination.js';
 import { withUntrustedBlock, type UntrustedField } from '../tool-result.js';
+
+/** Instances shown per resource: API v3 pages the resources, not these. */
+const MAX_INSTANCES = 50;
 
 export const getResourcesTool = defineTool({
   name: 'resources_list',
@@ -25,7 +33,10 @@ export const getResourcesTool = defineTool({
     const items = page.data.map(({ id, title, instances }) => ({
       id,
       title,
-      instances: instances.map((unit) => ({ id: unit.id, title: unit.title })),
+      instances: instances
+        .slice(0, MAX_INSTANCES)
+        .map((unit) => ({ id: unit.id, title: unit.title })),
+      instances_count: instances.length,
     }));
     const structuredContent = {
       items,
@@ -33,17 +44,21 @@ export const getResourcesTool = defineTool({
     };
     if (items.length === 0) {
       return {
-        text: 'No resources found for this location.',
+        text: emptyPageText(
+          'No resources found for this location.',
+          page,
+          input.cursor
+        ),
         structuredContent,
       };
     }
 
     // A resource title (a cabinet, a chair, a machine) is named by the staff.
     const lines = [
-      pageHeading('resource(s)', page),
+      pageHeading('resource(s)', page, input.cursor),
       ...items.map(
         (r) =>
-          `- Resource ${r.id}${r.instances.length > 0 ? ` · instances: ${r.instances.map((unit) => unit.id).join(', ')}` : ''}`
+          `- Resource ${r.id}${r.instances.length > 0 ? ` · instances: ${r.instances.map((unit) => unit.id).join(', ')}${r.instances_count > MAX_INSTANCES ? ` (first ${MAX_INSTANCES} of ${r.instances_count})` : ''}` : ''}`
       ),
     ];
     const untrusted: UntrustedField[] = items.flatMap((r) => [

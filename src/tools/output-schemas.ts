@@ -469,8 +469,9 @@ export const resourcesOutput = cursorListSchema(
       type: 'array' as const,
       items: entitySchema({ id: idProp, title: strProp }, ['id', 'title']),
     },
+    instances_count: numProp,
   },
-  ['id', 'title', 'instances']
+  ['id', 'title', 'instances', 'instances_count']
 );
 
 // ========== Feedback ==========

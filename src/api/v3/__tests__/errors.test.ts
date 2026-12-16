@@ -214,4 +214,39 @@ describe('callV3', () => {
     expect(result?.message).toContain('without the data needed');
     expect(result?.failure).toMatchObject({ http_status: 200 });
   });
+
+  const positionAt1 = { path: { location_id: 1, position_id: 2 } };
+
+  it.each([{}, [], { id: 2 }])(
+    'does not take %j for the object it asked for',
+    async (body) => {
+      const { result } = await withV3Client([{ status: 200, body }], (client) =>
+        callV3(client, 'getPosition', positionAt1, 'read a position').then(
+          () => undefined,
+          (error: unknown) => error as AltegioApiError
+        )
+      );
+
+      expect(result?.message).toContain('without the data needed');
+    }
+  );
+
+  it.each([
+    [204, undefined, undefined],
+    [200, '<html>Please wait</html>', 'without the data needed'],
+    [202, undefined, 'without the data needed'],
+  ])(
+    'takes only 204 for a deletion: HTTP %i',
+    async (status, body, message) => {
+      const { result } = await withV3Client([{ status, body }], (client) =>
+        callV3(client, 'deletePosition', positionAt1, 'delete a position').then(
+          () => undefined,
+          (error: unknown) => (error as AltegioApiError).message
+        )
+      );
+
+      if (message === undefined) expect(result).toBeUndefined();
+      else expect(result).toContain(message);
+    }
+  );
 });

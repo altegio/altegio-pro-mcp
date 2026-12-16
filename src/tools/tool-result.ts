@@ -304,8 +304,8 @@ export interface ErrorHandlingOptions {
   retired?: Readonly<Record<string, string>>;
   /** The tool changes nothing, even when it reads with a POST. */
   readOnly?: boolean;
-  /** The read-only tool that shows whether a write was saved. */
-  verifyWith?: string;
+  /** The read-only tool that shows whether a write was saved, if usable. */
+  verifyWith?: () => string | undefined;
   /**
    * The handler words a write Altegio did not confirm itself: its text, its
    * next step and whether the result is an error all stay as they are.
@@ -371,7 +371,7 @@ export async function withErrorHandling(
   fn: () => Promise<PendingToolResult>,
   options: ErrorHandlingOptions = {}
 ): Promise<ToolResult> {
-  const instruction = unconfirmedInstruction(options.verifyWith);
+  const instruction = () => unconfirmedInstruction(options.verifyWith?.());
   const unknownBefore = unknownWriteCount();
   const mayBeSaved = openWriteStep();
   try {
@@ -381,7 +381,7 @@ export async function withErrorHandling(
       !options.wordsUnconfirmed &&
       unknownWriteCount() > unknownBefore;
     return withNextStep(
-      unconfirmed ? asUnconfirmed(result, instruction) : result,
+      unconfirmed ? asUnconfirmed(result, instruction()) : result,
       toolName
     );
   } catch (error) {
@@ -440,8 +440,8 @@ export async function withErrorHandling(
     // The error's own advice (fix the arguments, retry in a moment) would have
     // the agent repeat a write that may have been saved.
     if (unconfirmed && !options.wordsUnconfirmed) {
-      message = failureText(instruction, failure);
-      next_step = instruction;
+      next_step = instruction();
+      message = failureText(next_step, failure);
     }
 
     return {

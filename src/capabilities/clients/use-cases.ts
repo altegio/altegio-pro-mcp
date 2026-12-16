@@ -34,6 +34,7 @@ import {
 } from '../../tools/pagination.js';
 import {
   cardSummary,
+  LOOKUP_FIELDS,
   lookupSummary,
   segmentSummary,
   visitHistorySummary,
@@ -318,9 +319,6 @@ export async function getVisitHistory(
 
 // ========== fast lookup ==========
 
-/** The fields of a looked-up client Altegio may withhold from the caller. */
-const LOOKUP_FIELDS = ['phone', 'surname', 'patronymic'] as const;
-
 export async function lookupClients(
   client: AltegioClient,
   input: {
@@ -361,7 +359,7 @@ export async function lookupClients(
       : {}),
   }));
   return {
-    text: lookupSummary(items, page),
+    text: lookupSummary(page, { includeContacts, cursor: input.cursor }),
     structuredContent: {
       location_id: input.location_id,
       query,

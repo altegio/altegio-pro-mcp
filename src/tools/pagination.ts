@@ -186,12 +186,31 @@ export function onlyItem<T>(item: T): V3Envelope<T> {
 
 /**
  * First line of a page. The size of the whole list is not known, so a page
- * that continues says so instead of passing for all of it.
+ * that continues, or that `cursor` continued to, says so instead of passing
+ * for all of it.
  */
-export function pageHeading(noun: string, page: V3Envelope<unknown>): string {
-  return page.has_more
-    ? `${page.data.length} ${noun} on this page; more follow (pagination.next_cursor):`
-    : `${page.data.length} ${noun}:`;
+export function pageHeading(
+  noun: string,
+  page: V3Envelope<unknown>,
+  cursor?: string
+): string {
+  const rows = `${page.data.length} ${noun}`;
+  if (page.has_more) {
+    return `${rows} on this page; more follow (pagination.next_cursor):`;
+  }
+  return cursor ? `${rows} on this page, the last one:` : `${rows}:`;
+}
+
+/** Text of a page without items; `none` is true only of a list without any. */
+export function emptyPageText(
+  none: string,
+  page: V3Envelope<unknown>,
+  cursor?: string
+): string {
+  if (page.has_more) {
+    return 'No items on this page; more follow (pagination.next_cursor).';
+  }
+  return cursor ? 'No more items: this page is empty and the last one.' : none;
 }
 
 /** A cursor continues a list; `idField` reads one item. */

@@ -10,6 +10,7 @@ import { staffListOutput, staffEntityOutput } from '../output-schemas.js';
 import {
   cursorInput,
   cursorPagination,
+  emptyPageText,
   onlyItem,
   pageHeading,
   refuseCursorWithId,
@@ -70,13 +71,17 @@ export const getStaffTool = defineTool({
     };
     if (page.data.length === 0) {
       return {
-        text: 'No working team members found for this location.',
+        text: emptyPageText(
+          'No working team members found for this location.',
+          page,
+          input.cursor
+        ),
         structuredContent,
       };
     }
 
     const lines = [
-      pageHeading('team member(s)', page),
+      pageHeading('team member(s)', page, input.cursor),
       ...page.data.map((member) =>
         [
           `- Team member ${member.id}`,

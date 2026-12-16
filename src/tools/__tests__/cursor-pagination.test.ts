@@ -10,11 +10,14 @@ import { listAllV3, listV3, type V3Envelope } from '../../api/v3/http.js';
 import { ConfigLoader } from '../../config/schema.js';
 import { createServer } from '../../server.js';
 import { ToolInputError } from '../../utils/errors.js';
+import * as definitions from '../definitions/index.js';
 import { defineTool, type DefinedTool } from '../factory.js';
 import {
   cursorCollectionSchema,
   cursorInput,
   cursorPagination,
+  emptyPageText,
+  pageHeading,
   refuseCursorWithId,
 } from '../pagination.js';
 import { v3Mapping } from '../api-mapping.js';
@@ -197,6 +200,55 @@ describe('a list read by cursor', () => {
     expect(textOf(result)).toContain('position_id');
     expect(textOf(result)).toContain('cursor');
     expect(sent).toEqual([]);
+  });
+});
+
+describe('what the text says about a page', () => {
+  const rows = (count: number, next_cursor: string | null) => ({
+    data: Array.from({ length: count }, (_, id) => ({ id })),
+    has_more: next_cursor !== null,
+    next_cursor,
+  });
+
+  it('does not let one page pass for the whole list', () => {
+    expect(pageHeading('rooms', rows(2, null))).toBe('2 rooms:');
+    expect(pageHeading('rooms', rows(2, 'n'))).toContain('more follow');
+    expect(pageHeading('rooms', rows(2, null), 'abc')).toBe(
+      '2 rooms on this page, the last one:'
+    );
+  });
+
+  it('says there are none only for a list that has none', () => {
+    const none = 'No rooms found.';
+    expect(emptyPageText(none, rows(0, null))).toBe(none);
+    expect(emptyPageText(none, rows(0, 'n'))).toBe(
+      'No items on this page; more follow (pagination.next_cursor).'
+    );
+    expect(emptyPageText(none, rows(0, null), 'abc')).toBe(
+      'No more items: this page is empty and the last one.'
+    );
+  });
+
+  it.each([
+    ['resources_list', {}],
+    ['positions_list', {}],
+    ['service_categories_list', {}],
+    ['team_members_list', {}],
+    ['clients_lookup', { query: 'Ann' }],
+  ])('%s continues after an empty page', async (name, args) => {
+    const tool = (Object.values(definitions) as unknown[]).find(
+      (value): value is DefinedTool =>
+        (value as Partial<DefinedTool> | null)?.meta?.name === name
+    )!;
+    const { result } = await callV3Tool(tool, { location_id: 1, ...args }, [
+      page([], 'next'),
+    ]);
+
+    expect(textOf(result)).toContain('No items on this page; more follow');
+    expect(textOf(result)).not.toMatch(/found|matched/);
+    expect(result.structuredContent).toMatchObject({
+      next_step: `Call ${name} with cursor=next and the other arguments unchanged.`,
+    });
   });
 });
 

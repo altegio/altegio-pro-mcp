@@ -101,6 +101,8 @@ async function exchange(
   );
   if (response.ok && operation.noContent) {
     await response.body?.cancel().catch(() => undefined);
+    // Another success, such as a page of a proxy, does not prove the change.
+    if (response.status !== 204) throw unusable(response, context);
     return { response, body: undefined };
   }
   const body = await jsonOf(response);
@@ -131,7 +133,12 @@ export async function callV3<T>(
     context,
     hints
   );
-  if (!operation.noContent && (body === null || typeof body !== 'object')) {
+  // Every object of API v3 names its kind in `object`.
+  if (
+    !operation.noContent &&
+    typeof (body as { object?: unknown } | null | undefined)?.object !==
+      'string'
+  ) {
     throw unusable(response, context);
   }
   return body as T;

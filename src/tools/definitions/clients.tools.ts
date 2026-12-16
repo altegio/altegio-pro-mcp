@@ -598,16 +598,21 @@ export const clientsLookupTool = defineTool({
   }),
   handler: async ({ input, client }) => {
     const result = await clients.lookupClients(client, input);
+    const { items, pagination } = result.structuredContent;
+    // An empty page in the middle or at the end of a search is not a miss.
+    if (items.length === 0 && (pagination.has_more || input.cursor)) {
+      return result;
+    }
     return {
       ...result,
-      nextStep: result.structuredContent.items.length
+      nextStep: items.length
         ? callToolInstruction(
             'clients_get_card',
             `with location_id=${input.location_id} and client_id from the chosen items[].id`
           )
         : callToolInstruction(
             'clients_lookup',
-            'with the same location_id and, as query, only the first name or only the surname, or a shorter part of it'
+            'with the same location_id and, as query, only the first name or a shorter part of it'
           ),
     };
   },

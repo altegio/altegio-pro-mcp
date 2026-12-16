@@ -130,17 +130,45 @@ it('continues by cursor and still says how to open a card', async () => {
   expect(next).toContain('cursor=next');
 });
 
-it('suggests one name field when nothing matches', async () => {
+it('does not let an unlucky query pass for a client who is not there', async () => {
   const { result } = await look({ query: ' Ann Smith ' }, list([]));
 
   expect(result.isError).toBeUndefined();
+  // "Ann Smith" misses a card that keeps the two apart, and a user who may
+  // not see surnames never matches one.
+  expect(result.content[0]?.text).toContain(
+    'No client matched, which does not prove there is none'
+  );
+  expect(result.content[0]?.text).toContain('try the first name alone');
   expect(result.structuredContent).toMatchObject({
     query: 'Ann Smith',
     items: [],
-    next_step: expect.stringContaining(
-      'only the first name or only the surname'
-    ) as string,
+    next_step: expect.stringContaining('only the first name') as string,
   });
+});
+
+it('ends a search on an empty last page without new advice', async () => {
+  const { result } = await look({ cursor: 'abc' }, list([]));
+
+  expect(result.content[0]?.text).toBe(
+    'No more items: this page is empty and the last one.'
+  );
+  expect(result.structuredContent).toMatchObject({ next_step: null });
+});
+
+it('tells a withheld surname from a missing one without asking for contacts', async () => {
+  const { result } = await look(
+    {},
+    list([
+      { ...ann, surname: null, redacted_fields: ['phone', 'surname'] },
+      { ...ann, id: 6, surname: null },
+    ])
+  );
+
+  expect(result.content[0]?.text).toContain(
+    'Altegio withheld the surname of client(s) 5: the signed-in user has no right to see it.'
+  );
+  expect(result.content[0]?.text).not.toContain('withheld the phone');
 });
 
 it.each([{ query: '   ' }, { query: 'a'.repeat(256) }, { limit: 26 }])(

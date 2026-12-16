@@ -175,8 +175,9 @@ Six tools work through API v3 today: `resources_list`, `positions_list`,
 `clients_lookup`. They need an OAuth access token and refuse an older user token
 before sending anything; there is no fallback to an older API. `auth_login`
 stores an older token, so in local stdio these six tools are refused after a
-password login; set `ALTEGIO_USER_TOKEN` to an `ag_at_…` token to use them
-there. Every other tool keeps working with the older token.
+password login; `ALTEGIO_USER_TOKEN` with an `ag_at_…` token opens them there,
+for the hour such a token lives. The hosted server renews the sign-in through
+the app. Every other tool keeps working with the older token.
 
 `MCP_PUBLIC_BASE_URL` names the externally reachable full MCP endpoint in tool
 hints. For a local deployment this may be `http://localhost:3000/mcp`; it does not

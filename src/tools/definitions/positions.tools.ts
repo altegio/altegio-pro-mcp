@@ -10,7 +10,12 @@ import {
   type ConfirmedCall,
 } from '../confirmation.js';
 import { positionsOutput, positionEntityOutput } from '../output-schemas.js';
-import { cursorInput, cursorPagination, pageHeading } from '../pagination.js';
+import {
+  cursorInput,
+  cursorPagination,
+  emptyPageText,
+  pageHeading,
+} from '../pagination.js';
 import {
   withUntrustedBlock,
   sanitizeUntrusted,
@@ -41,14 +46,18 @@ export const getPositionsTool = defineTool({
     };
     if (items.length === 0) {
       return {
-        text: 'No positions found for this location.',
+        text: emptyPageText(
+          'No positions found for this location.',
+          page,
+          input.cursor
+        ),
         structuredContent,
       };
     }
 
     // A position title is named by the staff of the location.
     const lines = [
-      pageHeading('position(s)', page),
+      pageHeading('position(s)', page, input.cursor),
       ...items.map((p) => `- Position ${p.id}`),
     ];
     const untrusted: UntrustedField[] = items.map((p) => ({

@@ -44,6 +44,7 @@ import {
   type PageSizeCap,
 } from './input-normalization.js';
 import { notePageSizeCapped } from '../utils/tool-call-observation.js';
+import { isV3Tool } from './v3-tools.js';
 
 export interface ToolAnnotations {
   title?: string;
@@ -197,6 +198,19 @@ function pageSizeCapNotice(cap: PageSizeCap, byCursor: boolean): ToolContent {
 const PAGE_RETIRED =
   'results are read by cursor. Pass pagination.next_cursor as cursor.';
 
+/**
+ * The tool to check an unconfirmed write with, unless it would refuse the
+ * sign-in of this connection: a tool of API v3 takes an OAuth token only.
+ */
+function usableCheck(
+  tool: string | undefined,
+  client: AltegioClient
+): string | undefined {
+  return tool && isV3Tool(tool) && client.userTokenKind() !== 'oauth'
+    ? undefined
+    : tool;
+}
+
 export function defineTool<T extends ZodType>(
   def: ToolDefinition<T>
 ): DefinedTool<T> {
@@ -318,7 +332,7 @@ export function defineTool<T extends ZodType>(
             acceptedKeysAt: acceptedKeys,
             retired,
             readOnly: def.annotations?.readOnlyHint === true,
-            ...(def.verifyWith ? { verifyWith: def.verifyWith } : {}),
+            verifyWith: () => usableCheck(def.verifyWith, client),
           }
         ),
 

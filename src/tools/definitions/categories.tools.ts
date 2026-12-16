@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { listServiceCategories } from '../../api/v3/service-categories.js';
 import { defineTool } from '../factory.js';
 import { categoriesOutput } from '../output-schemas.js';
-import { cursorInput, cursorPagination, pageHeading } from '../pagination.js';
+import {
+  cursorInput,
+  cursorPagination,
+  emptyPageText,
+  pageHeading,
+} from '../pagination.js';
 import { withUntrustedBlock, type UntrustedField } from '../tool-result.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
@@ -41,7 +46,11 @@ export const getServiceCategoriesTool = defineTool({
     };
     if (items.length === 0) {
       return {
-        text: 'No service categories found for this location.',
+        text: emptyPageText(
+          'No service categories found for this location.',
+          page,
+          input.cursor
+        ),
         structuredContent,
       };
     }
@@ -49,7 +58,7 @@ export const getServiceCategoriesTool = defineTool({
     // A category name is given by the staff of the location, so it stays out
     // of our rows and is keyed back to them by id.
     const lines = [
-      pageHeading('service category(ies)', page),
+      pageHeading('service category(ies)', page, input.cursor),
       ...items.map(
         (c) =>
           `- Category ${c.id} · weight ${c.weight}${c.chain_id === null ? '' : ` · managed by chain ${c.chain_id}`}`

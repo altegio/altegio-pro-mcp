@@ -37,6 +37,7 @@ it('lists resources with their instances', async () => {
           { id: 9, title: 'A' },
           { id: 10, title: 'B' },
         ],
+        instances_count: 2,
       },
     ],
     pagination: {
@@ -118,4 +119,26 @@ it('says that the licence of the location ended', async () => {
       detail: 'The Location has no active license.',
     },
   });
+});
+
+it('shows at most 50 instances of one resource and says how many there are', async () => {
+  const instances = Array.from({ length: 60 }, (_, index) => ({
+    id: 100 + index,
+    object: 'resource_instance',
+    title: `Chair ${index}`,
+  }));
+  const { result } = await callV3Tool(getResourcesTool, { location_id: 1 }, [
+    list([{ ...room, instances }, room]),
+  ]);
+
+  const { items } = result.structuredContent as {
+    items: Array<{ instances: unknown[]; instances_count: number }>;
+  };
+  expect(items.map((r) => [r.instances.length, r.instances_count])).toEqual([
+    [50, 60],
+    [2, 2],
+  ]);
+  const text = result.content[0]?.text ?? '';
+  expect(text).toContain('149 (first 50 of 60)');
+  expect(text).not.toContain('instance 150');
 });
