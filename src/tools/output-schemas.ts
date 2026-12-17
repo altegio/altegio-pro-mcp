@@ -81,14 +81,14 @@ export const companyEntityOutput = entitySchema(
 export const locationUpdateOutput = entitySchema(
   {
     id: idProp,
-    title: nullableStrProp,
-    city: nullableStrProp,
+    name: strProp,
+    city_id: numProp,
     address: nullableStrProp,
-    phones: {
-      type: ['array', 'null'] as const,
-      items: strProp,
+    phones: { type: 'array' as const, items: strProp },
+    verification_source: {
+      type: 'string' as const,
+      description: 'Always update_response: the answer to the update.',
     },
-    verification_source: strProp,
     requested_fields: {
       type: 'array' as const,
       items: strProp,
@@ -101,10 +101,10 @@ export const locationUpdateOutput = entitySchema(
       type: 'array' as const,
       items: strProp,
     },
-    verification_error: nullableStrProp,
   },
   [
     'id',
+    'name',
     'verification_source',
     'requested_fields',
     'verified_fields',
@@ -253,18 +253,12 @@ export const positionsOutput = cursorListSchema(
   ['id', 'title']
 );
 
-const slotsProp = {
+const intervalsProp = {
   type: 'array' as const,
   items: {
     type: 'object' as const,
     properties: { from: strProp, to: strProp },
   },
-};
-
-const scheduleEntryProps = {
-  date: strProp,
-  slots: slotsProp,
-  is_working: boolProp,
 };
 
 export const scheduleOutput = {
@@ -280,7 +274,7 @@ export const scheduleOutput = {
         properties: {
           date: strProp,
           intervals: {
-            ...slotsProp,
+            ...intervalsProp,
             description: 'Local time of the location; empty is a day off.',
           },
         },
@@ -322,6 +316,11 @@ export const appointmentTagEntityOutput = entitySchema(
   ['id', 'title', 'color']
 );
 
+export const positionCreateOutput = entitySchema(
+  { id: idProp, title: strProp },
+  ['id', 'title']
+);
+
 export const positionEntityOutput = entitySchema(
   { id: idProp, title: strProp, description: nullableStrProp },
   ['id', 'title']
@@ -331,13 +330,9 @@ export const scheduleWriteOutput = entitySchema(
   {
     team_member_id: idProp,
     dates: { type: 'array' as const, items: strProp },
-    slots: slotsProp,
-    entries: {
-      type: 'array' as const,
-      items: entitySchema(scheduleEntryProps, ['date', 'slots', 'is_working']),
-    },
+    intervals: intervalsProp,
   },
-  ['team_member_id', 'dates', 'slots', 'entries']
+  ['team_member_id', 'dates', 'intervals']
 );
 
 export const bookingEntityOutput = entitySchema(

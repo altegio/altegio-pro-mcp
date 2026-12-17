@@ -122,6 +122,19 @@ describe('Altegio OAuth lane, end to end', () => {
       if (target.endsWith('/user/data')) {
         return json({ success: true, data: { id: 42, name: 'Owner' } });
       }
+      if (target.includes('/api/v3/locations/4564')) {
+        return json({
+          id: 4564,
+          object: 'location',
+          name: 'Renamed',
+          description: null,
+          address: null,
+          coordinates: null,
+          phones: [],
+          site: null,
+          city_id: 7,
+        });
+      }
       if (target.includes('/locations?')) {
         return json({
           success: true,
@@ -270,16 +283,21 @@ describe('Altegio OAuth lane, end to end', () => {
     const allowed = await parseSse<JsonRpcToolResult>(
       await session.call('locations_update', {
         location_id: 4564,
-        title: 'Renamed',
+        name: 'Renamed',
       })
     );
     expect(allowed.result.isError).not.toBe(true);
+    // API v3 takes the access token alone, without the partner token.
+    expect(upstream.at(-1)).toEqual({
+      url: 'https://api.alteg.io/api/v3/locations/4564',
+      authorization: `Bearer ${TOKEN_A}`,
+    });
 
     const before = upstream.length;
     const denied = await parseSse<JsonRpcToolResult>(
       await session.call('locations_update', {
         location_id: 720441,
-        title: 'Renamed',
+        name: 'Renamed',
       })
     );
     expect(denied.result.isError).toBe(true);

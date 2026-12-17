@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 395,
-  "curatedCount": 150,
+  "curatedCount": 158,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -159,7 +159,7 @@
     },
     {
       "domain": "schedule",
-      "operations": 3
+      "operations": 4
     },
     {
       "domain": "services",
@@ -179,7 +179,7 @@
     },
     {
       "domain": "team_members",
-      "operations": 24
+      "operations": 23
     },
     {
       "domain": "users",
@@ -27987,7 +27987,7 @@
         ],
         "tool_name": "schedules_create",
         "write_allowed": false,
-        "notes": "One PUT backs three tools: schedules_create and schedules_update send `schedules_to_set`, schedules_delete sends `schedules_to_delete`.\n"
+        "notes": "onboarding_set_schedules writes through this one."
       }
     },
     {
@@ -41147,7 +41147,7 @@
         "supersedes": [
           "create_position_quick"
         ],
-        "notes": "Supersedes the deprecated V1 quick create; the curated tool calls it.\n"
+        "notes": "Supersedes the deprecated V1 quick create. The curated tool calls API v3 (`createPosition`); onboarding_add_positions creates through this one.\n"
       }
     },
     {
@@ -56406,6 +56406,15 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "locations",
+        "tier": "core",
+        "facets": [
+          "catalog"
+        ],
+        "tool_name": "locations_update",
+        "write_allowed": false
       }
     },
     {
@@ -64433,6 +64442,16 @@
       ],
       "response": {
         "statusCode": "204"
+      },
+      "curation": {
+        "domain": "clients",
+        "tier": "pack",
+        "facets": [
+          "ops",
+          "onboarding"
+        ],
+        "tool_name": "clients_delete",
+        "write_allowed": false
       }
     },
     {
@@ -64804,6 +64823,17 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "positions",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "positions_create",
+        "write_allowed": false,
+        "notes": "Takes a title only; a description is set with positions_update."
       }
     },
     {
@@ -64919,6 +64949,16 @@
       ],
       "response": {
         "statusCode": "204"
+      },
+      "curation": {
+        "domain": "positions",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "positions_delete",
+        "write_allowed": false
       }
     },
     {
@@ -65450,6 +65490,16 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "service_categories_create",
+        "write_allowed": false
       }
     },
     {
@@ -65557,6 +65607,17 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "service_categories_update",
+        "write_allowed": false,
+        "notes": "Changes only the fields it is sent. The name of a category the chain manages cannot be changed, its weight can.\n"
       }
     },
     {
@@ -65602,6 +65663,17 @@
       ],
       "response": {
         "statusCode": "204"
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "service_categories_delete",
+        "write_allowed": false,
+        "notes": "Refuses a category that holds services or is managed by the chain."
       }
     },
     {
@@ -68565,7 +68637,7 @@
       "tags": [
         "Team Members"
       ],
-      "domain": "team_members",
+      "domain": "schedule",
       "deprecated": false,
       "status": "available",
       "security": {
@@ -68667,6 +68739,17 @@
       },
       "response": {
         "statusCode": "204"
+      },
+      "curation": {
+        "domain": "schedule",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "schedules_create",
+        "write_allowed": false,
+        "notes": "One PATCH backs three tools: schedules_create and schedules_update send the intervals of each date, schedules_delete sends null for it.\n"
       }
     },
     {

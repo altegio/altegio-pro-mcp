@@ -1,14 +1,17 @@
 import { z } from 'zod';
 import {
+  getTeamMember,
   getTeamMemberSchedule,
+  MAX_SCHEDULE_CHANGES,
   MAX_SCHEDULE_DAYS,
+  updateTeamMemberSchedule,
 } from '../../api/v3/team-members.js';
 import { addDays } from '../../capabilities/analytics/cash-flow.js';
 import { ToolInputError } from '../../utils/errors.js';
+import type { AltegioClient } from '../../providers/altegio-client.js';
 import { defineTool } from '../factory.js';
 import { scheduleOutput, scheduleWriteOutput } from '../output-schemas.js';
 import { fitPrefixToBudget, windowPagination } from '../pagination.js';
-import type { AltegioScheduleEntry } from '../../types/altegio.types.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** A date the window arithmetic below can count from: not February 31. */
@@ -39,28 +42,51 @@ function missingDays(range: DateRange, shown: readonly string[]): DateRange[] {
 const rangeText = ({ date_from, date_to }: DateRange): string =>
   date_from === date_to ? date_from : `${date_from} to ${date_to}`;
 
-function projectEntry(entry: AltegioScheduleEntry) {
-  const slots = entry.slots ?? [];
-  return {
-    date: entry.date,
-    slots,
-    is_working:
-      entry.is_working === undefined
-        ? slots.length > 0
-        : Boolean(entry.is_working),
-  };
+/** The dates of a write; format and number are in the schema itself. */
+const datesInput = z.array(calendarDate).min(1).max(MAX_SCHEDULE_CHANGES);
+
+const intervalsInput = z
+  .array(
+    z.object({
+      from: z.string().regex(/^([01]\d|2[0-3]):[0-5][05]$/),
+      to: z.string().regex(/^(([01]\d|2[0-3]):[0-5][05]|24:00)$/),
+    })
+  )
+  .min(1)
+  .describe(
+    'Local hours in 5-minute steps, up to 24:00. They replace the whole day and may not overlap or touch: 09:00-18:00, not 09:00-13:00 and 13:00-18:00.'
+  );
+
+const RETIRED_SLOTS = { slots: 'Pass intervals instead.' };
+
+/** A date is a key of the request, so one sent twice counts once. */
+const unique = (dates: readonly string[]): string[] => [...new Set(dates)];
+
+interface ScheduleWriteInput {
+  location_id: number;
+  team_member_id: number;
+  dates: string[];
+  intervals: Array<{ from: string; to: string }>;
 }
 
-const slotSchema = z.object({
-  from: z
-    .string()
-    .regex(/^\d{2}:\d{2}$/)
-    .describe('Start, HH:MM.'),
-  to: z
-    .string()
-    .regex(/^\d{2}:\d{2}$/)
-    .describe('End, HH:MM.'),
-});
+/** Give every date the same hours; v3 confirms without a body. */
+async function setHours(
+  client: AltegioClient,
+  { location_id, team_member_id, dates, intervals }: ScheduleWriteInput
+) {
+  const written = unique(dates);
+  await updateTeamMemberSchedule(
+    client,
+    location_id,
+    team_member_id,
+    Object.fromEntries(written.map((date) => [date, { intervals }]))
+  );
+  const hours = intervals.map(({ from, to }) => `${from}-${to}`).join(', ');
+  return {
+    text: `Set the schedule of team member ${team_member_id} on ${written.join(', ')} to ${hours}, local time of the location.`,
+    structuredContent: { team_member_id, dates: written, intervals },
+  };
+}
 
 export const getScheduleTool = defineTool({
   name: 'schedules_get',
@@ -148,7 +174,7 @@ export const createScheduleTool = defineTool({
   name: 'schedules_create',
   category: 'Schedule',
   description:
-    "Set a team member's working hours: the given intervals apply to every listed date, replacing the hours a date already has. Use it to open the booking grid for new dates.",
+    "Set a team member's working hours on the given dates, e.g. to open the booking grid; replaces the hours a date already has, other dates stay.",
   annotations: {
     title: 'Create Schedule',
     destructiveHint: false,
@@ -159,42 +185,19 @@ export const createScheduleTool = defineTool({
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z.number().int().positive().describe('Team member ID'),
-    dates: z.array(dateSchema).min(1).describe('Dates (YYYY-MM-DD) to set.'),
-    slots: z
-      .array(slotSchema)
-      .min(1)
-      .describe('Working time intervals for each date'),
+    dates: datesInput,
+    intervals: intervalsInput,
   }),
+  retired: RETIRED_SLOTS,
   outputSchema: scheduleWriteOutput,
-  handler: async ({ input, client }) => {
-    const schedule = await client.setSchedule(input.location_id, {
-      schedules_to_set: [
-        {
-          team_member_id: input.team_member_id,
-          dates: input.dates,
-          slots: input.slots,
-        },
-      ],
-    });
-    const entries = schedule.map(projectEntry);
-    const slotsStr = input.slots.map((s) => `${s.from}-${s.to}`).join(', ');
-    return {
-      text: `Set the schedule of team member ${input.team_member_id} on ${input.dates.join(', ')} to ${slotsStr}; ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} returned.`,
-      structuredContent: {
-        team_member_id: input.team_member_id,
-        dates: input.dates,
-        slots: input.slots,
-        entries,
-      },
-    };
-  },
+  handler: async ({ input, client }) => setHours(client, input),
 });
 
 export const updateScheduleTool = defineTool({
   name: 'schedules_update',
   category: 'Schedule',
   description:
-    "Replace a team member's working hours on the given dates with new intervals.",
+    "Replace a team member's working hours on the given dates with new intervals; other dates stay.",
   annotations: {
     title: 'Update Schedule',
     destructiveHint: false,
@@ -205,41 +208,22 @@ export const updateScheduleTool = defineTool({
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z.number().int().positive().describe('Team member ID'),
-    dates: z.array(dateSchema).min(1).describe('Dates (YYYY-MM-DD) to change.'),
-    slots: z
-      .array(slotSchema)
-      .min(1)
-      .describe('New working time intervals for each date'),
+    dates: datesInput,
+    intervals: intervalsInput,
   }),
+  retired: RETIRED_SLOTS,
   outputSchema: scheduleWriteOutput,
-  handler: async ({ input, client }) => {
-    const schedule = await client.setSchedule(input.location_id, {
-      schedules_to_set: [
-        {
-          team_member_id: input.team_member_id,
-          dates: input.dates,
-          slots: input.slots,
-        },
-      ],
-    });
-    const entries = schedule.map(projectEntry);
-    return {
-      text: `Updated the schedule of team member ${input.team_member_id} on ${input.dates.join(', ')}; ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} returned.`,
-      structuredContent: {
-        team_member_id: input.team_member_id,
-        dates: input.dates,
-        slots: input.slots,
-        entries,
-      },
-    };
-  },
+  handler: async ({ input, client }) => setHours(client, input),
 });
+
+/** Dates per line of a confirmation: a line is cut at 240 characters. */
+const DATES_PER_LINE = 10;
 
 export const deleteScheduleTool = defineTool({
   name: 'schedules_delete',
   category: 'Schedule',
   description:
-    'Make the given dates non-working days for a team member by deleting their schedule there. Asks for confirmation first.',
+    "Delete a team member's schedule on the given dates, making them days off; other dates stay. Asks for confirmation first.",
   annotations: {
     title: 'Delete Schedule',
     destructiveHint: true,
@@ -250,34 +234,43 @@ export const deleteScheduleTool = defineTool({
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z.number().int().positive().describe('Team member ID'),
-    dates: z.array(dateSchema).min(1).describe('Dates (YYYY-MM-DD) to clear.'),
+    dates: datesInput,
   }),
   confirm: {
     action: 'Delete work schedule',
     target: (input) =>
-      `${input.dates.length} day(s) (${input.dates.join(', ')}) for team member ${input.team_member_id} at location ${input.location_id}`,
+      `${unique(input.dates).length} day(s) of team member ${input.team_member_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const member = (await client.getStaff(input.location_id)).find(
-        (candidate) => candidate.id === input.team_member_id
+      const member = await getTeamMember(
+        client,
+        input.location_id,
+        input.team_member_id
       );
-      if (!member) return undefined;
-      return `${input.dates.length} day(s) (${input.dates.join(', ')}) for ${member.name}, id ${member.id}, at location ${input.location_id}`;
+      return `${unique(input.dates).length} day(s) of team member ${input.team_member_id} at location ${input.location_id}: "${member.name}"`;
     },
     consequence:
       'Those dates become non-working days: the slots stop being offered for booking, online and in the calendar. Appointments already booked on them are not deleted and stay in the calendar without a matching shift.',
+    // Under the headline, which is cut short: a long list would hide whose
+    // schedule it is.
+    detail: (input) => {
+      const dates = unique(input.dates);
+      const lines: string[] = [];
+      for (let i = 0; i < dates.length; i += DATES_PER_LINE) {
+        lines.push(dates.slice(i, i + DATES_PER_LINE).join(', '));
+      }
+      return Promise.resolve(`Dates: ${lines.join(',\n')}.`);
+    },
   },
   handler: async ({ input, client }) => {
-    await client.setSchedule(input.location_id, {
-      schedules_to_delete: [
-        {
-          team_member_id: input.team_member_id,
-          dates: input.dates,
-        },
-      ],
-    });
-
+    const dates = unique(input.dates);
+    await updateTeamMemberSchedule(
+      client,
+      input.location_id,
+      input.team_member_id,
+      Object.fromEntries(dates.map((date) => [date, null]))
+    );
     return {
-      text: `Deleted the schedule of team member ${input.team_member_id} on ${input.dates.join(', ')}.`,
+      text: `Deleted the schedule of team member ${input.team_member_id} on ${dates.join(', ')}.`,
     };
   },
 });

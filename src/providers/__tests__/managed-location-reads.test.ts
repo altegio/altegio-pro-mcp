@@ -103,7 +103,7 @@ describe('mandatory managed-location reads', () => {
   );
 
   it('keeps writes and nested or V2 resource reads unchanged', async () => {
-    await client.updateLocation(4564, { title: 'Updated' });
+    await client.postJson('/locations/4564', { title: 'Updated' });
     expect(lastUrl().searchParams.has('my')).toBe(false);
     await client.request('GET', '/locations/4564/appointments');
     expect(lastUrl().searchParams.has('my')).toBe(false);

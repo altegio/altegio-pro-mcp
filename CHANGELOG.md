@@ -52,6 +52,44 @@ below says about sign-in and about who sees what applies to them too.
 - `services_unlink_team_member` needs `team_members:write` instead of
   `services:write`, and answers the same when there was no link.
 
+### Changed — ten write tools work through API v3 (breaking)
+
+`service_categories_create`, `service_categories_update`,
+`service_categories_delete`, `positions_create`, `positions_delete`,
+`schedules_create`, `schedules_update`, `schedules_delete`, `clients_delete` and
+`locations_update` call API v3 and nothing else. They need the same sign-in as
+the read tools below. A former argument name is refused with the new one named,
+and nothing is sent.
+
+- **Service categories** take `name` and `weight` instead of `title` and
+  `sort_weight`, and return `id`, `name`, `weight` and `chain_id`. A change sends
+  only the fields that differ. Renaming a category the chain manages is refused
+  before anyone is asked, and so is a change or a new category when the list of
+  categories cannot be read. Altegio deletes an empty category only: one that still
+  holds services, or that the chain manages, is refused, and the confirmation
+  says so.
+- **`positions_create`** takes `title` alone; set the description with
+  `positions_update`. **`positions_delete`** no longer lists the team members who
+  hold the position: Altegio refuses while a working one does. Deleting a
+  position that is gone is an error now, so `deleted` and `already_deleted` are
+  gone from the result.
+- **`schedules_create`** and **`schedules_update`** take `intervals` instead of
+  `slots`, for at most 100 dates, in steps of five minutes; intervals may not
+  touch. They return `team_member_id`, `dates` and `intervals`.
+- **`clients_delete`** no longer shows the phone of the client in its
+  confirmation. The confirmation says what Altegio really does: the card leaves
+  the client base, while the stored contacts, comments, appointments, visits and
+  files are kept, so personal data is not erased, and loyalty cards, memberships,
+  gift cards and client accounts stay linked to the phone number.
+- **`locations_update`** takes `name`, `site` and `coordinates` instead of
+  `title`, `website`, `coordinate_lat` and `coordinate_lon`; phones need `+` and
+  the country code. `null` clears the description, address, coordinates or site.
+  Country, city by name, postal code, business type and tagline are no longer
+  changed here. The result has `name` and `city_id` instead of `title` and
+  `city`. Fields are compared with Altegio's answer to the update, not with a
+  second read, which could still show the old values: `verification_source` is
+  always `update_response`, and `verification_error` is gone.
+
 ### Changed — six read tools work through API v3 (breaking)
 
 `resources_list`, `positions_list`, `service_categories_list`,

@@ -1,10 +1,12 @@
 /**
- * `clients_lookup` over API v3. Altegio sends the phone with every row the
- * token may see, so withholding it unless asked is this server's own work.
+ * `clients_lookup` and `clients_delete` over API v3. Altegio sends the phone
+ * with every client the token may see, so withholding it unless asked is this
+ * server's own work, in the confirmation of a deletion too.
  */
-import { clientsLookupTool } from '../definitions/index.js';
+import { clientsDeleteTool, clientsLookupTool } from '../definitions/index.js';
 import type { DefinedTool } from '../factory.js';
-import { callV3Tool } from './helpers/v3.js';
+import { callThroughGate, confirmCall } from './helpers/v3-gate.js';
+import { callV3Tool, type Reply } from './helpers/v3.js';
 
 const tool = clientsLookupTool as DefinedTool;
 const PHONE = '+13155550178';
@@ -192,4 +194,109 @@ it('promises only what v3 does', () => {
     'Typeahead: client ids and names for a fragment of the name, surname or patronymic'
   );
   expect(description).not.toContain('walk-ins');
+});
+
+describe('clients_delete', () => {
+  const args = { location_id: 1, client_id: 5 };
+  const ONE = '/locations/1/clients/5';
+  const problem = (status: number, code: string, detail: string): Reply => ({
+    status,
+    body: { type: 't', title: 'x', status, code, detail },
+  });
+  const ask = (reply: Reply) =>
+    callThroughGate('clients_delete', args, [reply]);
+
+  it('names the client, and deletes the card only after the person agreed', async () => {
+    const shown = await ask({ body: ann });
+
+    expect(shown.sent).toEqual([`GET ${ONE}`]);
+    expect(shown.text).toContain(
+      'Delete client — client 5 at location 1: "Ann Smith".'
+    );
+    expect(shown.text).toContain(
+      'Altegio keeps the stored contacts, comments, appointments, visits and files: this does not erase personal data. Loyalty cards, memberships, gift cards and client accounts stay linked to the phone number'
+    );
+
+    const done = await confirmCall('clients_delete', args, shown, [
+      { status: 204 },
+    ]);
+    expect(done.sent).toEqual([`DELETE ${ONE}`]);
+    expect(done.result.isError).toBeUndefined();
+    expect(done.text).toContain('Deleted client 5 from location 1');
+  });
+
+  it('never shows the contacts nobody asked for', async () => {
+    const { result } = await ask({ body: ann });
+
+    for (const secret of [PHONE, '13155550190', EMAIL, 'Prefers mornings']) {
+      expect(JSON.stringify(result)).not.toContain(secret);
+    }
+  });
+
+  it.each([
+    [
+      'a card without a name',
+      { name: null, surname: null },
+      'client 5 at location 1, without a name.',
+    ],
+    [
+      'a surname the user may not see',
+      { surname: null, redacted_fields: ['phone', 'surname'] },
+      'client 5 at location 1: "Ann" (Altegio withheld the surname).',
+    ],
+  ])('tells the person about %s', async (_, fields, target) => {
+    const { text } = await ask({ body: { ...ann, ...fields } });
+
+    expect(text).toContain(`Delete client — ${target}`);
+  });
+
+  it('shows which card it is however long the name', async () => {
+    const { text } = await ask({
+      body: { ...ann, name: `Bob, id 77, at location 1. ${'x'.repeat(250)}` },
+    });
+
+    expect(text).toContain('Delete client — client 5 at location 1: "Bob');
+  });
+
+  it('asks by id when the card cannot be read', async () => {
+    const shown = await ask(
+      problem(403, 'permission_denied', 'No access to clients')
+    );
+
+    expect(shown.sent).toEqual([`GET ${ONE}`]);
+    expect(shown.text).toContain('Delete client — client 5 at location 1.');
+    expect(shown.result.structuredContent).toMatchObject({
+      status: 'confirmation_required',
+    });
+  });
+
+  it('does not say the card was deleted when Altegio cannot find it', async () => {
+    const shown = await ask({ body: ann });
+
+    const done = await confirmCall('clients_delete', args, shown, [
+      problem(404, 'resource_not_found', 'Resource not found.'),
+    ]);
+
+    expect(done.result.isError).toBe(true);
+    expect(done.text).toContain(
+      'Not found: the card may have been deleted earlier, the id may be wrong, or the signed-in user may only see the clients of one team member.'
+    );
+    expect(done.result.structuredContent).toMatchObject({
+      error: { http_status: 404 },
+    });
+  });
+
+  it('does not take a lost answer for a refusal', async () => {
+    const { result, sent } = await callV3Tool(
+      clientsDeleteTool as DefinedTool,
+      args,
+      [{ status: 504 }]
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(result.structuredContent).toMatchObject({
+      error: { http_status: 504, outcome: 'unknown' },
+      next_step: expect.stringContaining('clients_lookup') as string,
+    });
+  });
 });

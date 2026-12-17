@@ -30,6 +30,12 @@ operations:
     tool_name: locations_list
     projection: [id, title, city, address, timezone_name]
     write_allowed: false
+  updateLocation:
+    domain: locations
+    tier: core
+    facets: [catalog]
+    tool_name: locations_update
+    write_allowed: false
 
   # --- appointments --------------------------------------------------------
   # V2 serves the list at the same path, so the V1 `get_appointment_list`
@@ -161,7 +167,15 @@ operations:
     supersedes: [create_position_quick]
     write_allowed: false
     notes: >
-      Supersedes the deprecated V1 quick create; the curated tool calls it.
+      Supersedes the deprecated V1 quick create. The curated tool calls API v3
+      (`createPosition`); onboarding_add_positions creates through this one.
+  createPosition:
+    domain: positions
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: positions_create
+    write_allowed: false
+    notes: Takes a title only; a description is set with positions_update.
   update_position:
     domain: positions
     tier: core
@@ -179,6 +193,13 @@ operations:
     tool_name: positions_delete
     write_allowed: false
     notes: A repeat answers 404 (live 2026-10-21).
+  # The curated tool calls this one.
+  deletePosition:
+    domain: positions
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: positions_delete
+    write_allowed: false
 
   # --- services ------------------------------------------------------------
   # V2 lists services at its own path. The V1 list stays only as a fallback
@@ -274,6 +295,30 @@ operations:
       Without weight Altegio assigns one itself (1173 on 4564, above every
       other category; live 2026-10-22). onboarding_add_categories creates
       through the same route in a batch.
+  # The curated tools call the V3 operations: createServiceCategory,
+  # updateServiceCategory and deleteServiceCategory.
+  createServiceCategory:
+    domain: services
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: service_categories_create
+    write_allowed: false
+  updateServiceCategory:
+    domain: services
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: service_categories_update
+    write_allowed: false
+    notes: >
+      Changes only the fields it is sent. The name of a category the chain
+      manages cannot be changed, its weight can.
+  deleteServiceCategory:
+    domain: services
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: service_categories_delete
+    write_allowed: false
+    notes: Refuses a category that holds services or is managed by the chain.
   update_service_category:
     domain: services
     tier: core
@@ -290,6 +335,13 @@ operations:
     tool_name: service_categories_delete
     write_allowed: false
   delete_client:
+    domain: clients
+    tier: pack
+    facets: [ops, onboarding]
+    tool_name: clients_delete
+    write_allowed: false
+  # The curated tool calls this one.
+  deleteClient:
     domain: clients
     tier: pack
     facets: [ops, onboarding]
@@ -350,9 +402,16 @@ operations:
     facets: [catalog, onboarding]
     tool_name: schedules_create
     write_allowed: false
+    notes: onboarding_set_schedules writes through this one.
+  updateTeamMemberSchedule:
+    domain: schedule
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: schedules_create
+    write_allowed: false
     notes: >
-      One PUT backs three tools: schedules_create and schedules_update send
-      `schedules_to_set`, schedules_delete sends `schedules_to_delete`.
+      One PATCH backs three tools: schedules_create and schedules_update send
+      the intervals of each date, schedules_delete sends null for it.
 
   # --- location settings ---------------------------------------------------
   get_appointment_calendar_settings:

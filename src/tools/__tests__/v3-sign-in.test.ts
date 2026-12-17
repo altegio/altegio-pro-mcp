@@ -19,20 +19,40 @@ import { registerTools } from '../registry.js';
 import { isV3Tool } from '../v3-tools.js';
 import { V3_TOKEN } from './helpers/v3.js';
 
+const HOURS = {
+  location_id: 1,
+  team_member_id: 2,
+  dates: ['2026-12-01'],
+  intervals: [{ from: '09:00', to: '18:00' }],
+};
+
 /**
  * Valid arguments per tool, so each reaches the check instead of failing its
  * own validation. A tool bound to v3 without an entry fails the suite.
  */
 const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
+  clients_delete: { location_id: 1, client_id: 2 },
   clients_lookup: { location_id: 1, query: 'Ann' },
+  locations_update: { location_id: 1, name: 'Demo salon' },
+  positions_create: { location_id: 1, title: 'Stylist' },
+  positions_delete: { location_id: 1, position_id: 2 },
   positions_list: { location_id: 1 },
   resources_list: { location_id: 1 },
+  schedules_create: HOURS,
+  schedules_delete: {
+    location_id: 1,
+    team_member_id: 2,
+    dates: ['2026-12-01'],
+  },
   schedules_get: {
     location_id: 1,
     team_member_id: 2,
     date_from: '2026-12-01',
     date_to: '2026-12-07',
   },
+  schedules_update: HOURS,
+  service_categories_create: { location_id: 1, name: 'Hair' },
+  service_categories_delete: { location_id: 1, category_id: 2 },
   service_categories_list: { location_id: 1 },
   services_create: {
     location_id: 1,
@@ -41,6 +61,7 @@ const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
     duration_seconds: 3600,
     price_min: 10,
   },
+  service_categories_update: { location_id: 1, category_id: 2, weight: 3 },
   services_delete: { location_id: 1, service_id: 2 },
   services_list: { location_id: 1 },
   services_unlink_team_member: {
