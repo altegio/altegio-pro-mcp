@@ -55,13 +55,19 @@ const ISO_MINOR_UNITS: Readonly<Record<string, number>> = {
   UYW: 4,
 };
 
+/**
+ * Decimals of the currency's ISO 4217 minor unit, which is what API v3 counts
+ * in: three for KWD, although Altegio stores two. Takes an upper-case code.
+ */
+export function isoExponent(currency: string): number {
+  return ISO_MINOR_UNITS[currency] ?? 2;
+}
+
 /** Decimals a caller may write in this currency; two when it is not known. */
 export function currencyExponent(currency: string | null): number {
-  const iso =
-    currency === null
-      ? STORED_DECIMALS
-      : (ISO_MINOR_UNITS[currency] ?? STORED_DECIMALS);
-  return Math.min(iso, STORED_DECIMALS);
+  return currency === null
+    ? STORED_DECIMALS
+    : Math.min(isoExponent(currency), STORED_DECIMALS);
 }
 
 /** An exact amount of money. */

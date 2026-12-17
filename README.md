@@ -166,7 +166,20 @@ Data the server holds locally (stored report CSVs, onboarding
 checkpoints) is served only after a fresh verdict on the token. API calls go
 out as `Authorization: Bearer <partner token>, User ag_at_…`, so the partner
 token must be the one Altegio issued to the MCP platform; the ERP web reports
-take the same header and never a `user_hash` query.
+take the same header and never a `user_hash` query. Tools that work through API
+v3 send `Authorization: Bearer ag_at_…` alone, to `ALTEGIO_API_V3_BASE`: by
+default the host of `ALTEGIO_API_BASE` plus `/api/v3`.
+
+Eleven tools work through API v3 today: `resources_list`, `positions_list`,
+`service_categories_list`, `team_members_list`, `schedules_get`,
+`clients_lookup`, `services_list`, `services_create`, `services_update`,
+`services_delete` and `services_unlink_team_member`. They need an OAuth access
+token and refuse an older user token before sending anything; there is no
+fallback to an older API. `auth_login` stores an older token, so in local stdio
+these tools are refused after a password login; `ALTEGIO_USER_TOKEN` with an
+`ag_at_…` token opens them there, for the hour such a token lives. The hosted
+server renews the sign-in through the app. Every other tool keeps working with
+the older token.
 
 `MCP_PUBLIC_BASE_URL` names the externally reachable full MCP endpoint in tool
 hints. For a local deployment this may be `http://localhost:3000/mcp`; it does not
@@ -212,7 +225,8 @@ The public vocabulary is **location**, **team member**, **appointment**,
 `onboarding_add_team_members_batch`. See [CHANGELOG.md](CHANGELOG.md) for breaking
 changes. Upstream wire names remain inside adapters, and so does the API
 version: a tool or catalog operation is one capability whichever version serves
-it, V2 where it can and V1 only where V2 has no equivalent.
+it. Tools move to API v3 one by one; the rest use V2 where they can and V1 only
+where V2 has no equivalent.
 
 Group events — classes, workshops and other sessions many clients book into —
 are the `events_*` pack: `events_list`, `events_get` (with the bookings),

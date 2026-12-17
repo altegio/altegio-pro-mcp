@@ -4,6 +4,8 @@
 
 export interface AltegioConfig {
   apiBase?: string;
+  /** API v3 address; the host of `apiBase` plus `/api/v3` when absent. */
+  apiV3Base?: string;
   /** Temporary authenticated ERP web origin used by legacy analytics reports. */
   legacyWebBase?: string;
   partnerToken: string;
@@ -365,21 +367,6 @@ export interface CreateServiceRequest {
   duration?: number;
   prepaid?: string;
   /** Defaults to 1 in the client so a newly created service is usable. */
-  active?: number;
-}
-
-export interface UpdateServiceRequest {
-  title?: string;
-  category_id?: number;
-  price_min?: number;
-  price_max?: number;
-  discount?: number;
-  comment?: string;
-  duration?: number;
-  technical_break_duration?: number | null;
-  weight?: number;
-  api_id?: string;
-  prepaid?: string;
   active?: number;
 }
 

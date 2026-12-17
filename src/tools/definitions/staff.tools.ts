@@ -1,5 +1,5 @@
-import { paginationInput, paginateCollection } from '../pagination.js';
 import { z } from 'zod';
+import { getTeamMember, listTeamMembers } from '../../api/v3/team-members.js';
 import { defineTool } from '../factory.js';
 import {
   withUntrustedBlock,
@@ -7,6 +7,14 @@ import {
   type UntrustedField,
 } from '../tool-result.js';
 import { staffListOutput, staffEntityOutput } from '../output-schemas.js';
+import {
+  cursorInput,
+  cursorPagination,
+  emptyPageText,
+  onlyItem,
+  pageHeading,
+  refuseCursorWithId,
+} from '../pagination.js';
 import { paidSeatChoice, scheduleAccessChoice } from '../staff-seat-choice.js';
 
 /** A stored 0/1 or boolean flag; null when the response omits it. */
@@ -21,7 +29,7 @@ export const getStaffTool = defineTool({
   name: 'team_members_list',
   category: 'Team members',
   description:
-    'Team members of a location: position, rating, online-booking visibility, dismissal. Paged by id with exact total.',
+    'Working team members of a location: specialization, position_id (titles: positions_list), online booking, work schedule. Dismissed team members are not listed; read one by team_member_id. Paged by id: follow pagination.next_cursor.',
   annotations: {
     title: 'List Team Members',
     readOnlyHint: true,
@@ -33,57 +41,74 @@ export const getStaffTool = defineTool({
       .int()
       .positive()
       .describe('ID of the location to list team members for'),
-    ...paginationInput,
+    team_member_id: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('Read this one only, dismissed too.'),
+    ...cursorInput,
   }),
   outputSchema: staffListOutput,
   handler: async ({ input, client }) => {
-    const { location_id } = input;
-    const { items: staff, pagination } = paginateCollection(
-      await client.getStaff(location_id),
-      input
-    );
+    const { location_id, team_member_id } = input;
+    refuseCursorWithId(input, 'team_member_id');
+    const page =
+      team_member_id === undefined
+        ? await listTeamMembers(client, location_id, input)
+        : onlyItem(await getTeamMember(client, location_id, team_member_id));
+    const structuredContent = {
+      items: page.data.map((member) => ({
+        id: member.id,
+        name: sanitizeUntrusted(member.name) ?? undefined,
+        specialization: sanitizeUntrusted(member.specialization) ?? undefined,
+        position_id: member.position_id,
+        online_booking_enabled: member.online_booking_enabled,
+        is_schedulable: member.is_schedulable,
+        dismissal_date: member.dismissal_date,
+      })),
+      pagination: cursorPagination(input.page_size, page),
+    };
+    if (page.data.length === 0) {
+      return {
+        text: emptyPageText(
+          'No working team members found for this location.',
+          page,
+          input.cursor
+        ),
+        structuredContent,
+      };
+    }
 
     const lines = [
-      `Found ${staff.length} team ${staff.length === 1 ? 'member' : 'members'} for location ${location_id}:`,
+      pageHeading('team member(s)', page, input.cursor),
+      ...page.data.map((member) =>
+        [
+          `- Team member ${member.id}`,
+          ...(member.position_id === null
+            ? []
+            : [`position id ${member.position_id}`]),
+          `online booking ${member.online_booking_enabled ? 'on' : 'off'}`,
+          `${member.is_schedulable ? '' : 'not '}in the work schedule`,
+          ...(member.dismissal_date === null
+            ? []
+            : [`last working day ${member.dismissal_date}`]),
+        ].join(' · ')
+      ),
     ];
-    // Names, specializations and position titles are free input typed at the
-    // location, so they are fenced and keyed back by team-member id.
-    const untrusted: UntrustedField[] = [];
-    for (const member of staff) {
-      lines.push(
-        `- Team member ${member.id}: rating ${member.rating ?? 'not reported'}` +
-          `${member.position?.id ? ` · position id ${member.position.id}` : ''}`
-      );
-      untrusted.push({
-        label: `team member ${member.id} name`,
-        value: member.name,
-      });
-      untrusted.push({
+    // Names and specializations are free input typed at the location, so they
+    // are fenced and keyed back by team-member id.
+    const untrusted: UntrustedField[] = page.data.flatMap((member) => [
+      { label: `team member ${member.id} name`, value: member.name },
+      {
         label: `team member ${member.id} specialization`,
         value: member.specialization,
-      });
-      untrusted.push({
-        label: `team member ${member.id} position`,
-        value: member.position?.title,
-      });
-    }
+      },
+    ]);
 
     return {
       text: withUntrustedBlock(lines.join('\n'), untrusted, { maxChars: 200 }),
-      structuredContent: {
-        items: staff.map((s) => ({
-          id: s.id,
-          name: sanitizeUntrusted(s.name) ?? undefined,
-          specialization: sanitizeUntrusted(s.specialization) ?? undefined,
-          rating: s.rating,
-          position_id: s.position?.id,
-          position_title: sanitizeUntrusted(s.position?.title) ?? undefined,
-          hidden_from_online_booking:
-            s.hidden === undefined ? null : Boolean(s.hidden),
-          dismissed: s.fired === undefined ? null : Boolean(s.fired),
-        })),
-        pagination,
-      },
+      structuredContent,
     };
   },
 });

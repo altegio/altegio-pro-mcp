@@ -368,7 +368,7 @@ describe('sessionless tool calls, end to end', () => {
     });
     const { result, fields } = await callOnce(
       '/mcp/readonly',
-      'services_list',
+      'appointments_list',
       {
         location_id: LOCATION,
         page_size: 300,
@@ -379,7 +379,7 @@ describe('sessionless tool calls, end to end', () => {
       "page_size 300 is above this tool's maximum of 100"
     );
     expect(fields).toMatchObject({
-      tool: 'services_list',
+      tool: 'appointments_list',
       outcome: 'success',
       page_size_capped: true,
     });
@@ -395,7 +395,7 @@ describe('sessionless tool calls, end to end', () => {
   it('refuses an oversized later page on the read-only view with what to do', async () => {
     const { result, fields } = await callOnce(
       '/mcp/readonly',
-      'services_list',
+      'appointments_list',
       {
         location_id: LOCATION,
         page: 2,
@@ -407,7 +407,7 @@ describe('sessionless tool calls, end to end', () => {
       'page_size: at most 100. Pass page_size 100 or less, then follow pagination.next_page with pagination.page_size'
     );
     expect(fields).toMatchObject({
-      tool: 'services_list',
+      tool: 'appointments_list',
       route: '/mcp/readonly',
       error_class: 'validation',
       validation_issues: [{ code: 'too_big', path: 'page_size' }],

@@ -15,6 +15,86 @@ is declared stable.
   connection of a plugin from one added by hand. The value is reduced to
   `[A-Za-z0-9._-]`, at most 64 characters, like the other client tokens.
 
+### Changed — services work through API v3 (breaking)
+
+`services_list`, `services_create`, `services_update`, `services_delete` and
+`services_unlink_team_member` use API v3 and nothing else. What the section
+below says about sign-in and about who sees what applies to them too.
+
+- **Names.** `name` replaces `title`. `online_booking_name` and
+  `online_booking_description` are what clients see; the latter replaces
+  `comment`. `online_booking_enabled` replaces `active`. The former arguments
+  are refused with the replacement named, under the former tool names too.
+- **Removed.** `discount` and `prepaid` are no longer arguments or fields:
+  change them in the service settings in Altegio.
+- **Prices** stay in the currency of the location (`500` is 500 EUR or 500 JPY,
+  never cents) and now come with `currency`. `price_min` equal to `price_max` is
+  a fixed price, `null` in one of them is "from" or "up to", and `0` in both is
+  free. An amount the currency cannot carry is refused, and nothing is written
+  when the currency cannot be read.
+- `services_list` continues by `pagination.next_cursor`, returns
+  `team_member_ids` in the list, and takes `service_id` for one service with
+  each team member's own price and duration and the content of a package. The
+  Bill of Materials of a link is no longer returned.
+- `services_create` requires `duration_seconds` (in steps of 300) and
+  `price_min`, and needs `locations:read` besides `services:write`.
+- `services_update` sends only what was passed; `null` clears a price bound, the
+  online booking name or the description. After a rename it says when clients
+  still see another online booking name.
+- An update may now reach the team members of the service, and the answer says
+  so. A new `duration_seconds` becomes theirs when all of them had the same
+  duration; before, the tool sent their durations back unchanged. A new price of
+  a package rebuilds its links to team members from the services in it. A change
+  of `online_booking_enabled` switches online booking for every linked team
+  member.
+- `services_delete` says before the confirmation what keeps a service from being
+  deleted: its chain, or a membership with active auto-renewal.
+- `services_unlink_team_member` needs `team_members:write` instead of
+  `services:write`, and answers the same when there was no link.
+
+### Changed — six read tools work through API v3 (breaking)
+
+`resources_list`, `positions_list`, `service_categories_list`,
+`team_members_list`, `schedules_get` and `clients_lookup` read API v3 and
+nothing else: there is no fallback to V1 or V2.
+
+- **Who sees what.** API v3 serves only locations with an active licence, and
+  it checks rights of the signed-in user that V1 did not. A refusal says which
+  of the two it is.
+- **Sign-in.** API v3 takes an Altegio OAuth access token (`ag_at_…`) only.
+  With an older user token, such as the one `auth_login` stores in local stdio,
+  these six tools are refused before anything is sent, and the refusal says how
+  to sign in. All other tools work as before.
+- **Paging.** The lists, and `clients_lookup`, continue by cursor: pass
+  `pagination.next_cursor` back as `cursor`. `pagination` no longer has a page
+  number or an exact total. `page: 1` is still accepted; any other page is
+  refused with the replacement named.
+- `team_members_list` lists working team members only and takes
+  `team_member_id` to read one, dismissed too. `online_booking_enabled`
+  replaces `hidden_from_online_booking` (the opposite meaning),
+  `dismissal_date` replaces `dismissed`, and `is_schedulable` is new. `rating`
+  and `position_title` are gone; titles come from `positions_list`.
+- `service_categories_list` returns `name`, `weight` and `chain_id` instead of
+  `title`. `category_id` is retired: it never filtered anything.
+- `positions_list` no longer returns `description`.
+- `resources_list` adds the `instances` of each resource with their ids, at
+  most 50 of them, and `instances_count`.
+- `schedules_get` returns `intervals` per day instead of `slots` and
+  `is_working`; an empty list is a day off. A request covers at most 92 days
+  and continues from `pagination.next_date_from`. Days Altegio leaves out are
+  listed in `not_shown` instead of passing for days off.
+- `clients_lookup` matches the name, surname and patronymic, each on its own,
+  and returns them apart. It searches this location only: walk-ins who are not
+  in its client base and clients of other locations of the chain are no longer
+  found. The phone is returned only with `include_contacts`, then with
+  `redacted_fields` naming what the signed-in user may not see.
+
+A write that Altegio did not confirm names one of these tools to check with only
+when the connection can use it.
+
+`ALTEGIO_API_V3_BASE` sets the API v3 address; by default it is the host of
+`ALTEGIO_API_BASE` plus `/api/v3`.
+
 ### Changed — errors carry Altegio's answer, and say when a write may be saved
 
 - Every failed result carries `structuredContent.error`: `source`,
@@ -38,6 +118,19 @@ is declared stable.
   `Not confirmed`, apart from the steps Altegio refused.
 - A response that is not JSON, such as a proxy's page, is no longer quoted as
   Altegio's message. Onboarding logs only the class and the status of an error.
+
+### Changed — operation catalog rebuilt from the current API reference
+
+- The operation catalog is rebuilt from the API reference at `164a7b3e`. It now
+  marks 57 V3 operations as `available`. `api_call_operation` still calls V1 and
+  V2 reads only, and its refusal of a V3 read now says whether the API already
+  serves it. `api_search_operations` with `include_preview` marks V3 operations
+  as not callable (`callable_by_executor: false`).
+- `api_call_operation` with `list_services` and `title` filters by it: the call
+  takes the V1 route that documents the filter. It used to be forwarded to V2,
+  which does not document it.
+- Product and service operations describe the new `atg_code` and `nace_code`
+  fields, and `create_location_service` is documented.
 
 ### Added — edit a client card (`clients_update`)
 

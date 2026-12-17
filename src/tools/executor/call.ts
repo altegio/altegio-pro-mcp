@@ -20,6 +20,7 @@ import {
   curatedToolFor,
   fallbacksFor,
   isLiveSource,
+  notExecutableReason,
   resolveOperation,
   type CatalogOperation,
   type CatalogParameter,
@@ -539,8 +540,7 @@ export function assertCallable(op: CatalogOperation): void {
 
   if (!isLiveSource(op.source)) {
     throw new ExecutorRefusalError(
-      `\`${op.operationId}\` comes from the ${op.source} preview contract ` +
-        `(status: ${op.status ?? 'preview'}) and is not served by the live API yet. ` +
+      `\`${op.operationId}\` cannot be called here: ${notExecutableReason(op)}. ` +
         'Search again without `include_preview` to find a callable equivalent.',
       { operationId: op.operationId, source: op.source }
     );

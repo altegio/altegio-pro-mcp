@@ -72,6 +72,34 @@ const envelope = (data: unknown, meta?: unknown): unknown => ({
   ...(meta ? { meta } : {}),
 });
 
+/** One page of an API v3 list. */
+const v3List = (data: unknown[]): unknown => ({
+  object: 'list',
+  has_more: false,
+  next_cursor: null,
+  data,
+});
+
+/** A service of API v3 with someone else's text in every field that holds any. */
+const v3Service = {
+  id: 3,
+  object: 'service',
+  type: 'simple',
+  name: CANARY,
+  online_booking_name: `${CANARY} online`,
+  online_booking_description: CANARY,
+  category_id: 4,
+  chain_id: null,
+  duration_seconds: 3600,
+  weight: 0,
+  price_min_minor: 1000,
+  price_max_minor: 1000,
+  currency: 'EUR',
+  online_booking_enabled: true,
+  team_member_ids: [10],
+  package: null,
+};
+
 /** A V2 event document whose free text is the canary. */
 function eventDoc(single = false): unknown {
   const event = {
@@ -428,22 +456,24 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   team_members_list: {
-    what: 'team-member name, specialization and position title',
+    what: 'team-member name and specialization',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/locations\/1\/team_members/,
-          body: ok(
-            envelope([
-              {
-                id: 2,
-                name: CANARY,
-                specialization: CANARY,
-                position: { id: 3, title: CANARY },
-              },
-            ])
-          ),
+          match: /\/v3\/locations\/1\/team_members/,
+          body: v3List([
+            {
+              id: 2,
+              object: 'team_member',
+              name: CANARY,
+              specialization: CANARY,
+              position_id: 3,
+              online_booking_enabled: true,
+              is_schedulable: true,
+              dismissal_date: null,
+            },
+          ]),
         },
       ],
     },
@@ -493,47 +523,68 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   services_list: {
-    what: 'service title and comment',
+    what: 'service name, online booking name and description',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/services\/1/,
-          body: ok(envelope([{ id: 3, title: CANARY, comment: CANARY }])),
+          match: /\/v3\/locations\/1\/services/,
+          body: v3List([v3Service]),
         },
       ],
     },
   },
 
   services_update: {
-    what: 'the service title read back; a partial update returns a title this call never sent',
+    what: 'the service read back; a partial update returns texts this call never sent',
     canary: {
       args: { location_id: 1, service_id: 3, price_min: 100 },
       routes: [
         {
-          // The tool reads the service before writing it, so the same body
-          // answers both calls; the links must be present or it refuses.
-          match: /\/services\/1\/3/,
-          body: ok(
-            envelope({
-              id: 3,
-              title: CANARY,
-              staff: [{ id: 10, seance_length: 3600 }],
-            })
-          ),
+          // A price is written after a read of the service: one body for both.
+          match: /\/v3\/locations\/1\/services\/3/,
+          body: v3Service,
+        },
+      ],
+    },
+  },
+
+  services_create: {
+    what: 'the service as Altegio saved it',
+    canary: {
+      args: {
+        location_id: 1,
+        name: 'Haircut',
+        category_id: 4,
+        duration_seconds: 3600,
+        price_min: 10,
+      },
+      routes: [
+        { match: /\/v3\/locations\/1\/services/, body: v3Service },
+        {
+          match: /\/v3\/locations\/1$/,
+          body: { id: 1, object: 'location', name: CANARY, currency: 'EUR' },
         },
       ],
     },
   },
 
   service_categories_list: {
-    what: 'category title',
+    what: 'category name',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/service_categories\/1/,
-          body: ok(envelope([{ id: 4, title: CANARY }])),
+          match: /\/v3\/locations\/1\/service_categories/,
+          body: v3List([
+            {
+              id: 4,
+              object: 'service_category',
+              name: CANARY,
+              chain_id: null,
+              weight: 0,
+            },
+          ]),
         },
       ],
     },
@@ -553,21 +604,13 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   positions_list: {
-    what: 'position title and description',
+    what: 'position title',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/v2\/locations\/1\/positions/,
-          body: ok({
-            data: [
-              {
-                type: 'position',
-                id: '5',
-                attributes: { title: CANARY, description: CANARY },
-              },
-            ],
-          }),
+          match: /\/v3\/locations\/1\/positions/,
+          body: v3List([{ id: 5, object: 'position', title: CANARY }]),
         },
       ],
     },
@@ -595,13 +638,22 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   resources_list: {
-    what: 'resource title (a cabinet, a chair, a machine)',
+    what: 'titles of a resource (a cabinet, a chair, a machine) and of its instances',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/resources\/1/,
-          body: ok(envelope([{ id: 6, title: CANARY }])),
+          match: /\/v3\/locations\/1\/resources/,
+          body: v3List([
+            {
+              id: 6,
+              object: 'resource',
+              title: CANARY,
+              instances: [
+                { id: 9, object: 'resource_instance', title: CANARY },
+              ],
+            },
+          ]),
         },
       ],
     },
@@ -1379,8 +1431,18 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
       args: { location_id: 1, query: 'an' },
       routes: [
         {
-          match: /\/company\/1\/clients\/autocomplete/,
-          body: ok([{ id: 9, fullname: CANARY, phone: '13155550178' }]),
+          match: /\/v3\/locations\/1\/clients\?/,
+          body: v3List([
+            {
+              id: 9,
+              object: 'client',
+              name: CANARY,
+              surname: CANARY,
+              patronymic: null,
+              phone: '+13155550178',
+              redacted_fields: [],
+            },
+          ]),
         },
       ],
     },
@@ -1651,7 +1713,6 @@ const NO_FREE_TEXT: Record<string, string> = {
   team_members_create: 'name and specialization as supplied by this call',
   positions_create: 'title as supplied by this call',
   appointments_create_tag: 'title as supplied by this call',
-  services_create: 'title as supplied by this call',
   booking_forms_create: 'title as supplied by this call',
   appointments_create: 'ids and the datetime; no name or comment is read back',
   appointments_update: 'ids and the datetime; no name or comment is read back',
@@ -1718,7 +1779,9 @@ const NO_FREE_TEXT: Record<string, string> = {
 
 const config: AltegioConfig = {
   partnerToken: 'test-partner-token',
-  userToken: 'test-user-token',
+  // An OAuth access token: the tools of API v3 take no other, and the older
+  // APIs take it too.
+  userToken: 'ag_at_test-user-token',
 };
 
 function definedTools(): DefinedTool[] {

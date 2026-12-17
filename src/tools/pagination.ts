@@ -5,7 +5,9 @@
  * object — `page`, `page_size`, `returned`, `total` (null when the source does
  * not report it), `has_more` and `next_page` (null on the last page). Sources
  * that page by a date window instead of an offset use `windowPagination`, which
- * keeps the same object name and the `returned` / `has_more` pair.
+ * keeps the same object name and the `returned` / `has_more` pair. Lists of
+ * API v3 have no page numbers and no total: `cursorInput` takes the opaque
+ * `cursor` of the previous page and `cursorPagination` returns the next one.
  *
  * A page holds exactly the `page_size` the caller asked for — fewer only on the
  * last page — so `page = next_page` with the same page size reads on without a
@@ -14,6 +16,8 @@
  * they continue by date, which no page size can shift.
  */
 import { z } from 'zod';
+import type { V3Envelope } from '../api/v3/http.js';
+import { ToolInputError } from '../utils/errors.js';
 
 export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
@@ -145,6 +149,81 @@ export function windowPagination(input: {
   };
 }
 
+/** Shared arguments of a list that continues by cursor. */
+export const cursorInput = {
+  cursor: z
+    .string()
+    .optional()
+    .describe('pagination.next_cursor of the previous page.'),
+  page_size: pageSizeArg(),
+};
+
+export interface CursorPagination {
+  page_size: number;
+  returned: number;
+  has_more: boolean;
+  /** Pass as `cursor` to continue; null on the last page. */
+  next_cursor: string | null;
+}
+
+/** Pagination metadata for one page of an API v3 list. */
+export function cursorPagination(
+  pageSize: number,
+  page: V3Envelope<unknown>
+): CursorPagination {
+  return {
+    page_size: pageSize,
+    returned: page.data.length,
+    has_more: page.has_more,
+    next_cursor: page.next_cursor,
+  };
+}
+
+/** One item read by id, in the shape of a list that ends with it. */
+export function onlyItem<T>(item: T): V3Envelope<T> {
+  return { data: [item], has_more: false, next_cursor: null };
+}
+
+/**
+ * First line of a page. The size of the whole list is not known, so a page
+ * that continues, or that `cursor` continued to, says so instead of passing
+ * for all of it.
+ */
+export function pageHeading(
+  noun: string,
+  page: V3Envelope<unknown>,
+  cursor?: string
+): string {
+  const rows = `${page.data.length} ${noun}`;
+  if (page.has_more) {
+    return `${rows} on this page; more follow (pagination.next_cursor):`;
+  }
+  return cursor ? `${rows} on this page, the last one:` : `${rows}:`;
+}
+
+/** Text of a page without items; `none` is true only of a list without any. */
+export function emptyPageText(
+  none: string,
+  page: V3Envelope<unknown>,
+  cursor?: string
+): string {
+  if (page.has_more) {
+    return 'No items on this page; more follow (pagination.next_cursor).';
+  }
+  return cursor ? 'No more items: this page is empty and the last one.' : none;
+}
+
+/** A cursor continues a list; `idField` reads one item. */
+export function refuseCursorWithId<K extends string>(
+  input: { cursor?: string | undefined } & Partial<Record<K, unknown>>,
+  idField: K
+): void {
+  if (input.cursor === undefined || input[idField] === undefined) return;
+  throw new ToolInputError(
+    `Pass ${idField} or cursor, not both: ${idField} reads one item, cursor continues a list.`
+  );
+}
+
 /** JSON Schema of the `pagination` object for offset-paged collections. */
 export const paginationOutput = {
   type: 'object' as const,
@@ -171,21 +250,56 @@ export const windowPaginationOutput = {
   required: ['returned', 'has_more', 'next_date_from', 'next_date_to'],
 };
 
+/** JSON Schema of the `pagination` object for lists that continue by cursor. */
+export const cursorPaginationOutput = {
+  type: 'object' as const,
+  properties: {
+    page_size: { type: 'integer' as const, minimum: 1 },
+    returned: { type: 'integer' as const, minimum: 0 },
+    has_more: { type: 'boolean' as const },
+    next_cursor: { type: ['string', 'null'] as const },
+  },
+  required: ['page_size', 'returned', 'has_more', 'next_cursor'],
+};
+
+function pagedSchema<P extends object>(
+  pagination: P,
+  itemSchema: object,
+  extraProps: Record<string, object>,
+  extraRequired: string[]
+) {
+  return {
+    type: 'object' as const,
+    properties: {
+      items: { type: 'array' as const, items: itemSchema },
+      pagination,
+      ...extraProps,
+    },
+    required: ['items', 'pagination', ...extraRequired],
+  };
+}
+
 /** `{ items: [...], pagination: {...}, ...extra }` as a JSON Schema. */
 export function collectionSchema(
   itemSchema: object,
   extraProps: Record<string, object> = {},
   extraRequired: string[] = []
 ) {
-  return {
-    type: 'object' as const,
-    properties: {
-      items: { type: 'array' as const, items: itemSchema },
-      pagination: paginationOutput,
-      ...extraProps,
-    },
-    required: ['items', 'pagination', ...extraRequired],
-  };
+  return pagedSchema(paginationOutput, itemSchema, extraProps, extraRequired);
+}
+
+/** The same for a list that continues by cursor. */
+export function cursorCollectionSchema(
+  itemSchema: object,
+  extraProps: Record<string, object> = {},
+  extraRequired: string[] = []
+) {
+  return pagedSchema(
+    cursorPaginationOutput,
+    itemSchema,
+    extraProps,
+    extraRequired
+  );
 }
 
 /**

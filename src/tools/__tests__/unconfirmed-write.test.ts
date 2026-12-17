@@ -139,13 +139,6 @@ function expectRefused(result: ToolResult): void {
   expect(textOf(result)).not.toContain(UNCONFIRMED);
 }
 
-const CREATE_SERVICE = {
-  location_id: 1,
-  title: 'Haircut',
-  category_id: 2,
-  price_min: 10,
-  duration_seconds: 3600,
-};
 const CREATE_EVENT = {
   location_id: 1,
   team_member_id: 3,
@@ -221,7 +214,7 @@ describe('a write without a confirmation', () => {
 
   it('while a read is repeated after the same failure', async () => {
     serve({ GET: socketError('ECONNRESET') });
-    expectRefused(await call('services_list', { location_id: 1 }));
+    expectRefused(await call('appointments_list', { location_id: 1 }));
     expect(sent.filter((line) => line === sent[0]).length).toBeGreaterThan(1);
   });
 
@@ -287,9 +280,9 @@ describe('a write without a confirmation', () => {
 
   it('names the tool that shows the current state', async () => {
     serve({ POST: timeout });
-    const named = await call(probe(WRITE, 'services_list'), {});
+    const named = await call(probe(WRITE, 'appointments_list'), {});
     expect(nextStepOf(named)).toBe(
-      `${UNCONFIRMED} Read the current state with services_list before repeating the call; a blind repeat may create a duplicate.`
+      `${UNCONFIRMED} Read the current state with appointments_list before repeating the call; a blind repeat may create a duplicate.`
     );
     const unnamed = await call(probe(WRITE), {});
     expect(nextStepOf(unnamed)).toBe(
@@ -300,7 +293,7 @@ describe('a write without a confirmation', () => {
   it('names the check tool the way the connected view reaches it', async () => {
     serve({ POST: timeout });
     const on = (view: ServingView) =>
-      runOnView(view, () => call(probe(WRITE, 'positions_list'), {}));
+      runOnView(view, () => call(probe(WRITE, 'events_list'), {}));
     expect(
       nextStepOf(
         await on({
@@ -310,7 +303,7 @@ describe('a write without a confirmation', () => {
           addressesServing: () => [],
         })
       )
-    ).toContain('with positions_list (through tools_call_read) before');
+    ).toContain('with events_list (through tools_call_read) before');
     expect(
       nextStepOf(await on({ serves: () => false, addressesServing: () => [] }))
     ).toContain('Read the current state before repeating');
@@ -320,7 +313,7 @@ describe('a write without a confirmation', () => {
 describe('a read', () => {
   it('has no outcome after HTTP 504', async () => {
     serve({ GET: body(504, undefined) });
-    expectRefused(await call('services_list', { location_id: 1 }));
+    expectRefused(await call('appointments_list', { location_id: 1 }));
   });
 
   it('has no outcome when a read-only tool reads with POST', async () => {
@@ -355,7 +348,6 @@ describe('a login', () => {
 describe('a 2xx answer without the created object', () => {
   it.each<[string, Record<string, unknown>]>([
     ['positions_create', CREATE_POSITION],
-    ['services_create', CREATE_SERVICE],
   ])('%s may have saved it', async (tool, args) => {
     serve({ POST: body(200, { success: true, data: null }) });
     const result = await call(tool, args);
@@ -797,6 +789,37 @@ describe('onboarding', () => {
       'Not confirmed: the deletion of IDs [9] may have gone through. Rolling back again is safe: an ID that is already gone counts as deleted.'
     );
     expect(sent).toHaveLength(3);
+  });
+});
+
+describe('the tool to check an unconfirmed write with', () => {
+  const answered = async (userToken: string) => {
+    client = new AltegioClient(
+      {
+        partnerToken: 'synthetic-partner',
+        userToken,
+        apiBase: 'https://api.example.test/api/v1',
+        retryConfig: { maxAttempts: 0 },
+      },
+      dir
+    );
+    serve({ POST: body(502, 'Bad gateway') });
+    const result = await call('positions_create', CREATE_POSITION);
+    expectUnconfirmed(result);
+    return JSON.stringify(result);
+  };
+
+  it('is not named when it refuses the sign-in of this connection', async () => {
+    const text = await answered('old-user-token');
+
+    expect(text).not.toContain('positions_list');
+    expect(text).toContain('Read the current state before repeating the call');
+  });
+
+  it('is named for an Altegio OAuth sign-in', async () => {
+    expect(await answered('ag_at_synthetic')).toContain(
+      'Read the current state with positions_list'
+    );
   });
 });
 

@@ -1,0 +1,109 @@
+/** Team members of a location in API v3. */
+import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
+
+const NO_TEAM_MEMBER =
+  'No such team member at this location: deleted, or the id is wrong.';
+
+export interface V3TeamMember {
+  id: number;
+  name: string;
+  specialization: string;
+  position_id: number | null;
+  online_booking_enabled: boolean;
+  /** Whether the team member is in the work schedule of the location. */
+  is_schedulable: boolean;
+  /** Last working day, `YYYY-MM-DD`; null while employed. */
+  dismissal_date: string | null;
+}
+
+/** One page of the working team members, by id. */
+export function listTeamMembers(
+  client: V3Transport,
+  locationId: number,
+  page: { cursor?: string | undefined; page_size: number }
+): Promise<V3Envelope<V3TeamMember>> {
+  return listV3<V3TeamMember>(
+    client,
+    'listTeamMembers',
+    {
+      path: { location_id: locationId },
+      query: { limit: page.page_size, cursor: page.cursor },
+    },
+    'list team members'
+  );
+}
+
+/** One team member, a dismissed one too. */
+export function getTeamMember(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number
+): Promise<V3TeamMember> {
+  return callV3<V3TeamMember>(
+    client,
+    'getTeamMember',
+    { path: { location_id: locationId, team_member_id: teamMemberId } },
+    'read the team member',
+    { notFound: NO_TEAM_MEMBER }
+  );
+}
+
+/** Remove the link to a service; also succeeds when there is none. */
+export async function unlinkServiceFromTeamMember(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  serviceId: number
+): Promise<void> {
+  await callV3(
+    client,
+    'updateTeamMemberServices',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      // A merge patch keyed by service id: null removes the link.
+      body: { [String(serviceId)]: null },
+    },
+    'unlink the team member from the service',
+    {
+      notFound: NO_TEAM_MEMBER,
+      // Altegio answers both cases alike and names no position.
+      forbidden:
+        'Either the position of the team member fixes their services, and then services are changed for the position in Altegio, or the signed-in user may not edit services of team members. Ask the user which it is; reconnecting does not help.',
+    }
+  );
+}
+
+/** The most days one request for a schedule covers, both ends included. */
+export const MAX_SCHEDULE_DAYS = 92;
+
+export interface V3ScheduleDay {
+  date: string;
+  /** Working hours, `HH:MM` local time of the location; empty is a day off. */
+  intervals: Array<{ from: string; to: string }>;
+}
+
+/**
+ * The working schedule for a range of at most `MAX_SCHEDULE_DAYS`, in date
+ * order. Days the signed-in user may not look back to are left out.
+ */
+export async function getTeamMemberSchedule(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  range: { date_from: string; date_to: string }
+): Promise<V3ScheduleDay[]> {
+  const { days } = await callV3<{ days: V3ScheduleDay[] }>(
+    client,
+    'getTeamMemberSchedule',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      query: { date_from: range.date_from, date_to: range.date_to },
+    },
+    'read the schedule',
+    {
+      notFound:
+        'No such team member at this location, or the signed-in user may not see their schedule.',
+    }
+  );
+  return days;
+}

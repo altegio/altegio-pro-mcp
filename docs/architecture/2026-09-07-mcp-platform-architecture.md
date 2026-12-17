@@ -190,6 +190,19 @@ Tool names, parameters and result fields use the V3 object model (`location`, `t
 - **One failure mapping** (`src/api/http-failure.ts`): our next step first, the API's wording quoted after it, and a 401 worded for the connection — `auth_login` where the view serves it, the MCP client's own sign-in everywhere else. _(2026-12-16: the HTTP status and the API's wording now follow every failure, 401 and 5xx included, and the same facts go to `structuredContent.error` (`src/api/failure.ts`). Only the code that holds the response attaches them, with its real status. A write that Altegio did not confirm carries `error.outcome: "unknown"`, and its next step is to read the current state, not to retry.)_
 - **One guarded read-modify-write** (`src/capabilities/guarded-change.ts`) for a write that replaces a whole record (appointment consumables, a financial transaction, an appointment for a visit product): the confirmation binds a version of what it showed, and the confirmed call refuses when a fresh read has another.
 
+**Addendum (2026-12-16) — the first tools read V3.** `resources_list`, `positions_list`, `service_categories_list`, `team_members_list`, `schedules_get` and `clients_lookup` call V3 and nothing else.
+
+- **One tool, one API.** A tool moves whole. It never falls back to V1: the two answer differently (fields, redaction, paging), and a silent switch would hide a missing scope behind another permission model. A tool stays on an older API when V3 lacks something it returns or writes; `src/tools/v3-tools.ts` names what is missing and when to look again, and `v3-coverage.test.ts` fails when an `available` V3 operation has neither a tool nor an entry there.
+- **An older token never reaches V3.** The registry refuses these tools before the call when the connection has no `ag_at_…` token, after the scope check and before any confirmation; `AltegioClient.apiV3Request` refuses again at the transport.
+- **Operations are data.** `src/api/v3/operations.ts` holds method and path per `operationId`. The adapters and `src/tools/api-mapping.ts` both read it, and the spec test checks every entry against the pinned reference.
+- **Lists keep V3's cursor.** Walking every page to count an exact total would cost a request per 100 rows, so `pagination` has `next_cursor` and no total.
+
+**Addendum (2026-12-17) — services write through V3.** `services_list`, `services_create`, `services_update`, `services_delete` and `services_unlink_team_member` followed, the first writes among them.
+
+- **Minor units stay inside the adapter.** V3 takes `50000` for 500 EUR, `500` for 500 JPY and `500000` for 500 KWD. Tools keep major units with a `currency` next to them, and `src/api/v3/money.ts` converts exactly or refuses. A price is written only after the currency was read in the same call; when it cannot be read, nothing is written.
+- **One tool, one permission model.** `services_unlink_team_member` needs `team_members:write`, the scope of the V3 operation, instead of `services:write`.
+- **What V3 lacks stays on V1.** `services_link_team_member` and `services_update_team_member_link` carry the Bill of Materials, which V3 does not have.
+
 ### D6 — Auth roadmap
 
 | Today                                                                                                                                                                             | After V3 auth (planned Oct 2026)                                                                                                                                                                                                                                                                                                         |

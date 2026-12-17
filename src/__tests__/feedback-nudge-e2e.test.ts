@@ -121,12 +121,12 @@ describe('feedback nudge and report limit, end to end', () => {
     upstreamStatus = 500;
     const toolLog = jest.spyOn(createLogger('tool-calls'), 'info');
     await withServer(async (call) => {
-      const result = await call('team_members_list', { location_id: 4564 });
+      const result = await call('appointments_list', { location_id: 4564 });
       expect(result.isError).toBe(true);
       expect(result.text.endsWith(FEEDBACK_NUDGE)).toBe(true);
     });
     expect(toolLog.mock.calls[0]?.[0]).toMatchObject({
-      tool: 'team_members_list',
+      tool: 'appointments_list',
       error_class: 'upstream_5xx',
       feedback_nudge: true,
     });
@@ -136,10 +136,10 @@ describe('feedback nudge and report limit, end to end', () => {
     upstreamStatus = 404;
     const toolLog = jest.spyOn(createLogger('tool-calls'), 'info');
     await withServer(async (call) => {
-      const notFound = await call('team_members_list', { location_id: 4564 });
+      const notFound = await call('appointments_list', { location_id: 4564 });
       expect(notFound.isError).toBe(true);
       expect(notFound.text).not.toContain('feedback_submit');
-      const invalid = await call('team_members_list', { location_id: 'x' });
+      const invalid = await call('appointments_list', { location_id: 'x' });
       expect(invalid.isError).toBe(true);
       expect(invalid.text).not.toContain('feedback_submit');
     });

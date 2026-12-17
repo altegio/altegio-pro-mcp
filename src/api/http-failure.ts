@@ -13,7 +13,11 @@
  * that opened the connection, so the text sends the user there instead of to
  * a tool the view does not have.
  */
-import { AltegioApiError, AuthenticationError } from '../utils/errors.js';
+import {
+  AltegioApiError,
+  AuthenticationError,
+  LegacySignInError,
+} from '../utils/errors.js';
 import { failureFromBody, failureText } from './failure.js';
 import { servesPasswordLogin } from '../tools/serving-view.js';
 
@@ -35,6 +39,25 @@ export function notSignedIn(action?: string): AuthenticationError {
       ? `Not authenticated. Call auth_login ${action ? `before trying to ${action}` : 'first'}.`
       : `This connection has no Altegio sign-in${action ? ` to ${action}` : ''}. Sign in in your MCP client (connect Altegio in the app this connection runs in), then retry.`
   );
+}
+
+/**
+ * Why `subject` (a tool) refuses the old sign-in: API v3 takes an Altegio
+ * OAuth token only. Password login gives the old one, so where it is served
+ * the way out is another connection.
+ */
+export function legacySignInText(subject: string): string {
+  return (
+    `${subject} works through Altegio API v3, and this connection uses the old Altegio sign-in. Nothing was sent to Altegio. ` +
+    (servesPasswordLogin()
+      ? 'auth_login gives the old sign-in too: connect to the hosted Altegio MCP server through your app instead.'
+      : 'Reconnect Altegio in the app this connection runs in, sign in through the browser, then retry.')
+  );
+}
+
+/** `legacySignInText` as the error the API client and the registry raise. */
+export function legacySignIn(subject = 'This call'): LegacySignInError {
+  return new LegacySignInError(legacySignInText(subject));
 }
 
 /** The error classes a domain throws for each kind of failure. */

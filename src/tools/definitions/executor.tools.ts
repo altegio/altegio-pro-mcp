@@ -47,6 +47,7 @@ const searchOutput = {
           summary: { type: 'string' as const },
           domain: { type: 'string' as const },
           source: { type: 'string' as const },
+          callable_by_executor: { type: 'boolean' as const },
           score: { type: 'number' as const },
           deprecated: { type: 'boolean' as const },
           status: { type: 'string' as const },
@@ -149,7 +150,7 @@ export const searchOperationsTool = defineTool({
     const lines = items.map((hit, index) => {
       const flags = [
         hit.source && !isLiveSource(hit.source)
-          ? `${hit.source} ${hit.status ?? 'preview'}`
+          ? `${hit.source} ${hit.status ?? 'preview'}, not callable through api_call_operation`
           : null,
         hit.deprecated ? 'deprecated' : null,
       ].filter(Boolean);

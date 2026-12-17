@@ -2,7 +2,8 @@
  * Clients use cases — everything the `clients_*` tools actually do.
  *
  * A use case takes the tool's parsed input plus an `AltegioClient`, calls the
- * `ClientsApi` port through the v1 adapter, and returns the text summary next to
+ * `ClientsApi` port through the v1 adapter (the quick lookup reads API v3), and
+ * returns the text summary next to
  * the structured content. The segmentation filter model is canonical here and
  * only becomes the v1 wire dialect inside the adapter.
  *
@@ -15,6 +16,7 @@
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { httpFromClient } from '../../api/altegio-http.js';
 import { V1ClientsAdapter } from '../../api/v1/clients-adapter.js';
+import { listClients } from '../../api/v3/clients.js';
 import type {
   ClientSegmentRow,
   ClientProfilesQuery,
@@ -25,9 +27,14 @@ import type {
   AppointmentOutcome,
 } from '../../api/clients-api.js';
 import { ClientsInputError } from './errors.js';
-import { pageMetadata, windowPagination } from '../../tools/pagination.js';
+import {
+  cursorPagination,
+  pageMetadata,
+  windowPagination,
+} from '../../tools/pagination.js';
 import {
   cardSummary,
+  LOOKUP_FIELDS,
   lookupSummary,
   segmentSummary,
   visitHistorySummary,
@@ -43,7 +50,7 @@ const MAX_PAGE_SIZE = 200;
 const DEFAULT_PAGE_SIZE = 25;
 /** How many rows to spell out in the text summary. */
 const ROWS_IN_SUMMARY = 20;
-/** Matches the lookup endpoint returns when no limit is passed. */
+/** Matches a lookup returns when no limit is passed: a typeahead, not a list. */
 const DEFAULT_LOOKUP_LIMIT = 7;
 
 /**
@@ -318,35 +325,47 @@ export async function lookupClients(
     location_id: number;
     query: string;
     limit?: number;
+    cursor?: string;
     include_contacts?: boolean;
   }
 ) {
-  if (!input.query.trim()) {
+  const query = input.query.trim();
+  if (!query) {
     throw new ClientsInputError(
-      'Pass a non-empty query (a name, part of a phone number, or an email).'
+      'Pass a non-empty query: part of the name, surname or patronymic.'
     );
   }
-  const rows = await adapter(client).lookupClients({
-    location_id: input.location_id,
-    query: input.query.trim(),
-    ...(input.limit ? { limit: input.limit } : {}),
+  const limit = input.limit ?? DEFAULT_LOOKUP_LIMIT;
+  const page = await listClients(client, input.location_id, {
+    query,
+    limit,
+    cursor: input.cursor,
   });
   const includeContacts = input.include_contacts === true;
-  const items = includeContacts
-    ? rows
-    : rows.map((row) => withoutContacts(row));
+  // Built field by field: Altegio sends the whole card, contacts included,
+  // and only what the caller asked for may leave this function.
+  const items = page.data.map((row) => ({
+    id: row.id,
+    name: row.name,
+    surname: row.surname,
+    patronymic: row.patronymic,
+    ...(includeContacts
+      ? {
+          phone: row.phone,
+          redacted_fields: LOOKUP_FIELDS.filter((field) =>
+            row.redacted_fields.includes(field)
+          ),
+        }
+      : {}),
+  }));
   return {
-    text: lookupSummary(rows, { includeContacts }),
+    text: lookupSummary(page, { includeContacts, cursor: input.cursor }),
     structuredContent: {
       location_id: input.location_id,
-      query: input.query.trim(),
+      query,
       contacts_included: includeContacts,
       items,
-      pagination: pageMetadata(
-        { page: 1, page_size: input.limit ?? DEFAULT_LOOKUP_LIMIT },
-        items.length,
-        items.length
-      ),
+      pagination: cursorPagination(limit, page),
     },
   };
 }
