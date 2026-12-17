@@ -41,8 +41,13 @@ const SPEC_PATH = path.join(DOCS_ROOT, 'docs/en/b2b-v1/openapi.yaml');
 const V2_SPEC_PATH = path.join(DOCS_ROOT, 'docs/en/b2b-v2/openapi.yaml');
 /** The V3 spec: a difference from a `spec: 'v3'` mapping fails the test. */
 const V3_SPEC_PATH = path.join(DOCS_ROOT, 'docs/en/b2b-v3/openapi.yaml');
-/** Asked for by name, the specification must be read, not skipped. */
-const SPEC_REQUIRED = Boolean(process.env.ALTEGIO_API_DOCS);
+/**
+ * A specification folder named and present must be read, not skipped. CI
+ * names a folder that does not exist to say that the private specification is
+ * absent; then the test skips, as without the variable.
+ */
+const SPEC_REQUIRED =
+  Boolean(process.env.ALTEGIO_API_DOCS) && fs.existsSync(DOCS_ROOT);
 
 // Resolved OpenAPI spec (all $refs dereferenced)
 interface SpecOperation {
