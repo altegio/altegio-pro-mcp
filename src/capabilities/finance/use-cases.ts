@@ -65,10 +65,13 @@ import {
   type ConfirmationDetail,
   type ConfirmedCall,
 } from '../../tools/confirmation.js';
+import { failureText, type ApiFailure } from '../../api/failure.js';
+import { failureOf } from '../../utils/errors.js';
 import { FinanceInputError, FinanceNotFoundError } from './errors.js';
 import { financeApi, visitsApi } from './ports.js';
 import { CONTACTS_WITHHELD_NOTICE } from '../../tools/contacts.js';
 import { currentRequestSignal } from '../../utils/request-lifecycle.js';
+import { noteWriteOutcomeUnknown } from '../../utils/tool-call-observation.js';
 import { planConfirmed, planForConfirmation } from '../guarded-change.js';
 import {
   pageMetadata,
@@ -85,6 +88,8 @@ export interface FinanceResult {
   text: string;
   structuredContent: unknown;
   isError?: boolean;
+  /** What Altegio answered, when the result is an error. */
+  failure?: ApiFailure;
 }
 
 const api = financeApi;
@@ -665,9 +670,15 @@ export async function addPayment(
   );
   // The route's answer is not proof the payment was kept: the result is what
   // a fresh read of the visit shows.
+  let readBack = true;
+  let readFailure: ApiFailure | undefined;
   let after = await visits
     .getVisit(input.location_id, input.appointment_id)
-    .catch(() => answer);
+    .catch((error: unknown) => {
+      readBack = false;
+      readFailure = failureOf(error);
+      return answer;
+    });
   const known = new Set(before.payments.map((p) => p.id));
   const expectsArrival = paymentMarksArrived(before);
   if (expectsArrival && after.attendance !== 'arrived') {
@@ -691,12 +702,19 @@ export async function addPayment(
   }
   const added = after.payments.filter((p) => !known.has(p.id));
   const answered = answer.payments.filter((p) => !known.has(p.id));
+  if (!readBack && added.length === 0) noteWriteOutcomeUnknown();
+  const notRead =
+    'The payment was sent, but the visit could not be read back, so it may have been recorded. Read the visit with visits_get before trying again.';
   const head =
     added.length > 0
       ? `Recorded ${added.map((p) => `payment ${p.id} (${amountText(p.amount, currency)}, ${p.method})`).join(', ')} on appointment ${after.appointment_id}. Amount due is now ${amountText(after.amount_due, currency)}.`
       : answered.length > 0
         ? `Altegio answered with ${answered.map((p) => `payment ${p.id}`).join(', ')}, but a fresh read of the visit shows no new payment, so it was not kept; amount due is ${amountText(after.amount_due, currency)}. Read the visit with visits_get before trying again.`
-        : `The payment was sent, but the visit shows no new payment; amount due is ${amountText(after.amount_due, currency)}. Read the visit with visits_get before trying again.`;
+        : !readBack
+          ? readFailure
+            ? failureText(notRead, readFailure)
+            : notRead
+          : `The payment was sent, but the visit shows no new payment; amount due is ${amountText(after.amount_due, currency)}. Read the visit with visits_get before trying again.`;
   const arrived =
     added.length > 0 &&
     before.attendance === 'confirmed' &&
@@ -716,7 +734,7 @@ export async function addPayment(
       ...visitStructured(after, currency),
       added_payment_ids: added.map((p) => p.id),
     },
-    ...(added.length === 0 ? { isError: true } : {}),
+    ...(added.length === 0 ? { isError: true, failure: readFailure } : {}),
   };
 }
 
@@ -1472,12 +1490,14 @@ export async function describeTransactionDeletion(
   } catch (error) {
     if (error instanceof FinanceNotFoundError) {
       throw new ConfirmationRefusal(
-        `financial transaction ${input.transaction_id} was not found at location ${input.location_id}; it may be deleted already. Check the id with financial_transactions_list.`
+        `financial transaction ${input.transaction_id} was not found at location ${input.location_id}; it may be deleted already. Check the id with financial_transactions_list.`,
+        { cause: error }
       );
     }
     if (error instanceof FinanceInputError) {
       throw new ConfirmationRefusal(
-        error.message.replace(/^Nothing was changed: /, '')
+        error.message.replace(/^Nothing was changed: /, ''),
+        { cause: error }
       );
     }
     throw error;

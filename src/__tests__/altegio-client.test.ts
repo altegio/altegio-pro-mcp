@@ -87,9 +87,10 @@ describe('AltegioClient', () => {
 
       const result = await client.login('test@example.com', 'wrong-password');
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         success: false,
         error: 'HTTP 401: Unauthorized',
+        failure: { source: 'altegio', http_status: 401, detail: null },
       });
     });
 
@@ -102,14 +103,16 @@ describe('AltegioClient', () => {
 
       (fetch as jest.MockedFunction<typeof fetch>).mockResolvedValueOnce({
         ok: true,
+        status: 200,
         json: async () => mockResponse,
       } as Response);
 
       const result = await client.login('test@example.com', 'wrong-password');
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         success: false,
         error: 'Invalid credentials',
+        failure: { http_status: 200, detail: 'Invalid credentials' },
       });
     });
 
@@ -265,9 +268,13 @@ describe('AltegioClient', () => {
           text: async () => 'nginx gateway timeout',
         } as unknown as Response);
 
-        await expect(client.getCompanies()).rejects.toThrow(
-          /nginx gateway timeout/
-        );
+        // A page a proxy answered with says nothing about the call.
+        const error = await client.getCompanies().catch((e: unknown) => e);
+        expect(error).toMatchObject({
+          statusCode: 500,
+          message: 'Failed to fetch locations (HTTP 500).',
+          failure: { http_status: 500, detail: null },
+        });
       });
 
       it('should throw AltegioApiError when success is false', async () => {

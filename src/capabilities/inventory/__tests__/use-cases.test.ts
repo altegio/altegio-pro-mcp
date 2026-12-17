@@ -3,6 +3,7 @@
  * transport so the wire contract is asserted exactly — which endpoint each
  * call reaches, the wire names it sends, and what comes back to the model.
  */
+import { failureOf } from '../../../utils/errors.js';
 import { clearCurrencyCache } from '../../../api/v1/location-currency.js';
 import { clearTimezoneCache } from '../../analytics/location-timezone.js';
 import { ConfirmationRefusal } from '../../../tools/confirmation.js';
@@ -1028,6 +1029,11 @@ describe('deleteDocument', () => {
     }).catch((e) => e);
     expect(error).toBeInstanceOf(InventoryNotFoundError);
     expect(error.message).toMatch(/^Nothing was deleted/);
+    for (const stopped of [refusal, error])
+      expect(failureOf(stopped)).toMatchObject({
+        http_status: 404,
+        detail: 'Not found',
+      });
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 });

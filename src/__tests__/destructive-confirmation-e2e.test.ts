@@ -498,6 +498,7 @@ describe('destructive confirmation — host that declares elicitation and never 
         next_step: expect.stringMatching(
           /Ask the user.*tools_call_destructive.*team_members_delete/
         ),
+        error: expect.objectContaining({ source: 'server', http_status: null }),
       });
       expect(lines).toEqual([
         expect.objectContaining({

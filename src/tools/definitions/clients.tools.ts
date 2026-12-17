@@ -463,6 +463,7 @@ export const clientsUpdateTool = defineTool({
       text: result.text,
       structuredContent: result.structuredContent,
       ...(result.nothingConfirmed ? { isError: true } : {}),
+      ...(result.failure ? { failure: result.failure } : {}),
       nextStep: result.customFieldsUnconfirmed
         ? callToolInstruction(
             'api_call_operation',
@@ -610,6 +611,7 @@ export const clientsDeleteTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'clients_lookup',
   input: z.object({
     location_id: locationId,
     client_id: z

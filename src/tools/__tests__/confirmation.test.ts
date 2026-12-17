@@ -15,6 +15,12 @@ import {
   type ConfirmationSpec,
 } from '../confirmation.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
+import {
+  failureFromBody,
+  failureText,
+  withFailure,
+} from '../../api/failure.js';
+import { AltegioApiError } from '../../utils/errors.js';
 
 const client = {} as AltegioClient;
 
@@ -616,6 +622,35 @@ describe('confirmation detail', () => {
     expect(result?.isError).toBe(true);
     expect(result?.content[0]).toMatchObject({
       text: 'Nothing was changed: the list already matches.',
+    });
+  });
+
+  it('passes on what Altegio answered when its refusal stops the call', async () => {
+    const failure = failureFromBody(422, { meta: { message: 'Bad unit' } });
+    const cause = withFailure(
+      new AltegioApiError(
+        failureText(
+          'The API refused to read product 5. Check the id.',
+          failure
+        ),
+        422
+      ),
+      failure
+    );
+    const result = await requireConfirmation({
+      toolName: 'clients_delete',
+      args: ARGS,
+      prepared: withDetail(async () => {
+        throw new ConfirmationRefusal(cause.message, { cause });
+      }),
+      client,
+      runtime: runtime({ supportsElicitation: () => true }),
+    });
+    expect(result?.isError).toBe(true);
+    expect(result?.content[0]!.text).toMatch(/HTTP 422.*Bad unit/);
+    expect(result?.structuredContent).toEqual({
+      next_step: 'The API refused to read product 5. Check the id.',
+      error: failure,
     });
   });
 

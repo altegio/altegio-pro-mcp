@@ -15,6 +15,30 @@ is declared stable.
   connection of a plugin from one added by hand. The value is reduced to
   `[A-Za-z0-9._-]`, at most 64 characters, like the other client tokens.
 
+### Changed — errors carry Altegio's answer, and say when a write may be saved
+
+- Every failed result carries `structuredContent.error`: `source`,
+  `http_status`, `code`, `detail`, field `errors`, `request_id` and
+  `retry_after`. The text starts with the HTTP status and quotes Altegio's own
+  message as data, also after a 401 and a 5xx, where it used to be dropped. A
+  refusal of this server has `source: "server"` and a `null` status.
+- A write Altegio did not confirm — a timeout, a dropped connection, a 5xx, or
+  a success answer that is empty, unreadable or lacks the created object, or a
+  saved step followed by a failed one in the same call — is
+  reported with `error.outcome: "unknown"`. Text and `next_step` say to read the
+  current state before repeating the call, instead of "retry in a moment".
+  Fourteen write tools name the tool to check with. Onboarding keeps its own
+  instruction to stop and reconcile.
+- Results that looked like a success are errors now: `team_members_link_services`
+  when at least one service was not linked, and `auth_login` when Altegio
+  refused the login. `auth_login` no longer returns the string `error`; read
+  `structuredContent.error.detail`.
+- `products_create`, `inventory_update_document` and
+  `team_members_link_services` list a step that may have been saved as
+  `Not confirmed`, apart from the steps Altegio refused.
+- A response that is not JSON, such as a proxy's page, is no longer quoted as
+  Altegio's message. Onboarding logs only the class and the status of an error.
+
 ### Added — edit a client card (`clients_update`)
 
 - `clients_update` changes one client card: name, surname, patronymic, phone,

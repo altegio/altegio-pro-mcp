@@ -241,6 +241,7 @@ it('refuses a multi-day summary and a returned date mismatch instead of inventin
     next_step: expect.stringMatching(
       /equal date_from and date_to.*Call analytics_get_daily_summary/
     ),
+    error: expect.objectContaining({ source: 'server', http_status: null }),
   });
   expect(requests).toHaveLength(0);
   const mismatch = await analyticsGetDailySummaryTool.createHandler(fake)({
@@ -250,7 +251,10 @@ it('refuses a multi-day summary and a returned date mismatch instead of inventin
   });
   expect(mismatch.isError).toBe(true);
   expect(mismatch.content[0]?.text).toContain('returned a different day');
-  expect(mismatch.structuredContent).toEqual({ next_step: null });
+  expect(mismatch.structuredContent).toMatchObject({
+    next_step: null,
+    error: { source: 'server' },
+  });
 });
 
 it('forwards appointment analytics filters without dropping false or confusing appointment and creation dates', async () => {
