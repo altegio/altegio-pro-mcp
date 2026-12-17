@@ -326,7 +326,7 @@ export function renderCoverage(): string {
     '## Hard limits',
     '',
     '- At most 365 days per call.',
-    '- There is no ad-hoc report builder: the curated tools give their stable tables, any other table is computed in code from tool rows, and a complete statutory cash-flow statement remains unavailable.',
+    '- This server has no ad-hoc report builder: the curated tools give their stable tables; any other table comes from the Altegio Analytics tools when they are in the session and is otherwise computed in code from tool rows. A complete statutory cash-flow statement is not available here.',
     '- Everything is scoped to one location; there is no chain-wide roll-up, and amounts in different currencies are never added.',
     '',
   ].join('\n');

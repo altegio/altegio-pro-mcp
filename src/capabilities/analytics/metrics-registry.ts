@@ -141,6 +141,34 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     rule: 'Signed inflow plus outflow by transaction day, not an account balance; transfers between accounts and cancelled transactions are not counted.',
     tool: 'analytics_get_cash_flow_breakdown',
   },
+  {
+    key: 'retention_percent',
+    name: 'Client retention',
+    definition:
+      'Per team member and for the location: clients_eligible_for_return_count is the clients who came in the lost_threshold_days days before the period start, the threshold the report states, clients_returned_count is how many of them came again in the period, and retention_percent is returned over eligible. It is not a came-back-within-N-days rate. service_id restricts the report to one service. Team-member rows are matched to a current team-member id by name and position only, and the totals row counts unique clients, so the rows need not add up to it.',
+    formula: 'clients_returned_count / clients_eligible_for_return_count × 100',
+    field: 'totals.retention_percent',
+    rule: 'Of the clients who came in the lost_threshold_days days before the period, the share who came again in the period; not a came-back-within-N-days rate.',
+    tool: 'analytics_get_client_retention',
+  },
+  {
+    key: 'team_member_revenue',
+    name: 'Team-member revenue',
+    definition:
+      'One current team member’s services of arrived appointments plus the products they sold, with client-account payments added. A deleted team member, and one dismissed before the period start, is missing from the rows, while their past appointments keep their team_member_id. services_revenue matches the arrived appointments’ services[].cost of appointments_list for that team_member_id. totals.revenue is the report’s total without client-account payments, so the rows need not add up to it. services_rendered_count counts a group event once, products_count counts sale lines, not units, and worked_hours is the arrived appointment time that starts inside the schedule, not hours worked.',
+    field: 'items[].revenue',
+    rule: 'Arrived services and products of one current team member, client-account payments added; deleted ones and ones dismissed before the period are missing.',
+    tool: 'analytics_get_team_member_sales',
+  },
+  {
+    key: 'team_member_sales_total_revenue',
+    name: 'Team-member sales total revenue',
+    definition:
+      'The total revenue of the sales-by-team-member report. Unlike items[].revenue it does not add client-account payments, and the rows also leave out deleted team members and those dismissed before the period start, so the rows need not add up to it.',
+    field: 'totals.revenue',
+    rule: 'The report’s total without client-account payments, which items[].revenue adds, so the items need not add up to it.',
+    tool: 'analytics_get_team_member_sales',
+  },
 
   {
     key: 'revenue_total',
@@ -345,7 +373,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     key: 'attendance_rate_percent',
     name: 'Attendance rate',
     definition:
-      'Share of appointments the client actually attended, the inverse of the no-show share. The visit_status breakdown counts non-deleted appointments only, so it has no cancelled slice.',
+      'Share of appointments the client actually attended: the arrived slice of the visit_status breakdown, whose base is every non-deleted appointment of the period in any visit status, waiting and confirmed included, rounded to 0.1. It equals 100 minus the no-show share only when the split has no waiting, confirmed or other slice. The breakdown counts non-deleted appointments only, so it has no cancelled slice.',
     field: 'breakdown[].share_percent',
     rule: 'Each slice’s share of its split; in the visit-status split, which counts non-deleted appointments only, the arrived slice is the attendance rate.',
     tool: 'analytics_get_appointments_breakdown',
@@ -388,6 +416,24 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     field: 'buckets[].booked_hours',
     rule: 'Union of non-cancelled appointments in any visit status, no-shows included, and group events, inside scheduled time and capped at it.',
     tool: 'analytics_get_capacity_heatmap',
+  },
+  {
+    key: 'leakage_observed_count',
+    name: 'Revenue leakage appointment count',
+    definition:
+      'Appointments of the period in each category, after the team-member, service and visit-status filters. no_show_appointments and cancelled_appointments (deleted) count by visit status; completed_but_not_marked_paid counts arrived appointments whose paid-in-full flag is off, partly paid ones included; discounts counts appointments in any status with a service line charged below its pre-reduction price. The appointment list is read with deleted appointments, at most 10 pages of 300, so the counts are complete only when coverage.complete is true.',
+    field: 'categories[].observed_count',
+    rule: 'Appointments per category, of at most 3,000 read; completed_but_not_marked_paid is arrived ones not marked paid in full. Complete only if coverage.complete.',
+    tool: 'analytics_get_revenue_leakage',
+  },
+  {
+    key: 'leakage_estimated_opportunity_amount',
+    name: 'Revenue leakage estimated amount',
+    definition:
+      'An estimate, not recognized revenue. For the appointment categories it is the sum of the final booked service-line prices of the category’s appointments, only the lines that match a service or category filter; for completed_but_not_marked_paid that is the full value of those appointments, not the unpaid part, because the appointment list has no outstanding balance. For scheduled_but_unbooked_capacity it is the scheduled hours left unbooked times the revenue per completed booked hour. The discounts category reports observed_amount instead, and the categories overlap, so they are never added together.',
+    field: 'categories[].estimated_opportunity_amount',
+    rule: 'Estimate, not revenue: booked prices of the category’s appointments, the full value for unpaid ones, not the debt; capacity: idle hours × revenue per hour.',
+    tool: 'analytics_get_revenue_leakage',
   },
   {
     key: 'days_of_cover',
@@ -469,18 +515,18 @@ export const COVERAGE_GAPS: readonly {
       'analytics_get_service_mix_trend attributes a visit’s service value to its resource when one resource type is assigned and keeps the rest unattributed; analytics_get_client_service_penetration counts every assigned resource for client adoption and returns cross-sell candidates. Both treat resource assignment as an operational proxy. For cash-basis client ranking use analytics_get_client_payer_cohorts.',
   },
   {
-    topic: 'The report builder (custom and template report tables)',
+    topic: 'Report-builder tables (custom and template) through this server',
     reason:
-      'The Analytics Constructor is not switched on for Altegio: its report-data API fails for every report, and the one endpoint that answers ignores the requested period, so any table it produced would be all-time data under the wrong label.',
+      'This server has no report-builder tools: the report-data API they called fails for every report, and the one endpoint that answers ignores the requested period.',
     alternative:
-      'Use the stable curated reports, including the profit-and-loss statement, capacity heatmap, leakage analysis, team-member × service matrix and inventory reorder risks; use the metric tools for other supported questions.',
+      'Altegio’s report builder is served by a separate MCP server, Altegio Analytics, for locations where it is enabled. When its tools (run_analytics_query) are in the session, use them for a table the curated reports lack and say which server each number came from. Otherwise use the stable curated reports, including the profit-and-loss statement, capacity heatmap, leakage analysis, team-member × service matrix and inventory reorder risks, and the metric tools for other supported questions.',
   },
   {
     topic: 'Custom report dimensions outside the curated stable reports',
     reason:
-      'The ad-hoc Analytics Constructor is switched off and its available data route ignores requested periods.',
+      'This server has no ad-hoc report tools: the report-builder data route they used ignores requested periods.',
     alternative:
-      'Use analytics_get_client_sales, analytics_get_service_profitability, analytics_get_team_member_sales or analytics_get_team_member_service_matrix when their fixed dimensions fit; otherwise compute the dimension in code from tool rows that carry it, joined on the shared ids in altegio://analytics/data-model, and name the gap only when no tool returns it.',
+      'When the Altegio Analytics tools (run_analytics_query) are in the session, use them for a dimension the curated reports do not have and say which server each number came from. Otherwise use analytics_get_client_sales, analytics_get_service_profitability, analytics_get_team_member_sales or analytics_get_team_member_service_matrix when their fixed dimensions fit; otherwise compute the dimension in code from tool rows that carry it, joined on the shared ids in altegio://analytics/data-model, and name the gap only when no tool returns it.',
   },
   {
     topic: 'Team member dynamics over time',
