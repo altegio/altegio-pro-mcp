@@ -306,6 +306,8 @@ export interface ErrorHandlingOptions {
   readOnly?: boolean;
   /** The read-only tool that shows whether a write was saved, if usable. */
   verifyWith?: () => string | undefined;
+  /** The argument that makes that tool show what was written. */
+  verifyArgument?: string;
   /**
    * The handler words a write Altegio did not confirm itself: its text, its
    * next step and whether the result is an error all stay as they are.
@@ -314,11 +316,17 @@ export interface ErrorHandlingOptions {
 }
 
 /** What to do after a write that may have been saved: look before repeating. */
-function unconfirmedInstruction(verifyWith?: string): string {
-  const check = verifyWith && reachableTool(verifyWith);
+function unconfirmedInstruction(
+  verifyWith?: string,
+  argument?: string
+): string {
+  const tool = verifyWith && reachableTool(verifyWith);
+  const check = tool
+    ? `with ${tool}${argument ? `, passing ${argument},` : ''} `
+    : '';
   return (
     'Altegio did not confirm the change: it may have been saved. ' +
-    `Read the current state ${check ? `with ${check} ` : ''}before repeating the call; ` +
+    `Read the current state ${check}before repeating the call; ` +
     'a blind repeat may create a duplicate.'
   );
 }
@@ -371,7 +379,8 @@ export async function withErrorHandling(
   fn: () => Promise<PendingToolResult>,
   options: ErrorHandlingOptions = {}
 ): Promise<ToolResult> {
-  const instruction = () => unconfirmedInstruction(options.verifyWith?.());
+  const instruction = () =>
+    unconfirmedInstruction(options.verifyWith?.(), options.verifyArgument);
   const unknownBefore = unknownWriteCount();
   const mayBeSaved = openWriteStep();
   try {

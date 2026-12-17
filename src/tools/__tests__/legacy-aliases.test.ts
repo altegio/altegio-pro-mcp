@@ -118,9 +118,6 @@ describe('legacy tool aliases', () => {
   });
 
   it('turns a former 0/1 flag into the boolean the replacement takes', () => {
-    expect(translateLegacyArguments('list_locations', { my: 1 })).toEqual({
-      managed_only: true,
-    });
     expect(
       translateLegacyArguments('update_staff', { hidden: '0', fired: 1 })
     ).toEqual({ hidden_from_online_booking: false, dismissed: true });

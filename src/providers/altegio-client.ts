@@ -949,7 +949,7 @@ export class AltegioClient implements AltegioTransport {
       response,
       'fetch locations'
     );
-    // Confine `locations_list` to the declared company scope: a request scoped
+    // Confine the list to the declared company scope: a request scoped
     // via `X-Altegio-Company-Id` only ever sees its own locations, so a shared
     // user token cannot enumerate the other locations it happens to reach.
     // Without a declared scope, the upstream my=1 filter still applies.

@@ -182,6 +182,27 @@ export async function listV3<T>(
   };
 }
 
+/**
+ * Read a list API v3 never pages: its answer has the rows and nothing else.
+ * One without them is an error, as in `listV3`.
+ */
+export async function listUnpagedV3<T>(
+  client: V3Transport,
+  op: V3OperationId,
+  call: V3Call,
+  context: string
+): Promise<T[]> {
+  const { response, body } = await exchange(
+    client,
+    V3_OPERATIONS[op],
+    call,
+    context
+  );
+  const rows = (body as { data?: unknown } | null | undefined)?.data;
+  if (!Array.isArray(rows)) throw unusable(response, context);
+  return rows as T[];
+}
+
 const FULL_WALK_PAGE_SIZE = 100;
 const FULL_WALK_MAX_PAGES = 50;
 

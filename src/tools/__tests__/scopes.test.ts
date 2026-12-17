@@ -341,6 +341,33 @@ describe('checkToolScopes', () => {
   });
 });
 
+describe('a consent without a location', () => {
+  const refusal = (toolName: string, consentHasNoLocation?: boolean) =>
+    JSON.stringify(
+      checkToolScopes({
+        toolName,
+        required: requiredScopesFor(toolName),
+        granted: parseScopes('chain_clients:read')!,
+        consentHasNoLocation,
+      })
+    );
+
+  it('is named as the reason a location scope is missing', () => {
+    expect(refusal('locations_list', true)).toContain('covers no location');
+  });
+
+  it('is not the reason a chain scope is missing', () => {
+    expect(refusal('memberships_list_types', true)).not.toContain(
+      'covers no location'
+    );
+  });
+
+  it('is not claimed of a consent with locations, or of no consent', () => {
+    expect(refusal('locations_list', false)).not.toContain('no location');
+    expect(refusal('locations_list')).not.toContain('no location');
+  });
+});
+
 /**
  * The vocabulary the OAuth proxy really sends.
  *

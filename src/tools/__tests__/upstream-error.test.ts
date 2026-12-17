@@ -225,7 +225,6 @@ describe('structuredContent.error', () => {
   it('names the real status of a 200 that says it failed', async () => {
     answer(200, { success: false, data: null, meta: { message: 'Refused' } });
     for (const [name, args] of [
-      ['locations_list', {}],
       ['inventory_list', { location_id: 1 }],
       ['events_list_services', { location_id: 1 }],
       ['events_get', { location_id: 1, event_id: 2 }],

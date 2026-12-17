@@ -208,6 +208,8 @@ Tool names, parameters and result fields use the V3 object model (`location`, `t
 - **Nothing found is an error, not a success.** V3 answers 404 both to a repeated deletion and to a caller who may not see the object, so a tool never reports such a call as done.
 - **What V3 cannot write leaves the tool.** A retired argument names its replacement or the place in Altegio to change it; the tool does not call V1 for the rest.
 
+**Addendum (2026-12-17) — `locations_list` reads the consent.** The list is `GET /oauth/accessible-resources`, the same answer the transport confines every call by, so the tool cannot name a location outside the consent. A call there can still be refused: permissions are granted per location, and API v3 asks for an active licence. It is never paged by Altegio; the tool pages it locally, with an exact total. Details of one location are a separate read by `location_id`. With this the move of D5 is done for locations, team members, positions, service categories, resources, the work schedule and client lookup; what stays on an older API is listed with its reason in `src/tools/v3-tools.ts`.
+
 ### D6 — Auth roadmap
 
 | Today                                                                                                                                                                             | After V3 auth (planned Oct 2026)                                                                                                                                                                                                                                                                                                         |

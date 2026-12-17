@@ -176,7 +176,10 @@ describe('sessionless tool calls, end to end', () => {
             jsonrpc: '2.0',
             id: 1,
             method: 'tools/call',
-            params: { name: 'locations_list', arguments: { page_size: 1 } },
+            params: {
+              name: 'settings_get_appointment_calendar',
+              arguments: { location_id: LOCATION },
+            },
           }),
         })
       );
@@ -184,7 +187,7 @@ describe('sessionless tool calls, end to end', () => {
       expect(upstreamCalls).toBe(2);
       const [fields] = toolLog.mock.calls.at(-1)!;
       expect(fields).toMatchObject({
-        tool: 'locations_list',
+        tool: 'settings_get_appointment_calendar',
         outcome: 'success',
         upstream_retries: 1,
       });
@@ -224,8 +227,8 @@ describe('sessionless tool calls, end to end', () => {
             id: 1,
             method: 'tools/call',
             params: {
-              name: 'list_locations',
-              arguments: { page_size: 1 },
+              name: 'get_appointments',
+              arguments: { location_id: LOCATION, start_date: '2026-10-01' },
             },
           }),
         })
@@ -233,13 +236,13 @@ describe('sessionless tool calls, end to end', () => {
       expect(result.isError).toBe(true);
       const [fields] = toolLog.mock.calls.at(-1)!;
       expect(fields).toMatchObject({
-        tool: 'locations_list',
-        alias: 'list_locations',
+        tool: 'appointments_list',
+        alias: 'get_appointments',
         outcome: 'error',
         error_class: 'upstream_5xx',
         upstream_status: 502,
       });
-      expect(JSON.stringify(fields)).not.toContain('page_size');
+      expect(JSON.stringify(fields)).not.toContain('2026-10-01');
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve()))

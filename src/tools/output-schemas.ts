@@ -68,14 +68,33 @@ export const currentUserOutput = entitySchema(
 
 // ========== Lists (GET) ==========
 
-export const companiesOutput = listSchema(
-  { id: idProp, title: strProp, address: strProp, phone: strProp },
-  ['id']
-);
-
-export const companyEntityOutput = entitySchema(
-  { id: idProp, title: strProp, city: strProp, address: strProp },
-  ['id']
+/**
+ * The list returns `id`, `name` and `main_chain_id`; a read by `location_id`
+ * returns the rest, and no `main_chain_id`.
+ */
+export const locationsOutput = listSchema(
+  {
+    id: idProp,
+    name: strProp,
+    main_chain_id: nullableNumProp,
+    description: {
+      ...nullableStrProp,
+      description: 'HTML, cut when long: do not send it back.',
+    },
+    address: nullableStrProp,
+    coordinates: {
+      type: ['object', 'null'] as const,
+      properties: { latitude: numProp, longitude: numProp },
+    },
+    phones: { type: 'array' as const, items: strProp },
+    site: nullableStrProp,
+    timezone: strProp,
+    currency: strProp,
+    country_code: strProp,
+    city_id: numProp,
+    business_type_id: nullableNumProp,
+  },
+  ['id', 'name']
 );
 
 export const locationUpdateOutput = entitySchema(

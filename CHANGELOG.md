@@ -15,6 +15,32 @@ is declared stable.
   connection of a plugin from one added by hand. The value is reduced to
   `[A-Za-z0-9._-]`, at most 64 characters, like the other client tokens.
 
+### Changed — `locations_list` works through API v3 (breaking)
+
+`locations_list` reads the locations of the Altegio consent this connection was
+given, and nothing else. It needs the same sign-in as the tools below: an older
+user token, such as the one `auth_login` stores in local stdio, is refused
+before anything is sent. After a password login, ask the user for the
+`location_id`.
+
+- **The list** returns `id`, `name` and `main_chain_id` of each location, still
+  by page, now with an exact `total`. `name` replaces `title`. `address` and
+  `phone` are no longer in the list.
+- **`location_id`** is new: it reads one location with its `address`, `phones`,
+  `site`, `description`, `coordinates`, `timezone`, `currency`, `country_code`,
+  `city_id` and `business_type_id`. A long description is cut, and the answer
+  says not to write it back. The hosted server refuses a location outside the
+  consent before anything is sent.
+- **`managed_only`** is retired, along with `my` of the former
+  `list_locations`: the list never goes beyond the consent. `managed_only: true`
+  and `my: 1` from a cached tool list are still accepted and change nothing; any
+  other value is refused with a hint.
+- A connection whose consent covers no location is told to reconnect and choose
+  at least one, instead of getting an empty list.
+- A `locations_update` whose answer was lost now points to `locations_list` with
+  `location_id`: the list alone does not show what to check. A financial
+  transaction stopped by an unknown time zone says to check it in Altegio.
+
 ### Changed — services work through API v3 (breaking)
 
 `services_list`, `services_create`, `services_update`, `services_delete` and

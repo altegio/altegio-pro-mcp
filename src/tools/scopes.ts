@@ -701,7 +701,8 @@ function formatGranted(granted: ReadonlySet<string>): string {
 export function scopeRefusalMessage(
   toolName: string,
   missing: readonly ToolScope[],
-  granted: ReadonlySet<string>
+  granted: ReadonlySet<string>,
+  noLocations = false
 ): string {
   const plural = missing.length === 1 ? '' : 's';
   return [
@@ -709,6 +710,12 @@ export function scopeRefusalMessage(
     ``,
     `Missing permission${plural}: ${missing.join(', ')}.`,
     `This connection currently has: ${formatGranted(granted)}.`,
+    ...(noLocations
+      ? [
+          `The Altegio consent of this connection covers no location: when ` +
+            `reconnecting, the person has to choose at least one.`,
+        ]
+      : []),
     ``,
     `Do not retry — the answer will not change within this session, and this ` +
       `server cannot ask for a wider token. To get the operation done, the ` +
@@ -753,6 +760,8 @@ export function checkToolScopes(options: {
   readonly required: readonly ToolScope[];
   /** Granted scopes, or `undefined` when the caller declared none. */
   readonly granted: ReadonlySet<string> | undefined;
+  /** The Altegio consent names no location, so it has no location scope. */
+  readonly consentHasNoLocation?: boolean;
 }): ToolResult | undefined {
   const { toolName, required, granted } = options;
   if (granted === undefined || required.length === 0) return undefined;
@@ -767,16 +776,20 @@ export function checkToolScopes(options: {
 
   const missing = missingScopes(granted, required);
   if (missing.length === 0) return undefined;
+  // A chain scope is missing for its own reason, whatever the locations.
+  const noLocations =
+    options.consentHasNoLocation === true &&
+    missing.some((scope) => !scope.startsWith('chain_'));
 
   return {
     content: [
       {
         type: 'text' as const,
-        text: scopeRefusalMessage(toolName, missing, granted),
+        text: scopeRefusalMessage(toolName, missing, granted, noLocations),
       },
     ],
     structuredContent: {
-      next_step: `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')} and reconnect before calling ${toolName} again.`,
+      next_step: `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')}${noLocations ? ', choose at least one location' : ''} and reconnect before calling ${toolName} again.`,
     },
     isError: true,
   };

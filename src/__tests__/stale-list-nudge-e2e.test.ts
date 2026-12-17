@@ -136,7 +136,8 @@ describe('stale-list nudge, end to end', () => {
   it('adds nothing to a listed tool or to a call through the dispatcher', async () => {
     const toolLog = jest.spyOn(createLogger('tool-calls'), 'info');
     await withServer(async (call) => {
-      const listed = await call('locations_list', {});
+      const listed = await call('appointments_list', { location_id: 4564 });
+      expect(listed.isError).toBeFalsy();
       expect(listed.text).not.toContain(STALE);
       const dispatched = await call('tools_call_read', {
         tool: 'booking_forms_list',

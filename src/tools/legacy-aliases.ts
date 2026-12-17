@@ -112,10 +112,6 @@ const PERIOD: readonly ArgumentRename[] = [
 const APPOINTMENT: readonly ArgumentRename[] = [
   ['record_id', 'appointment_id'],
 ];
-const LOCATIONS_LIST: readonly ArgumentRename[] = [
-  ['my', 'managed_only', flag],
-  ...PAGE,
-];
 
 /**
  * Per former name: the argument names its cached schema used, mapped to the
@@ -127,8 +123,8 @@ const LOCATIONS_LIST: readonly ArgumentRename[] = [
 export const LEGACY_ARGUMENT_RENAMES: Readonly<
   Record<string, readonly ArgumentRename[]>
 > = Object.freeze({
-  list_locations: LOCATIONS_LIST,
-  companies_list: LOCATIONS_LIST,
+  list_locations: PAGE,
+  companies_list: PAGE,
   update_location: LOCATION,
   diagnose_location_access: LOCATION,
   get_positions: [...LOCATION, ...PAGE],

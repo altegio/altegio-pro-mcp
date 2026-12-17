@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 395,
-  "curatedCount": 158,
+  "curatedCount": 160,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -59,7 +59,7 @@
     },
     {
       "domain": "auth",
-      "operations": 8
+      "operations": 7
     },
     {
       "domain": "bills_of_materials",
@@ -111,7 +111,7 @@
     },
     {
       "domain": "locations",
-      "operations": 10
+      "operations": 11
     },
     {
       "domain": "loyalty",
@@ -10893,7 +10893,8 @@
           "address",
           "timezone_name"
         ],
-        "write_allowed": false
+        "write_allowed": false,
+        "notes": "The curated tool reads API v3 (`listAccessibleResources`, `getLocation`).\n"
       }
     },
     {
@@ -56169,6 +56170,20 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "locations",
+        "tier": "core",
+        "facets": [
+          "ops",
+          "catalog",
+          "finance",
+          "marketing",
+          "onboarding"
+        ],
+        "tool_name": "locations_list",
+        "write_allowed": false,
+        "notes": "The curated tool reads one location by location_id."
       }
     },
     {
@@ -69764,7 +69779,7 @@
       "tags": [
         "Authorization"
       ],
-      "domain": "auth",
+      "domain": "locations",
       "deprecated": false,
       "status": "available",
       "security": {
@@ -69845,6 +69860,19 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "locations",
+        "tier": "core",
+        "facets": [
+          "ops",
+          "catalog",
+          "finance",
+          "marketing",
+          "onboarding"
+        ],
+        "tool_name": "locations_list",
+        "write_allowed": false
       }
     },
     {

@@ -26,12 +26,12 @@ the path from the developers specification.
 
 - All V1 location list and single-location reads enforce `my=1`, including
   calls through the universal executor and legacy URL aliases. The filter is
-  server policy, not a caller-controlled option. `locations_list` still accepts
-  the deprecated `managed_only` flag for compatibility, but neither value can
-  disable the filter; its advertised default is now `true`.
-- `locations_list` with a declared `X-Altegio-Company-Id` scope resolves those
-  exact location IDs. It does not depend on `GET /locations?my=1`, which may be
-  empty for per-request application credentials. Pagination is one-based.
+  server policy, not a caller-controlled option. `locations_list` no longer
+  reads V1: it lists the locations of the Altegio consent through API v3.
+- The V1 location list, which still resolves time zones for analytics, reads
+  the exact location IDs of a declared `X-Altegio-Company-Id` scope. It does not
+  depend on `GET /locations?my=1`, which may be empty for per-request
+  application credentials. Pagination is one-based.
 - Service creation through V1, which only the onboarding wizard still uses,
   defaults `active` to `1`. `services_list`, `services_create`,
   `services_update`, `services_delete` and `services_unlink_team_member` work
