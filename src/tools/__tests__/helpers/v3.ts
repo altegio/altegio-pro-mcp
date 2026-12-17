@@ -122,7 +122,8 @@ export async function withV3Client<T>(
     if (!reply) {
       throw new Error(`No reply for ${init?.method ?? 'GET'} ${String(url)}`);
     }
-    if (reply instanceof Error) throw reply;
+    // Under Jest a DOMException, such as a timeout, is no `Error` of this realm.
+    if (reply instanceof Error || reply instanceof DOMException) throw reply;
     return responseOf(reply);
   }) as typeof fetch;
   const run = () =>
@@ -174,7 +175,7 @@ function addressOf({ operationId, path }: ApiMapping): RegExp {
 }
 
 /** Fail when a request is not one the tool's v3 bindings declare. */
-function assertBound(
+export function assertBound(
   tool: string,
   sent: readonly SentRequest[],
   mappings: readonly ApiMapping[]
@@ -207,6 +208,13 @@ function assertBound(
   }
 }
 
+/** Every binding the tool declares. */
+export function bindingsOf(tool: string): ApiMapping[] {
+  return allApiMappings()
+    .filter(([bound]) => bound === tool)
+    .map(([, mapping]) => mapping);
+}
+
 /**
  * Call `tool` as the registry does, answering its requests with `replies`.
  * Every request has to be one the tool's bindings declare.
@@ -223,13 +231,6 @@ export async function callV3Tool(
     (client) => tool.createHandler(client)(args),
     options
   );
-  assertBound(
-    name,
-    answer.sent,
-    options.mappings ??
-      allApiMappings()
-        .filter(([bound]) => bound === name)
-        .map(([, mapping]) => mapping)
-  );
+  assertBound(name, answer.sent, options.mappings ?? bindingsOf(name));
   return answer;
 }

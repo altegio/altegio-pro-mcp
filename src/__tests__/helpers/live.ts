@@ -11,12 +11,26 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { AltegioClient } from '../../providers/altegio-client.js';
 import { httpFromClient } from '../../api/altegio-http.js';
+import { isOauthAccessToken } from '../../auth/oauth-access.js';
 import { registerTools } from '../../tools/registry.js';
 import { CONFIRMATION_TOKEN_ARG } from '../../tools/confirmation.js';
 import { ALL_TOOLS_FACET } from '../../tools/facets.js';
 
 export const LIVE = process.env.ALTEGIO_E2E === '1';
 export const describeLive = LIVE ? describe : describe.skip;
+
+/**
+ * `it` for a step on a tool of API v3, which takes an Altegio OAuth token
+ * only. With an older `ALTEGIO_USER_TOKEN` it is skipped and says why.
+ */
+export const itOnV3: (
+  name: string,
+  fn: () => Promise<void>,
+  timeoutMs?: number
+) => void = isOauthAccessToken(process.env.ALTEGIO_USER_TOKEN)
+  ? it
+  : (name, fn, timeoutMs) =>
+      it.skip(`${name} (needs an ag_at_ ALTEGIO_USER_TOKEN)`, fn, timeoutMs);
 
 const CREDENTIALS_DIR = process.env.CREDENTIALS_DIR ?? '/tmp/altegio-mcp-live';
 

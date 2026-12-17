@@ -1,8 +1,8 @@
 # V1 API contract notes
 
-This document records API behavior that materially affects safe location
-management. Curated MCP tools use public B2B V1 only; internal V2 endpoints are
-not used.
+This document records V1 behavior that materially affects safe location
+management. It covers what still calls V1: the tools that work through V2 or V3
+are named in `src/tools/api-mapping.ts`, and the V3 ones also in the README.
 
 ## Canonical URLs
 
@@ -38,10 +38,9 @@ the path from the developers specification.
   through API v3.
 - Appointment output preserves staff, client, service lines, totals and raw
   attendance/confirmation fields while also projecting a canonical visit status.
-- `locations_update` performs a read-back and reports fields as verified or
-  unconfirmed; it never claims success from the PUT response alone.
 - Public V1 destructive tools use the exact documented entity endpoint for
-  clients, service categories, booking forms, and location users. User removal
+  booking forms and location users; clients and service categories are deleted
+  through V1 only by the onboarding rollback. User removal
   requires the same user ID in `user_id` and `confirm_user_id`.
 - Positions use `GET /locations/{location_id}/team_members/positions` and
   `POST /locations/{location_id}/positions/quick`. Public V1 has no position
@@ -49,9 +48,6 @@ the path from the developers specification.
 
 ## Upstream documentation or API follow-ups
 
-- The location update request documents `phones`, but the documented response
-  omits it and live persistence can disagree. The MCP therefore reports phone
-  changes as unconfirmed unless read-back proves them.
 - The modern staff-schedule controller expects wire key `staff_id`, while the
   public specification says `team_member_id`. The MCP keeps the canonical name
   at its boundary and translates it on the wire; the OpenAPI specification needs

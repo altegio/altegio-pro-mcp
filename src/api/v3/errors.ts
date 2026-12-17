@@ -25,6 +25,10 @@ export interface V3Hints {
   forbidden?: string;
 }
 
+/** `notFound` of a deletion: v3 answers 404 to a repeat too. */
+export const DELETE_NOT_FOUND =
+  'Not found: it may have been deleted earlier, or the id is wrong.';
+
 /** Field codes of a cursor the list no longer accepts. */
 const CURSOR_CODES: ReadonlySet<string | null> = new Set([
   'expired_cursor',

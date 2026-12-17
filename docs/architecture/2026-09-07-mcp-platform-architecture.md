@@ -202,6 +202,11 @@ Tool names, parameters and result fields use the V3 object model (`location`, `t
 - **Minor units stay inside the adapter.** V3 takes `50000` for 500 EUR, `500` for 500 JPY and `500000` for 500 KWD. Tools keep major units with a `currency` next to them, and `src/api/v3/money.ts` converts exactly or refuses. A price is written only after the currency was read in the same call; when it cannot be read, nothing is written.
 - **One tool, one permission model.** `services_unlink_team_member` needs `team_members:write`, the scope of the V3 operation, instead of `services:write`.
 - **What V3 lacks stays on V1.** `services_link_team_member` and `services_update_team_member_link` carry the Bill of Materials, which V3 does not have.
+**Addendum (2026-12-17) — the first tools write V3.** Service categories, positions (create and delete), the work schedule, the location settings and the deletion of a client moved under the same rules. Three more apply to writes:
+
+- **A confirmation says what Altegio does**, not what the word suggests: what is kept, what is refused, who loses what. Altegio checks the conditions itself, so the tool does not repeat them with extra reads that can be out of date by the time the person agrees. A tool that needs a read anyway uses it: `service_categories_create` and `service_categories_update` refuse before asking when the list already shows the call cannot succeed, or cannot be read.
+- **Nothing found is an error, not a success.** V3 answers 404 both to a repeated deletion and to a caller who may not see the object, so a tool never reports such a call as done.
+- **What V3 cannot write leaves the tool.** A retired argument names its replacement or the place in Altegio to change it; the tool does not call V1 for the rest.
 
 ### D6 — Auth roadmap
 

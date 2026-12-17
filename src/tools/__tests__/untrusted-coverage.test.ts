@@ -443,13 +443,23 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   locations_update: {
-    what: 'the location name read back after the update, which is whatever the location now stores',
+    what: 'the location name in the answer to the update, which is whatever the location now stores',
     canary: {
-      args: { location_id: 1, title: 'New name' },
+      args: { location_id: 1, name: 'New name' },
       routes: [
         {
-          match: /\/locations\/1(\?|$)/,
-          body: ok(envelope({ id: 1, title: CANARY })),
+          match: /\/v3\/locations\/1$/,
+          body: ok({
+            id: 1,
+            object: 'location',
+            name: CANARY,
+            description: CANARY,
+            address: CANARY,
+            coordinates: null,
+            phones: [],
+            site: CANARY,
+            city_id: 7,
+          }),
         },
       ],
     },
@@ -592,15 +602,15 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
 
   positions_update: {
     what: 'the position title and description before and after',
-    coveredBy: 'src/tools/__tests__/positions-categories.test.ts',
+    coveredBy: 'src/tools/__tests__/positions-update.test.ts',
   },
   service_categories_create: {
-    what: 'the new category title',
-    coveredBy: 'src/tools/__tests__/positions-categories.test.ts',
+    what: 'the new category name',
+    coveredBy: 'src/tools/__tests__/v3-categories.test.ts',
   },
   service_categories_update: {
-    what: 'the category title before and after',
-    coveredBy: 'src/tools/__tests__/positions-categories.test.ts',
+    what: 'the category name before and after',
+    coveredBy: 'src/tools/__tests__/v3-categories.test.ts',
   },
 
   positions_list: {

@@ -482,24 +482,6 @@ export interface CreateCategoryRequest {
   weight?: number;
 }
 
-// Locations
-export interface UpdateLocationRequest {
-  title?: string;
-  country_id?: number;
-  country?: string;
-  city_id?: number;
-  city?: string;
-  address?: string;
-  zip?: string;
-  phones?: string[];
-  site?: string;
-  coordinate_lat?: number;
-  coordinate_lon?: number;
-  description?: string;
-  business_type_id?: number;
-  short_descr?: string;
-}
-
 // Positions
 export interface CreatePositionRequest {
   title: string;

@@ -12,6 +12,7 @@
  * resource.
  */
 import { z } from 'zod';
+import { deleteClient, getClient } from '../../api/v3/clients.js';
 import { defineTool } from '../factory.js';
 import { callToolInstruction } from '../serving-view.js';
 import { includeContactsArg } from '../contacts.js';
@@ -624,7 +625,7 @@ export const clientsDeleteTool = defineTool({
   name: 'clients_delete',
   category: 'Clients',
   description:
-    'Permanently delete one specifically identified client from one location. Resolve and verify the exact client ID with clients_lookup or clients_get_card first; this is not a bulk cleanup operation.',
+    'Delete one client card from one location. Verify the exact client id with clients_lookup or clients_get_card first; not for bulk cleanup.',
   annotations: {
     title: 'Clients: Delete One Client',
     destructiveHint: true,
@@ -645,20 +646,23 @@ export const clientsDeleteTool = defineTool({
     target: (input) =>
       `client ${input.client_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const { data } = await client.request<{
-        id?: number;
-        name?: string;
-        phone?: string;
-      }>('GET', `/client/${input.location_id}/${input.client_id}`);
-      if (!data?.id) return undefined;
-      const phone = data.phone ? `, ${data.phone}` : '';
-      return `client ${data.name ?? 'without a name'}${phone}, id ${data.id}, at location ${input.location_id}`;
+      const card = await getClient(client, input.location_id, input.client_id);
+      const name = [card.name, card.surname].filter(Boolean).join(' ');
+      // Two clients of one first name differ by what the user cannot see.
+      const withheld = card.redacted_fields.includes('surname')
+        ? ' (Altegio withheld the surname)'
+        : '';
+      return (
+        `client ${input.client_id} at location ${input.location_id}` +
+        (name ? `: "${name}"` : ', without a name') +
+        withheld
+      );
     },
     consequence:
-      'The whole client card leaves the base: contact details, tags, comments, consent record and loyalty balances go with it, and the visit history rows lose the client they pointed at. This cannot be undone.',
+      'The client card leaves the client base of this location. Altegio keeps the stored contacts, comments, appointments, visits and files: this does not erase personal data. Loyalty cards, memberships, gift cards and client accounts stay linked to the phone number: a new card with the same phone can use them.',
   },
   handler: async ({ input, client }) => {
-    await client.deleteClient(input.location_id, input.client_id);
+    await deleteClient(client, input.location_id, input.client_id);
     return {
       text: `Deleted client ${input.client_id} from location ${input.location_id}`,
     };

@@ -10,7 +10,7 @@ const location = {
   business_type_id: 2,
   address: 'Rua 1',
   coordinates: { latitude: 38.7, longitude: -9.1 },
-  phones: ['+10000000000'],
+  phones: ['+351210000175'],
   site: null,
   timezone: 'Europe/Lisbon',
   currency: 'EUR',
@@ -27,7 +27,7 @@ it('reads the location with its currency', async () => {
   expect(result).toMatchObject({
     id: 1,
     currency: 'EUR',
-    phones: ['+10000000000'],
+    phones: ['+351210000175'],
   });
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({
