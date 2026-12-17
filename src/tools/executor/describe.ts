@@ -12,6 +12,7 @@ import {
   fallbacksFor,
   isLiveSource,
   isPreview,
+  notExecutableReason,
   resolveOperation,
   type CatalogOperation,
   type CatalogParameter,
@@ -363,7 +364,7 @@ function renderText(
     );
   } else if (!isLiveSource(op.source)) {
     lines.push(
-      `Not callable yet: ${op.source} is a preview contract (${op.status ?? 'preview'}).`
+      `Not callable through \`api_call_operation\`: ${notExecutableReason(op)}.`
     );
   }
   if (curatedTool && op.method === 'GET') {
