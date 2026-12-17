@@ -78,10 +78,10 @@ describe('token scopes gate execution, end to end', () => {
       const target = String(input);
       if (target.startsWith('https://api.alteg.io/')) {
         upstreamCalls.push(target);
-        return new Response(JSON.stringify({ success: true, data: [] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify({ success: true, data: [], meta: { total_count: 0 } }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
       }
       return nativeFetch(input, init);
     });
@@ -294,9 +294,8 @@ describe('token scopes gate execution, end to end', () => {
 
     // The same session still works for a tool the token does cover.
     const allowed = await parseSse<JsonRpcToolResult>(
-      await session.call('clients_lookup', {
+      await session.call('clients_search', {
         location_id: 4564,
-        query: 'ivan',
       })
     );
     expect(allowed.result.isError).not.toBe(true);
@@ -326,15 +325,14 @@ describe('token scopes gate execution, end to end', () => {
     const session = await openSession('clients:read');
 
     const withoutContacts = await parseSse<JsonRpcToolResult>(
-      await session.call('clients_lookup', { location_id: 4564, query: 'ivan' })
+      await session.call('clients_search', { location_id: 4564 })
     );
     expect(withoutContacts.result.isError).not.toBe(true);
     expect(upstreamCalls).toHaveLength(1);
 
     const denied = await parseSse<JsonRpcToolResult>(
-      await session.call('clients_lookup', {
+      await session.call('clients_search', {
         location_id: 4564,
-        query: 'ivan',
         include_contacts: true,
       })
     );
@@ -344,9 +342,8 @@ describe('token scopes gate execution, end to end', () => {
 
     const contacts = await openSession('clients:read clients:read_contact');
     const allowed = await parseSse<JsonRpcToolResult>(
-      await contacts.call('clients_lookup', {
+      await contacts.call('clients_search', {
         location_id: 4564,
-        query: 'ivan',
         include_contacts: true,
       })
     );

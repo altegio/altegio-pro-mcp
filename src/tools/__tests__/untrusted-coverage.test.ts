@@ -72,6 +72,14 @@ const envelope = (data: unknown, meta?: unknown): unknown => ({
   ...(meta ? { meta } : {}),
 });
 
+/** One page of an API v3 list. */
+const v3List = (data: unknown[]): unknown => ({
+  object: 'list',
+  has_more: false,
+  next_cursor: null,
+  data,
+});
+
 /** A V2 event document whose free text is the canary. */
 function eventDoc(single = false): unknown {
   const event = {
@@ -428,22 +436,24 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   team_members_list: {
-    what: 'team-member name, specialization and position title',
+    what: 'team-member name and specialization',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/locations\/1\/team_members/,
-          body: ok(
-            envelope([
-              {
-                id: 2,
-                name: CANARY,
-                specialization: CANARY,
-                position: { id: 3, title: CANARY },
-              },
-            ])
-          ),
+          match: /\/v3\/locations\/1\/team_members/,
+          body: v3List([
+            {
+              id: 2,
+              object: 'team_member',
+              name: CANARY,
+              specialization: CANARY,
+              position_id: 3,
+              online_booking_enabled: true,
+              is_schedulable: true,
+              dismissal_date: null,
+            },
+          ]),
         },
       ],
     },
@@ -527,13 +537,21 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   service_categories_list: {
-    what: 'category title',
+    what: 'category name',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/service_categories\/1/,
-          body: ok(envelope([{ id: 4, title: CANARY }])),
+          match: /\/v3\/locations\/1\/service_categories/,
+          body: v3List([
+            {
+              id: 4,
+              object: 'service_category',
+              name: CANARY,
+              chain_id: null,
+              weight: 0,
+            },
+          ]),
         },
       ],
     },
@@ -553,21 +571,13 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   positions_list: {
-    what: 'position title and description',
+    what: 'position title',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/v2\/locations\/1\/positions/,
-          body: ok({
-            data: [
-              {
-                type: 'position',
-                id: '5',
-                attributes: { title: CANARY, description: CANARY },
-              },
-            ],
-          }),
+          match: /\/v3\/locations\/1\/positions/,
+          body: v3List([{ id: 5, object: 'position', title: CANARY }]),
         },
       ],
     },
@@ -595,13 +605,22 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   resources_list: {
-    what: 'resource title (a cabinet, a chair, a machine)',
+    what: 'titles of a resource (a cabinet, a chair, a machine) and of its instances',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/resources\/1/,
-          body: ok(envelope([{ id: 6, title: CANARY }])),
+          match: /\/v3\/locations\/1\/resources/,
+          body: v3List([
+            {
+              id: 6,
+              object: 'resource',
+              title: CANARY,
+              instances: [
+                { id: 9, object: 'resource_instance', title: CANARY },
+              ],
+            },
+          ]),
         },
       ],
     },
@@ -1379,8 +1398,18 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
       args: { location_id: 1, query: 'an' },
       routes: [
         {
-          match: /\/company\/1\/clients\/autocomplete/,
-          body: ok([{ id: 9, fullname: CANARY, phone: '13155550178' }]),
+          match: /\/v3\/locations\/1\/clients\?/,
+          body: v3List([
+            {
+              id: 9,
+              object: 'client',
+              name: CANARY,
+              surname: CANARY,
+              patronymic: null,
+              phone: '+13155550178',
+              redacted_fields: [],
+            },
+          ]),
         },
       ],
     },
@@ -1718,7 +1747,9 @@ const NO_FREE_TEXT: Record<string, string> = {
 
 const config: AltegioConfig = {
   partnerToken: 'test-partner-token',
-  userToken: 'test-user-token',
+  // An OAuth access token: the tools of API v3 take no other, and the older
+  // APIs take it too.
+  userToken: 'ag_at_test-user-token',
 };
 
 function definedTools(): DefinedTool[] {

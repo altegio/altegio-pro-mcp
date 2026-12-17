@@ -21,6 +21,8 @@ import { clientFiltersSchema } from './client-filters.schema.js';
 import {
   pageArg,
   pageSizeArg,
+  cursorInput,
+  cursorPaginationOutput,
   paginationOutput,
   windowPaginationOutput,
 } from '../pagination.js';
@@ -553,11 +555,17 @@ export const clientsLookupTool = defineTool({
   name: 'clients_lookup',
   category: 'Clients',
   description:
-    'Typeahead: client ids and names for a name fragment (walk-ins included); phone needs include_contacts. For counted segments use clients_search.',
+    'Typeahead: client ids and names for a fragment of the name, surname or patronymic; phone needs include_contacts. For counted segments use clients_search.',
   annotations: { title: 'Clients: quick lookup', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
-    query: z.string().min(1).describe('A name fragment to search for.'),
+    query: z
+      .string()
+      .min(1)
+      .max(255)
+      .describe(
+        'Part of the first name or of the surname; each is matched on its own.'
+      ),
     limit: z
       .number()
       .int()
@@ -565,6 +573,7 @@ export const clientsLookupTool = defineTool({
       .max(25)
       .optional()
       .describe('Maximum matches, 1–25 (default 7).'),
+    cursor: cursorInput.cursor,
     include_contacts: includeContactsArg,
   }),
   outputSchema: objectSchema({
@@ -576,23 +585,34 @@ export const clientsLookupTool = defineTool({
       items: objectSchema({
         id: { type: 'integer' as const },
         name: str,
+        surname: str,
+        patronymic: str,
         phone: str,
+        redacted_fields: {
+          type: 'array' as const,
+          items: { type: 'string' as const },
+        },
       }),
     },
-    pagination: paginationOutput,
+    pagination: cursorPaginationOutput,
   }),
   handler: async ({ input, client }) => {
     const result = await clients.lookupClients(client, input);
+    const { items, pagination } = result.structuredContent;
+    // An empty page in the middle or at the end of a search is not a miss.
+    if (items.length === 0 && (pagination.has_more || input.cursor)) {
+      return result;
+    }
     return {
       ...result,
-      nextStep: result.structuredContent.items.length
+      nextStep: items.length
         ? callToolInstruction(
             'clients_get_card',
             `with location_id=${input.location_id} and client_id from the chosen items[].id`
           )
         : callToolInstruction(
             'clients_lookup',
-            'with the same location_id and a shorter name fragment as query'
+            'with the same location_id and, as query, only the first name or a shorter part of it'
           ),
     };
   },

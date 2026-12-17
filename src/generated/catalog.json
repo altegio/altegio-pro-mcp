@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 395,
-  "curatedCount": 138,
+  "curatedCount": 145,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -159,7 +159,7 @@
     },
     {
       "domain": "schedule",
-      "operations": 2
+      "operations": 3
     },
     {
       "domain": "services",
@@ -179,7 +179,7 @@
     },
     {
       "domain": "team_members",
-      "operations": 25
+      "operations": 24
     },
     {
       "domain": "users",
@@ -31699,7 +31699,7 @@
           "title"
         ],
         "write_allowed": false,
-        "notes": "Read-only — the V1 API has no create endpoint for resources."
+        "notes": "Read-only — the API has no create endpoint for resources."
       }
     },
     {
@@ -40996,7 +40996,7 @@
         "supersedes": [
           "get_position_list"
         ],
-        "notes": "Supersedes the deprecated V1 list; the curated tool calls it.\n"
+        "notes": "Supersedes the deprecated V1 list. The curated tool reads API v3 (`listPositions`).\n"
       }
     },
     {
@@ -52146,7 +52146,7 @@
         "supersedes": [
           "get_team_member_list"
         ],
-        "notes": "Supersedes the unfiltered V1 list in the catalog. The curated tool keeps the V1 route because V2 does not return the rating, the online-booking visibility or the dismissed flag the tool reports.\n"
+        "notes": "Supersedes the unfiltered V1 list in the catalog. The curated tool reads API v3 (`listTeamMembers`, `getTeamMember`).\n"
       }
     },
     {
@@ -63352,6 +63352,16 @@
           ],
           "description": "Cursor-paginated list of clients."
         }
+      },
+      "curation": {
+        "domain": "clients",
+        "tier": "core",
+        "facets": [
+          "ops"
+        ],
+        "tool_name": "clients_lookup",
+        "write_allowed": false,
+        "notes": "Hand-written tool. It searches by name, surname and patronymic and withholds the phone unless the call asks for contacts.\n"
       }
     },
     {
@@ -64702,6 +64712,16 @@
           ],
           "description": "Cursor-paginated list of positions."
         }
+      },
+      "curation": {
+        "domain": "positions",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "positions_list",
+        "write_allowed": false
       }
     },
     {
@@ -65170,6 +65190,15 @@
           ],
           "description": "Cursor-paginated list of resources."
         }
+      },
+      "curation": {
+        "domain": "resources",
+        "tier": "core",
+        "facets": [
+          "catalog"
+        ],
+        "tool_name": "resources_list",
+        "write_allowed": false
       }
     },
     {
@@ -65309,6 +65338,16 @@
           ],
           "description": "Cursor-paginated list of service categories."
         }
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "service_categories_list",
+        "write_allowed": false
       }
     },
     {
@@ -67195,6 +67234,16 @@
           ],
           "description": "Cursor-paginated list of Team Members."
         }
+      },
+      "curation": {
+        "domain": "team_members",
+        "tier": "core",
+        "facets": [
+          "ops",
+          "catalog"
+        ],
+        "tool_name": "team_members_list",
+        "write_allowed": false
       }
     },
     {
@@ -67471,6 +67520,17 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "team_members",
+        "tier": "core",
+        "facets": [
+          "ops",
+          "catalog"
+        ],
+        "tool_name": "team_members_list",
+        "write_allowed": false,
+        "notes": "The curated tool reads one team member by team_member_id."
       }
     },
     {
@@ -68325,7 +68385,7 @@
       "tags": [
         "Team Members"
       ],
-      "domain": "team_members",
+      "domain": "schedule",
       "deprecated": false,
       "status": "available",
       "security": {
@@ -68429,6 +68489,16 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "schedule",
+        "tier": "core",
+        "facets": [
+          "ops",
+          "catalog"
+        ],
+        "tool_name": "schedules_get",
+        "write_allowed": false
       }
     },
     {

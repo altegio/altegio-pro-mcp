@@ -125,7 +125,8 @@ export interface PageSizeCap {
  * served size comes back in `pagination.page_size` with `next_page` counted
  * in it. A later page keeps the refusal — its offset would not be the one the
  * caller computed with its own size, and reading the wrong items without an
- * error is worse than a refusal (`renderPage`).
+ * error is worse than a refusal (`renderPage`). A list without page numbers
+ * continues from its cursor at any size, so there every page is lowered.
  */
 export function capPageSize(
   schema: ZodType,
@@ -135,15 +136,16 @@ export function capPageSize(
     return { value };
   }
   const args = value as Record<string, unknown>;
+  const shape = shapeOf(unwrapSchema(schema));
   const requested = args.page_size;
   if (
     typeof requested !== 'number' ||
     !Number.isSafeInteger(requested) ||
-    (args.page !== undefined && args.page !== 1)
+    (shape?.page !== undefined && args.page !== undefined && args.page !== 1)
   ) {
     return { value };
   }
-  const entry = shapeOf(unwrapSchema(schema))?.page_size;
+  const entry = shape?.page_size;
   const core = entry ? unwrapSchema(entry) : undefined;
   if (!core || defOf(core).type !== 'number') return { value };
   // zod derives the ceiling from the checks (`_zod.bag` stays empty since

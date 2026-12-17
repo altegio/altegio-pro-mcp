@@ -3,7 +3,11 @@
  * Each schema describes the shape of `structuredContent` returned by a tool.
  */
 import { AGENT_ONBOARDING_PHASES } from '../types/onboarding.types.js';
-import { collectionSchema, windowPaginationOutput } from './pagination.js';
+import {
+  collectionSchema,
+  cursorCollectionSchema,
+  windowPaginationOutput,
+} from './pagination.js';
 
 // Reusable property definitions
 const idProp = { type: 'number' as const };
@@ -27,6 +31,14 @@ function listSchema(
     },
     extraProps
   );
+}
+
+/** The same for a list of API v3, which continues by cursor. */
+function cursorListSchema(
+  itemProps: Record<string, object>,
+  itemRequired: string[]
+) {
+  return cursorCollectionSchema(entitySchema(itemProps, itemRequired));
 }
 
 function entitySchema(props: Record<string, object>, required?: string[]) {
@@ -146,18 +158,17 @@ export const bookingsOutput = listSchema(
   { location_id: idProp, contacts_included: boolProp }
 );
 
-export const staffListOutput = listSchema(
+export const staffListOutput = cursorListSchema(
   {
     id: idProp,
     name: strProp,
     specialization: strProp,
-    rating: numProp,
-    position_id: numProp,
-    position_title: strProp,
-    hidden_from_online_booking: nullableBoolProp,
-    dismissed: nullableBoolProp,
+    position_id: nullableNumProp,
+    online_booking_enabled: boolProp,
+    is_schedulable: boolProp,
+    dismissal_date: nullableStrProp,
   },
-  ['id', 'name']
+  ['id']
 );
 
 export const servicesOutput = listSchema(
@@ -187,18 +198,18 @@ export const servicesOutput = listSchema(
   ['id', 'title', 'team_members']
 );
 
-export const categoriesOutput = listSchema({ id: idProp, title: strProp }, [
-  'id',
-  'title',
-]);
+export const categoriesOutput = cursorListSchema(
+  { id: idProp, name: strProp, weight: numProp, chain_id: nullableNumProp },
+  ['id', 'name', 'weight', 'chain_id']
+);
 
 export const appointmentTagsOutput = listSchema(
   { id: idProp, title: strProp, color: strProp },
   ['id', 'title', 'color']
 );
 
-export const positionsOutput = listSchema(
-  { id: idProp, title: strProp, description: nullableStrProp },
+export const positionsOutput = cursorListSchema(
+  { id: idProp, title: strProp },
   ['id', 'title']
 );
 
@@ -226,14 +237,25 @@ export const scheduleOutput = {
       type: 'array' as const,
       items: {
         type: 'object' as const,
-        properties: scheduleEntryProps,
-        required: ['date', 'slots', 'is_working'],
+        properties: {
+          date: strProp,
+          intervals: {
+            ...slotsProp,
+            description: 'Local time of the location; empty is a day off.',
+          },
+        },
+        required: ['date', 'intervals'],
       },
     },
-    // A long range is cut to the response budget and continues by date.
+    not_shown: {
+      type: 'array' as const,
+      description: 'Days Altegio did not return: unknown, not days off.',
+      items: entitySchema({ date_from: strProp, date_to: strProp }),
+    },
+    // A long range is read in parts and continues by date.
     pagination: windowPaginationOutput,
   },
-  required: ['items', 'pagination'],
+  required: ['items', 'not_shown', 'pagination'],
 };
 
 // ========== Single entity (CREATE/UPDATE) ==========
@@ -439,10 +461,18 @@ export const bookingFormEntityOutput = entitySchema(
   ['id', 'title']
 );
 
-export const resourcesOutput = listSchema({ id: idProp, title: strProp }, [
-  'id',
-  'title',
-]);
+export const resourcesOutput = cursorListSchema(
+  {
+    id: idProp,
+    title: strProp,
+    instances: {
+      type: 'array' as const,
+      items: entitySchema({ id: idProp, title: strProp }, ['id', 'title']),
+    },
+    instances_count: numProp,
+  },
+  ['id', 'title', 'instances', 'instances_count']
+);
 
 // ========== Feedback ==========
 

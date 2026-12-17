@@ -57,13 +57,13 @@ Served tools per category, in `tools/list` order:
 
 | View | Address | Lists (of 188 defined) | Reaches | `tools/list` bytes | Budget (used) | Reasons |
 | --- | --- | --- | --- | --- | --- | --- |
-| `all` | stdio (no HTTP route) | 178 | 178 | 237,318 | — | all ×178, -off ×6, -cmp ×4 |
-| `default` | `/mcp` | 37 | 179 | 51,110 | 53,500 (96 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
-| `full` | `/mcp/full` | 102 | 102 | 129,391 | 132,500 (98 %) | dflt ×98, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
-| `readonly` | `/mcp/readonly` | 92 | 92 | 124,501 | 130,500 (95 %) | ro ×92, -write ×84, -off ×6, -cmp ×4, -pwd ×2 |
-| `compact` | `/mcp/compact` | 37 | 179 | 51,110 | 53,500 (96 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
-| `ops` | `/mcp/ops` | 54 | 54 | 74,280 | 74,500 (100 %) | - ×122, pfx ×28, rule ×23, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `catalog` | `/mcp/catalog` | 38 | 38 | 28,770 | 30,000 (96 %) | - ×138, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `all` | stdio (no HTTP route) | 178 | 178 | 237,896 | — | all ×178, -off ×6, -cmp ×4 |
+| `default` | `/mcp` | 37 | 179 | 51,531 | 53,500 (96 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `full` | `/mcp/full` | 102 | 102 | 129,969 | 132,500 (98 %) | dflt ×98, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
+| `readonly` | `/mcp/readonly` | 92 | 92 | 125,079 | 130,500 (96 %) | ro ×92, -write ×84, -off ×6, -cmp ×4, -pwd ×2 |
+| `compact` | `/mcp/compact` | 37 | 179 | 51,531 | 53,500 (96 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `ops` | `/mcp/ops` | 54 | 54 | 74,433 | 74,500 (100 %) | - ×122, pfx ×28, rule ×23, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `catalog` | `/mcp/catalog` | 38 | 38 | 29,195 | 30,000 (97 %) | - ×138, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
 | `finance` | `/mcp/finance` | 70 | 70 | 117,991 | 118,000 (100 %) | - ×106, pfx ×63, -off ×6, -cmp ×4, rule ×4, base ×3, -pwd ×2 |
 | `marketing` | `/mcp/marketing` | 24 | 24 | 32,918 | 34,500 (95 %) | - ×152, pfx ×20, -off ×6, -cmp ×4, base ×3, -pwd ×2, rule ×1 |
 | `analytics` | `/mcp/analytics` | 33 | 33 | 62,699 | 66,000 (95 %) | - ×143, pfx ×30, -off ×6, -cmp ×4, base ×3, -pwd ×2 |

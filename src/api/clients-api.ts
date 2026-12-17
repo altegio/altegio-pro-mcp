@@ -351,20 +351,6 @@ export interface VisitHistory {
   has_more: boolean;
 }
 
-// ========== fast lookup (typeahead) ==========
-
-export interface ClientLookupQuery {
-  location_id: number;
-  query: string;
-  limit?: number;
-}
-
-export interface ClientLookupRow {
-  id: number;
-  name: string | null;
-  phone: string | null;
-}
-
 // ========== the port ==========
 
 export interface ClientsApi {
@@ -392,5 +378,4 @@ export interface ClientsApi {
     current: ClientCard;
   }): Promise<void>;
   getVisitHistory(query: VisitHistoryQuery): Promise<VisitHistory>;
-  lookupClients(query: ClientLookupQuery): Promise<ClientLookupRow[]>;
 }

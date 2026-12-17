@@ -30,7 +30,14 @@ import {
   type FacetIndex,
 } from './facets.js';
 import { addressesServing, listView } from './listing.js';
-import { withNextStep, type ToolResult } from './tool-result.js';
+import {
+  splitRetired,
+  withErrorHandling,
+  withNextStep,
+  type ToolResult,
+} from './tool-result.js';
+import { isV3Tool } from './v3-tools.js';
+import { legacySignIn } from '../api/http-failure.js';
 import {
   ELICITATION_TIMEOUT_MS,
   ElicitationTimeout,
@@ -79,6 +86,7 @@ import {
   AuthenticationError,
   ExecutorRefusalError,
   InvalidParamsError,
+  LegacySignInError,
 } from '../utils/errors.js';
 import {
   createToolCallObservation,
@@ -264,6 +272,8 @@ export type ToolErrorClass =
   | 'upstream_4xx'
   | 'upstream_5xx'
   | 'auth'
+  /** A tool of API v3 called with the old Altegio sign-in. */
+  | 'legacy_sign_in'
   | 'scope_denied'
   | 'out_of_view'
   | 'confirmation_required'
@@ -316,18 +326,25 @@ function unknownToolResult(
  * The answer to a former tool name whose arguments, translated to its
  * replacement's names, still do not fit: what to change, in the replacement's
  * argument names only. An argument the replacement does not take is counted,
- * never named — it is caller text, not one of our fixed strings.
+ * never named — it is caller text, not one of our fixed strings — unless the
+ * replacement retired it: then its hint says what to pass instead.
  */
 function legacyArgumentsResult(
   requested: string,
   target: string,
-  issues: ZodError['issues']
+  issues: ZodError['issues'],
+  retired?: Readonly<Record<string, string>>
 ): ToolResult {
   const problems: string[] = [];
   let unknown = 0;
   for (const issue of issues) {
     if (issue.code === 'unrecognized_keys') {
-      unknown += issue.keys.length;
+      const keys = splitRetired(
+        issue.keys,
+        issue.path.length === 0 ? retired : undefined
+      );
+      problems.push(...keys.hints);
+      unknown += keys.unknown.length;
     } else if (
       issue.code === 'too_big' &&
       issue.path.length === 1 &&
@@ -442,6 +459,9 @@ function classifyFailure(
     return { error_class: 'cancelled' };
   const cause = thrown ?? observation.lastError;
   const status = observation.upstreamErrorStatus;
+  if (cause instanceof LegacySignInError) {
+    return { error_class: 'legacy_sign_in' };
+  }
   if (observation.upstreamFailure === 'timeout' || isTimeout(cause)) {
     return { error_class: 'timeout' };
   }
@@ -538,6 +558,10 @@ export function registerTools(
   // for telling a validation failure from other failures in the tool_call log.
   const inputIssuesOf = new Map(
     factoryTools.map((tool) => [tool.meta.name, tool.inputIssues])
+  );
+
+  const retiredOf = new Map(
+    factoryTools.map((tool) => [tool.meta.name, tool.meta.retired])
   );
 
   // Destructive tools that require a human confirmation before they run. The
@@ -706,7 +730,12 @@ export function registerTools(
       if (aliasIssues) {
         call.errorClass = 'validation';
         call.validation = summarizeIssues(aliasIssues);
-        return legacyArgumentsResult(requested, name, aliasIssues);
+        return legacyArgumentsResult(
+          requested,
+          name,
+          aliasIssues,
+          retiredOf.get(name)
+        );
       }
 
       // Scope check before anything else the call does. It precedes the
@@ -726,6 +755,20 @@ export function registerTools(
       if (denial) {
         call.errorClass = 'scope_denied';
         return denial;
+      }
+
+      // API v3 takes only an Altegio OAuth sign-in. Said before the
+      // confirmation and before any request, and only for arguments that fit:
+      // a wrong argument is the caller's to correct either way.
+      if (
+        isV3Tool(name) &&
+        client.userTokenKind() === 'legacy' &&
+        inputIssuesOf.get(name)?.(callArgs) === undefined
+      ) {
+        call.errorClass = 'legacy_sign_in';
+        return withErrorHandling(name, () =>
+          Promise.reject(legacySignIn(name))
+        );
       }
 
       // Destructive operations stop here until a human says yes. `stop` is

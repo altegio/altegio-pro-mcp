@@ -98,9 +98,21 @@ operations:
     supersedes: [get_team_member_list]
     write_allowed: false
     notes: >
-      Supersedes the unfiltered V1 list in the catalog. The curated tool keeps
-      the V1 route because V2 does not return the rating, the online-booking
-      visibility or the dismissed flag the tool reports.
+      Supersedes the unfiltered V1 list in the catalog. The curated tool reads
+      API v3 (`listTeamMembers`, `getTeamMember`).
+  listTeamMembers:
+    domain: team_members
+    tier: core
+    facets: [ops, catalog]
+    tool_name: team_members_list
+    write_allowed: false
+  getTeamMember:
+    domain: team_members
+    tier: core
+    facets: [ops, catalog]
+    tool_name: team_members_list
+    write_allowed: false
+    notes: The curated tool reads one team member by team_member_id.
   create_team_member_quick:
     domain: team_members
     tier: core
@@ -133,7 +145,14 @@ operations:
     supersedes: [get_position_list]
     write_allowed: false
     notes: >
-      Supersedes the deprecated V1 list; the curated tool calls it.
+      Supersedes the deprecated V1 list. The curated tool reads API v3
+      (`listPositions`).
+  listPositions:
+    domain: positions
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: positions_list
+    write_allowed: false
   create_position:
     domain: positions
     tier: core
@@ -253,6 +272,13 @@ operations:
       [deprecated_get_service_category_list, get_service_category_list]
     projection: [id, title, weight]
     write_allowed: false
+  # The curated tool reads this one.
+  listServiceCategories:
+    domain: services
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: service_categories_list
+    write_allowed: false
 
   # --- schedule ------------------------------------------------------------
   get_team_member_schedule:
@@ -262,6 +288,13 @@ operations:
     tool_name: schedules_get
     param_renames:
       staff_id: team_member_id
+    write_allowed: false
+  # The curated tool reads this one.
+  getTeamMemberSchedule:
+    domain: schedule
+    tier: core
+    facets: [ops, catalog]
+    tool_name: schedules_get
     write_allowed: false
   set_team_member_schedule:
     domain: schedule
@@ -322,4 +355,11 @@ operations:
     tool_name: resources_list
     projection: [id, title]
     write_allowed: false
-    notes: Read-only — the V1 API has no create endpoint for resources.
+    notes: Read-only — the API has no create endpoint for resources.
+  # The curated tool reads this one.
+  listResources:
+    domain: resources
+    tier: core
+    facets: [catalog]
+    tool_name: resources_list
+    write_allowed: false

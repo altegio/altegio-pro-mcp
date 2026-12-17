@@ -842,6 +842,9 @@ After completing onboarding:
    appointments_list({ location_id: 123456 });
    ```
 
+   `team_members_list` needs an Altegio OAuth sign-in. After `auth_login` in
+   local stdio it is refused; the wizard's own steps are not affected.
+
 2. **Customize settings:** Update staff schedules, service configurations
 
 3. **Start operations:** Create real appointments using `appointments_create()`

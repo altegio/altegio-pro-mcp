@@ -93,6 +93,7 @@ export function createServer(options: CreateServerOptions = {}): MCPServer {
   const altegioClient = new AltegioClient(
     {
       apiBase: config.altegio.apiBase,
+      apiV3Base: config.altegio.apiV3Base,
       legacyWebBase: config.altegio.legacyWebBase,
       partnerToken: config.altegio.partnerToken,
       userToken: config.altegio.userToken,

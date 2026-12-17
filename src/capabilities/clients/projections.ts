@@ -17,7 +17,6 @@
  */
 import type {
   ClientCard,
-  ClientLookupRow,
   ClientSegment,
   VisitHistory,
 } from '../../api/clients-api.js';
@@ -26,6 +25,9 @@ import {
   type UntrustedField,
 } from '../../tools/tool-result.js';
 import { CONTACTS_WITHHELD_NOTICE } from '../../tools/contacts.js';
+import { emptyPageText, pageHeading } from '../../tools/pagination.js';
+import type { V3Client } from '../../api/v3/clients.js';
+import type { V3Envelope } from '../../api/v3/http.js';
 
 /** Format a major-unit amount, or `n/a` when the API reported nothing. */
 export function formatMoney(amount: number | null): string {
@@ -139,22 +141,48 @@ export function visitHistorySummary(history: VisitHistory): string {
   return withUntrustedBlock(lines.join('\n'), detail, { maxChars: 200 });
 }
 
-export function lookupSummary(
-  rows: ClientLookupRow[],
-  options: { includeContacts?: boolean } = {}
-): string {
-  if (rows.length === 0) return 'No matching client found.';
-  const lines = [
-    `${rows.length} match(es), client ids: ${rows.map((r) => r.id).join(', ')}.`,
-  ];
-  if (!options.includeContacts) lines.push(CONTACTS_WITHHELD_NOTICE);
+/** The fields of a looked-up client Altegio may withhold from the caller. */
+export const LOOKUP_FIELDS = ['phone', 'surname', 'patronymic'] as const;
 
-  const fields: UntrustedField[] = [];
-  for (const row of rows) {
-    fields.push({ label: `client ${row.id} name`, value: row.name });
-    if (options.includeContacts) {
-      fields.push({ label: `client ${row.id} phone`, value: row.phone });
+/** `page` is as Altegio sent it: a phone in it is shown only when asked for. */
+export function lookupSummary(
+  page: V3Envelope<V3Client>,
+  options: { includeContacts?: boolean; cursor?: string | undefined } = {}
+): string {
+  const rows = page.data;
+  if (rows.length === 0) {
+    return emptyPageText(
+      'No client matched, which does not prove there is none: each name field is matched on its own, and the surname only when the signed-in user may see surnames. If the query holds a full name or a surname, try the first name alone.',
+      page,
+      options.cursor
+    );
+  }
+  const fullName = (row: V3Client) =>
+    [row.name, row.surname, row.patronymic].filter(Boolean).join(' ');
+  const lines = [
+    pageHeading('matching client(s)', page, options.cursor),
+    ...rows.map(
+      (row) => `- Client ${row.id}${fullName(row) ? '' : ' · no name'}`
+    ),
+  ];
+  for (const field of LOOKUP_FIELDS) {
+    if (field === 'phone' && !options.includeContacts) continue;
+    const ids = rows
+      .filter((row) => row.redacted_fields.includes(field))
+      .map((row) => row.id);
+    if (ids.length > 0) {
+      lines.push(
+        `Altegio withheld the ${field} of client(s) ${ids.join(', ')}: the signed-in user has no right to see it.`
+      );
     }
   }
+  if (!options.includeContacts) lines.push(CONTACTS_WITHHELD_NOTICE);
+
+  const fields: UntrustedField[] = rows.flatMap((row) => [
+    { label: `client ${row.id} name`, value: fullName(row) },
+    ...(options.includeContacts
+      ? [{ label: `client ${row.id} phone`, value: row.phone }]
+      : []),
+  ]);
   return withUntrustedBlock(lines.join('\n'), fields, { maxChars: 120 });
 }

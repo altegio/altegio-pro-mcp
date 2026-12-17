@@ -4,6 +4,8 @@
 
 export interface AltegioConfig {
   apiBase?: string;
+  /** API v3 address; the host of `apiBase` plus `/api/v3` when absent. */
+  apiV3Base?: string;
   /** Temporary authenticated ERP web origin used by legacy analytics reports. */
   legacyWebBase?: string;
   partnerToken: string;

@@ -60,14 +60,14 @@ describe('Streamable HTTP session transport, end to end', () => {
         return nativeFetch(input, init);
       }
       upstream.push(`${init?.method ?? 'GET'} ${target}`);
-      const location = /\/locations\/(\d+)\/team_members/.exec(target)?.[1];
+      const location = /\/locations\/(\d+)\/booking_forms/.exec(target)?.[1];
       // Slow enough for two calls to overlap.
       await new Promise((resolve) => setTimeout(resolve, 150));
       return new Response(
         JSON.stringify({
           success: true,
           data: location
-            ? [{ id: Number(location) * 10, name: `Member of ${location}` }]
+            ? [{ id: Number(location) * 10, title: `Form of ${location}` }]
             : [],
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -207,7 +207,7 @@ describe('Streamable HTTP session transport, end to end', () => {
           id: 0,
           method: 'tools/call',
           params: {
-            name: 'team_members_list',
+            name: 'booking_forms_list',
             arguments: { location_id: location },
           },
         },
@@ -223,9 +223,9 @@ describe('Streamable HTTP session transport, end to end', () => {
     const [first, second] = await Promise.all([call(1), call(2)]);
     const [one, two] = await Promise.all([resultOf(first), resultOf(second)]);
 
-    expect(one).toContain('Member of 1');
-    expect(one).not.toContain('Member of 2');
-    expect(two).toContain('Member of 2');
-    expect(two).not.toContain('Member of 1');
+    expect(one).toContain('Form of 1');
+    expect(one).not.toContain('Form of 2');
+    expect(two).toContain('Form of 2');
+    expect(two).not.toContain('Form of 1');
   });
 });

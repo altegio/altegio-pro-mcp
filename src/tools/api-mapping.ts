@@ -1,3 +1,5 @@
+import { V3_OPERATIONS, type V3OperationId } from '../api/v3/operations.js';
+
 /**
  * Mapping between MCP tool names and OpenAPI spec endpoints.
  *
@@ -35,10 +37,33 @@ export interface ApiMapping {
   source?: 'documented' | 'extended';
   /**
    * Which published specification documents the operation: `v1` (default,
-   * `docs/en/b2b-v1/openapi.yaml`) or `v2` (`docs/en/b2b-v2/openapi.yaml`).
-   * The curated tool's adapter decides the version; the model never sees it.
+   * `docs/en/b2b-v1/openapi.yaml`), `v2` (`docs/en/b2b-v2/openapi.yaml`) or
+   * `v3` (`docs/en/b2b-v3/openapi.yaml`, declared with `v3Mapping`). The
+   * curated tool's adapter decides the version; the model sees it only when a
+   * tool of v3 refuses the old sign-in (`./v3-tools.ts`).
    */
-  spec?: 'v1' | 'v2';
+  spec?: 'v1' | 'v2' | 'v3';
+}
+
+/**
+ * The mapping of one API v3 operation. Address, method and id come from the
+ * entry `callV3` calls, so a tool cannot declare one operation and use another.
+ * `queryParams` and `bodyParams` are the wire names; for a body keyed by id or
+ * date they are the fields of one value.
+ */
+export function v3Mapping(
+  op: V3OperationId,
+  params: { queryParams?: string[]; bodyParams?: string[] } = {}
+): ApiMapping {
+  const { path, method, operationId } = V3_OPERATIONS[op];
+  return {
+    path,
+    method,
+    operationId,
+    pathParams: [...path.matchAll(/\{([^}]+)\}/g)].map(([, name]) => name!),
+    ...params,
+    spec: 'v3',
+  };
 }
 
 /**
@@ -337,13 +362,10 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Staff (Team Members)
   // ==========================================
-  team_members_list: {
-    path: '/locations/{location_id}/team_members',
-    method: 'get',
-    operationId: 'get_team_member_list',
-    pathParams: ['location_id'],
-    queryParams: ['page', 'count'],
-  },
+  // With team_member_id: `getTeamMember`, in multiApiMapping.
+  team_members_list: v3Mapping('listTeamMembers', {
+    queryParams: ['limit', 'cursor'],
+  }),
   team_members_create: {
     path: '/locations/{location_id}/team_members/quick',
     method: 'post',
@@ -468,13 +490,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Service Categories
   // ==========================================
-  service_categories_list: {
-    path: '/service_categories/{location_id}/{id}',
-    method: 'get',
-    operationId: 'deprecated_get_service_category_list',
-    pathParams: ['location_id', 'id'],
-    queryParams: ['page', 'count'],
-  },
+  service_categories_list: v3Mapping('listServiceCategories', {
+    queryParams: ['limit', 'cursor'],
+  }),
   // The list is read first: a category with the same title refuses the create.
   service_categories_create: {
     path: '/service_categories/{location_id}',
@@ -502,13 +520,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Positions
   // ==========================================
-  positions_list: {
-    path: '/locations/{company_id}/positions',
-    method: 'get',
-    operationId: 'list_positions',
-    pathParams: ['company_id'],
-    spec: 'v2',
-  },
+  positions_list: v3Mapping('listPositions', {
+    queryParams: ['limit', 'cursor'],
+  }),
   positions_create: {
     path: '/locations/{company_id}/positions',
     method: 'post',
@@ -537,12 +551,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Schedule
   // ==========================================
-  schedules_get: {
-    path: '/schedule/{location_id}/{team_member_id}/{start_date}/{end_date}',
-    method: 'get',
-    operationId: 'get_team_member_schedule',
-    pathParams: ['location_id', 'team_member_id', 'start_date', 'end_date'],
-  },
+  schedules_get: v3Mapping('getTeamMemberSchedule', {
+    queryParams: ['date_from', 'date_to'],
+  }),
   // create/update/schedules_delete all funnel through client.setSchedule, which
   // PUTs the modern /locations/{id}/team_members/schedule endpoint. NOTE: the backend
   // expects the per-entry key `staff_id`, not the `team_member_id` the spec
@@ -627,12 +638,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Resources (read-only)
   // ==========================================
-  resources_list: {
-    path: '/resources/{location_id}',
-    method: 'get',
-    operationId: 'get_resource_list',
-    pathParams: ['location_id'],
-  },
+  resources_list: v3Mapping('listResources', {
+    queryParams: ['limit', 'cursor'],
+  }),
 
   // ==========================================
   // Clients (client base)
@@ -690,14 +698,9 @@ export const apiMapping: Record<string, ApiMapping> = {
       'attendance',
     ],
   },
-  clients_lookup: {
-    path: '/company/{location_id}/clients/autocomplete',
-    method: 'get',
-    operationId: 'autocomplete_clients',
-    pathParams: ['location_id'],
-    queryParams: ['name', 'limit'],
-    source: 'extended',
-  },
+  clients_lookup: v3Mapping('listClients', {
+    queryParams: ['query', 'limit', 'cursor'],
+  }),
   clients_update: {
     path: '/client/{location_id}/{id}',
     method: 'put',
@@ -1080,6 +1083,7 @@ export const apiMapping: Record<string, ApiMapping> = {
  * or in `catalog/extended/*.yaml`, so the compliance test walks both maps.
  */
 export const multiApiMapping: Record<string, ApiMapping[]> = {
+  team_members_list: [v3Mapping('getTeamMember')],
   // --- Visits, payments and finance (V1: V2 has none, V3 is planned) -------
   visits_get: [
     {

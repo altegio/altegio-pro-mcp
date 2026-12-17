@@ -9,6 +9,7 @@ import { ZodError } from 'zod';
 import type { ApiFailure } from '../api/failure.js';
 import {
   AuthenticationError,
+  LegacySignInError,
   AltegioApiError,
   ExecutorRefusalError,
   failureOf,
@@ -142,6 +143,14 @@ function continuation(
       'with the returned operation_id and next_params as params, keeping include_contacts unchanged'
     );
   }
+  // No page size: a cursor continues at any size, and not every list with one
+  // calls its size `page_size`.
+  if (typeof page.next_cursor === 'string') {
+    return callToolInstruction(
+      toolName,
+      `with cursor=${page.next_cursor} and the other arguments unchanged`
+    );
+  }
   if (
     typeof page.next_page === 'number' &&
     typeof page.page_size === 'number'
@@ -220,17 +229,36 @@ export type AcceptedKeysAt = (
 ) => readonly string[] | undefined;
 
 /**
+ * Split the unknown keys of a call: what replaced those the tool once took
+ * (`retired`: argument → hint), and the keys it never had.
+ */
+export function splitRetired(
+  keys: readonly string[],
+  retired: Readonly<Record<string, string>> = {}
+): { hints: string[]; unknown: string[] } {
+  const isRetired = (key: string) => Object.hasOwn(retired, key);
+  return {
+    hints: keys
+      .filter(isRetired)
+      .map((key) => `"${key}" is retired: ${retired[key]}`),
+    unknown: keys.filter((key) => !isRetired(key)),
+  };
+}
+
+/**
  * One line per Zod issue, phrased for the model that has to fix its call: the
  * argument path (`(arguments)` for the object itself, never an empty string),
  * and for an unknown key the keys that object does accept, so the next call
- * can be right instead of another guess.
+ * can be right instead of another guess. An argument the tool once took is
+ * answered with what replaced it.
  */
 export function formatZodIssues(
   error: ZodError,
-  acceptedKeysAt?: AcceptedKeysAt
+  acceptedKeysAt?: AcceptedKeysAt,
+  retired?: Readonly<Record<string, string>>
 ): string {
   return error.issues
-    .map((issue) => {
+    .flatMap((issue) => {
       const where =
         issue.path.length > 0
           ? issue.path.map(String).join('.')
@@ -250,12 +278,20 @@ export function formatZodIssues(
         );
       }
       if (issue.code === 'unrecognized_keys') {
-        const keys = issue.keys.map((key) => `"${key}"`).join(', ');
+        const { hints, unknown } = splitRetired(
+          issue.keys,
+          issue.path.length === 0 ? retired : undefined
+        );
+        if (unknown.length === 0) return hints;
+        const keys = unknown.map((key) => `"${key}"`).join(', ');
         const accepted = acceptedKeysAt?.(issue.path);
-        const noun = issue.keys.length === 1 ? 'key' : 'keys';
-        return accepted && accepted.length > 0
-          ? `${where}: unrecognized ${noun} ${keys}; accepted keys: ${accepted.join(', ')}`
-          : `${where}: unrecognized ${noun} ${keys}`;
+        const noun = unknown.length === 1 ? 'key' : 'keys';
+        return [
+          ...hints,
+          accepted && accepted.length > 0
+            ? `${where}: unrecognized ${noun} ${keys}; accepted keys: ${accepted.join(', ')}`
+            : `${where}: unrecognized ${noun} ${keys}`,
+        ];
       }
       return `${where}: ${issue.message}`;
     })
@@ -264,10 +300,12 @@ export function formatZodIssues(
 
 export interface ErrorHandlingOptions {
   acceptedKeysAt?: AcceptedKeysAt;
+  /** Arguments the tool no longer takes → what to do instead. */
+  retired?: Readonly<Record<string, string>>;
   /** The tool changes nothing, even when it reads with a POST. */
   readOnly?: boolean;
-  /** The read-only tool that shows whether a write was saved. */
-  verifyWith?: string;
+  /** The read-only tool that shows whether a write was saved, if usable. */
+  verifyWith?: () => string | undefined;
   /**
    * The handler words a write Altegio did not confirm itself: its text, its
    * next step and whether the result is an error all stay as they are.
@@ -333,7 +371,7 @@ export async function withErrorHandling(
   fn: () => Promise<PendingToolResult>,
   options: ErrorHandlingOptions = {}
 ): Promise<ToolResult> {
-  const instruction = unconfirmedInstruction(options.verifyWith);
+  const instruction = () => unconfirmedInstruction(options.verifyWith?.());
   const unknownBefore = unknownWriteCount();
   const mayBeSaved = openWriteStep();
   try {
@@ -343,7 +381,7 @@ export async function withErrorHandling(
       !options.wordsUnconfirmed &&
       unknownWriteCount() > unknownBefore;
     return withNextStep(
-      unconfirmed ? asUnconfirmed(result, instruction) : result,
+      unconfirmed ? asUnconfirmed(result, instruction()) : result,
       toolName
     );
   } catch (error) {
@@ -357,12 +395,19 @@ export async function withErrorHandling(
 
     if (error instanceof ZodError) {
       noteValidationIssues(error.issues);
-      const issues = formatZodIssues(error, options.acceptedKeysAt);
+      const issues = formatZodIssues(
+        error,
+        options.acceptedKeysAt,
+        options.retired
+      );
       message = `Invalid parameters for ${toolName}: ${issues}`;
       next_step = `Correct the arguments (${issues}). ${callToolInstruction(toolName, 'with the corrected arguments')}`;
     } else if (error instanceof AuthenticationError) {
       next_step = signInInstruction(toolName);
       message = failureText(next_step, failure);
+    } else if (error instanceof LegacySignInError) {
+      message = error.message;
+      next_step = message;
     } else if (error instanceof ExecutorRefusalError) {
       // Already phrased as the instruction the caller needs; do not decorate.
       message = error.message;
@@ -395,8 +440,8 @@ export async function withErrorHandling(
     // The error's own advice (fix the arguments, retry in a moment) would have
     // the agent repeat a write that may have been saved.
     if (unconfirmed && !options.wordsUnconfirmed) {
-      message = failureText(instruction, failure);
-      next_step = instruction;
+      next_step = instruction();
+      message = failureText(next_step, failure);
     }
 
     return {

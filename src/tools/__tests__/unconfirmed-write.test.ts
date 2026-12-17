@@ -300,7 +300,7 @@ describe('a write without a confirmation', () => {
   it('names the check tool the way the connected view reaches it', async () => {
     serve({ POST: timeout });
     const on = (view: ServingView) =>
-      runOnView(view, () => call(probe(WRITE, 'positions_list'), {}));
+      runOnView(view, () => call(probe(WRITE, 'events_list'), {}));
     expect(
       nextStepOf(
         await on({
@@ -310,7 +310,7 @@ describe('a write without a confirmation', () => {
           addressesServing: () => [],
         })
       )
-    ).toContain('with positions_list (through tools_call_read) before');
+    ).toContain('with events_list (through tools_call_read) before');
     expect(
       nextStepOf(await on({ serves: () => false, addressesServing: () => [] }))
     ).toContain('Read the current state before repeating');
@@ -797,6 +797,37 @@ describe('onboarding', () => {
       'Not confirmed: the deletion of IDs [9] may have gone through. Rolling back again is safe: an ID that is already gone counts as deleted.'
     );
     expect(sent).toHaveLength(3);
+  });
+});
+
+describe('the tool to check an unconfirmed write with', () => {
+  const answered = async (userToken: string) => {
+    client = new AltegioClient(
+      {
+        partnerToken: 'synthetic-partner',
+        userToken,
+        apiBase: 'https://api.example.test/api/v1',
+        retryConfig: { maxAttempts: 0 },
+      },
+      dir
+    );
+    serve({ POST: body(502, 'Bad gateway') });
+    const result = await call('positions_create', CREATE_POSITION);
+    expectUnconfirmed(result);
+    return JSON.stringify(result);
+  };
+
+  it('is not named when it refuses the sign-in of this connection', async () => {
+    const text = await answered('old-user-token');
+
+    expect(text).not.toContain('positions_list');
+    expect(text).toContain('Read the current state before repeating the call');
+  });
+
+  it('is named for an Altegio OAuth sign-in', async () => {
+    expect(await answered('ag_at_synthetic')).toContain(
+      'Read the current state with positions_list'
+    );
   });
 });
 

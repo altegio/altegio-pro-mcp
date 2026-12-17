@@ -45,6 +45,10 @@ function altegioStub(
 ): AltegioClient {
   return {
     isAuthenticated: () => true,
+    userTokenKind: () => 'oauth',
+    apiV3Request: jest.fn(async () =>
+      Response.json({ data: [], has_more: false, next_cursor: null })
+    ),
     getStaff: jest.fn(async () => [
       {
         id: TEAM_MEMBER,
@@ -368,10 +372,11 @@ describe('destructive confirmation — host WITH elicitation', () => {
   it('leaves non-destructive tools alone', async () => {
     const h = await connect({ elicitation: true });
     try {
-      await h.client.callTool({
+      const result = await h.client.callTool({
         name: 'team_members_list',
         arguments: { location_id: LOCATION },
       });
+      expect(result.isError).toBeFalsy();
       expect(h.elicitations).toHaveLength(0);
     } finally {
       await h.close();

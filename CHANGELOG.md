@@ -6,6 +6,49 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — six read tools work through API v3 (breaking)
+
+`resources_list`, `positions_list`, `service_categories_list`,
+`team_members_list`, `schedules_get` and `clients_lookup` read API v3 and
+nothing else: there is no fallback to V1 or V2.
+
+- **Who sees what.** API v3 serves only locations with an active licence, and
+  it checks rights of the signed-in user that V1 did not. A refusal says which
+  of the two it is.
+- **Sign-in.** API v3 takes an Altegio OAuth access token (`ag_at_…`) only.
+  With an older user token, such as the one `auth_login` stores in local stdio,
+  these six tools are refused before anything is sent, and the refusal says how
+  to sign in. All other tools work as before.
+- **Paging.** The lists, and `clients_lookup`, continue by cursor: pass
+  `pagination.next_cursor` back as `cursor`. `pagination` no longer has a page
+  number or an exact total. `page: 1` is still accepted; any other page is
+  refused with the replacement named.
+- `team_members_list` lists working team members only and takes
+  `team_member_id` to read one, dismissed too. `online_booking_enabled`
+  replaces `hidden_from_online_booking` (the opposite meaning),
+  `dismissal_date` replaces `dismissed`, and `is_schedulable` is new. `rating`
+  and `position_title` are gone; titles come from `positions_list`.
+- `service_categories_list` returns `name`, `weight` and `chain_id` instead of
+  `title`. `category_id` is retired: it never filtered anything.
+- `positions_list` no longer returns `description`.
+- `resources_list` adds the `instances` of each resource with their ids, at
+  most 50 of them, and `instances_count`.
+- `schedules_get` returns `intervals` per day instead of `slots` and
+  `is_working`; an empty list is a day off. A request covers at most 92 days
+  and continues from `pagination.next_date_from`. Days Altegio leaves out are
+  listed in `not_shown` instead of passing for days off.
+- `clients_lookup` matches the name, surname and patronymic, each on its own,
+  and returns them apart. It searches this location only: walk-ins who are not
+  in its client base and clients of other locations of the chain are no longer
+  found. The phone is returned only with `include_contacts`, then with
+  `redacted_fields` naming what the signed-in user may not see.
+
+A write that Altegio did not confirm names one of these tools to check with only
+when the connection can use it.
+
+`ALTEGIO_API_V3_BASE` sets the API v3 address; by default it is the host of
+`ALTEGIO_API_BASE` plus `/api/v3`.
+
 ### Changed — errors carry Altegio's answer, and say when a write may be saved
 
 - Every failed result carries `structuredContent.error`: `source`,

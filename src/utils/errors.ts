@@ -192,6 +192,17 @@ export class AuthenticationError extends AltegioApiError {
 }
 
 /**
+ * The connection uses the old Altegio sign-in, which API v3 does not accept.
+ * Raised before anything is sent: the old token never goes to v3.
+ */
+export class LegacySignInError extends AltegioApiError {
+  constructor(message: string) {
+    super(message, 401);
+    this.name = 'LegacySignInError';
+  }
+}
+
+/**
  * Rate limit error
  */
 export class RateLimitError extends AltegioApiError {
