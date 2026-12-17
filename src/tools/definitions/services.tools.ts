@@ -1,3 +1,4 @@
+import { openWriteStep } from '../../utils/tool-call-observation.js';
 import {
   paginationInput,
   paginateCollection,
@@ -6,13 +7,24 @@ import {
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
 import { callToolInstruction } from '../serving-view.js';
-import { withUntrustedBlock, type UntrustedField } from '../tool-result.js';
+import {
+  withUntrustedBlock,
+  type UntrustedField,
+  notConfirmedLine,
+  notConfirmedReason,
+} from '../tool-result.js';
 import { servicesOutput, serviceEntityOutput } from '../output-schemas.js';
 import type { AltegioService } from '../../types/altegio.types.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
+import {
+  failureOfResponse,
+  failureText,
+  withFailure,
+  type ApiFailure,
+} from '../../api/failure.js';
 import { decimalsOf, moneyInput } from '../../api/money.js';
 import { resolveLocationCurrency } from '../../api/v1/location-currency.js';
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, failureOf } from '../../utils/errors.js';
 
 const seanceLengthSchema = z
   .number()
@@ -72,10 +84,17 @@ async function readServicesData(
   const response = await client.apiRequest(path);
   const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
-    throw new AltegioApiError(
-      `Could not read ${what} (HTTP ${response.status}).`,
-      response.status,
-      body
+    const failure = failureOfResponse(response, body);
+    throw withFailure(
+      new AltegioApiError(
+        failureText(
+          `Could not read ${what} (HTTP ${response.status}).`,
+          failure
+        ),
+        response.status,
+        body
+      ),
+      failure
     );
   }
   const data = (body as { data?: unknown } | undefined)?.data;
@@ -340,6 +359,7 @@ export const createServiceTool = defineTool({
     openWorldHint: true,
     idempotentHint: false,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     title: z.string().min(1).describe('Service title'),
@@ -390,6 +410,7 @@ export const updateServiceTool = defineTool({
     openWorldHint: true,
     idempotentHint: true,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     service_id: z.number().int().positive().describe('Service ID'),
@@ -478,6 +499,7 @@ export const deleteServiceTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     service_id: z.number().int().positive().describe('Service ID to delete'),
@@ -586,10 +608,12 @@ export const updateServiceTeamMemberTool = defineTool({
         input.location_id,
         input.service_id
       ).catch((error: unknown) => {
-        throw new AltegioApiError(
+        const refusal = new AltegioApiError(
           `Nothing was changed: the current Bill of Materials of team member ${input.team_member_id} for service ${input.service_id} could not be read, and Altegio would detach it. Pass technological_card_id (null to detach). ${error instanceof Error ? error.message : ''}`.trim(),
           error instanceof AltegioApiError ? error.statusCode : 502
         );
+        refusal.cause = error;
+        throw refusal;
       });
       const link = details.get(input.service_id)?.get(input.team_member_id);
       if (!link) {
@@ -639,6 +663,7 @@ export const unlinkServiceTeamMemberTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'services_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     service_id: z.number().int().positive().describe('Service ID'),
@@ -704,7 +729,11 @@ export const linkTeamMemberServicesTool = defineTool({
   handler: async ({ input, client }) => {
     const linked: number[] = [];
     const errors: string[] = [];
+    const refused: string[] = [];
+    const unconfirmed: string[] = [];
+    let failure: ApiFailure | undefined;
     for (const serviceId of input.service_ids) {
+      const mayBeSaved = openWriteStep();
       try {
         await client.assignServiceToStaff(input.location_id, serviceId, {
           master_id: input.team_member_id,
@@ -713,9 +742,19 @@ export const linkTeamMemberServicesTool = defineTool({
         });
         linked.push(serviceId);
       } catch (error) {
-        errors.push(
-          `service ${serviceId}: ${error instanceof Error ? error.message : 'unknown error'}`
-        );
+        if (mayBeSaved()) {
+          // The step to act on: its answer wins over an earlier refusal.
+          if (unconfirmed.length === 0) failure = failureOf(error);
+          unconfirmed.push(
+            notConfirmedLine(`service ${serviceId}`, failureOf(error))
+          );
+          errors.push(`service ${serviceId}: ${notConfirmedReason(error)}`);
+          continue;
+        }
+        if (unconfirmed.length === 0) failure ??= failureOf(error);
+        const reason = `service ${serviceId}: ${error instanceof Error ? error.message : 'unknown error'}`;
+        refused.push(reason);
+        errors.push(reason);
       }
     }
     const summary = `Linked team member ${input.team_member_id} to ${linked.length}/${input.service_ids.length} service(s).`;
@@ -723,13 +762,15 @@ export const linkTeamMemberServicesTool = defineTool({
       text:
         summary +
         (linked.length > 0 ? `\nLinked: ${linked.join(', ')}` : '') +
-        (errors.length > 0 ? `\nFailed:\n  ${errors.join('\n  ')}` : ''),
+        (refused.length > 0 ? `\nFailed:\n  ${refused.join('\n  ')}` : '') +
+        unconfirmed.map((line) => `\n${line}`).join(''),
       structuredContent: {
         team_member_id: input.team_member_id,
         linked,
         failed: errors.length,
         errors,
       },
+      ...(errors.length > 0 ? { isError: true, failure } : {}),
     };
   },
 });

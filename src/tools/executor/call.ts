@@ -14,6 +14,7 @@ import {
   AltegioApiError,
   AuthenticationError,
   ExecutorRefusalError,
+  failureOf,
 } from '../../utils/errors.js';
 import {
   curatedToolFor,
@@ -25,7 +26,7 @@ import {
 } from './catalog.js';
 import { isLocationMetadataRead } from '../../providers/location-read-policy.js';
 import { v2Path } from '../../api/altegio-http.js';
-import { apiMessage } from '../../api/http-failure.js';
+import { failureText, withFailure } from '../../api/failure.js';
 import {
   applyProjection,
   enforceBudget,
@@ -37,7 +38,6 @@ import {
   sanitizeUntrustedDeep,
   untrustedBlock,
   UNTRUSTED_NOTE,
-  upstreamDetail,
   type UntrustedField,
 } from '../tool-result.js';
 import { elsewhereClause } from '../serving-view.js';
@@ -827,13 +827,14 @@ export function explainedFailure(
     : elsewhere === undefined
       ? ` The curated tool \`${curated}\` covers this operation: prefer it.`
       : ` The curated tool \`${curated}\` covers this operation, but this address does not serve it; ${elsewhere}.`;
-  const detail = upstreamDetail(apiMessage(error.response));
-  return new AltegioApiError(
-    `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}` +
-      (detail ? ` ${detail}` : ''),
+  const guidance = `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}`;
+  const failure = failureOf(error);
+  const explained = new AltegioApiError(
+    failure ? failureText(guidance, failure) : guidance,
     error.statusCode,
     error.response
   );
+  return failure ? withFailure(explained, failure) : explained;
 }
 
 export async function callOperation(

@@ -90,6 +90,17 @@ export function callToolInstruction(
     : `Call ${toolName} ${argumentsNote}.`;
 }
 
+/**
+ * A tool to look something up with, named the way the view reaches it, or
+ * `undefined` when the view does not serve it.
+ */
+export function reachableTool(toolName: string): string | undefined {
+  const view = currentView();
+  if (!view.serves(toolName)) return undefined;
+  const dispatcher = view.dispatcherFor?.(toolName);
+  return dispatcher ? `${toolName} (through ${dispatcher})` : toolName;
+}
+
 /** Password login is the only tool that signs a connection in. */
 const LOGIN_TOOL = 'auth_login';
 

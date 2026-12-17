@@ -74,6 +74,7 @@ export const deleteServiceCategoryTool = defineTool({
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'service_categories_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     category_id: z
@@ -155,6 +156,7 @@ export const createServiceCategoryTool = defineTool({
     idempotentHint: false,
     openWorldHint: true,
   },
+  verifyWith: 'service_categories_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     title: z.string().trim().min(1).max(100).describe('Category title.'),
@@ -306,6 +308,7 @@ export const updateServiceCategoryTool = defineTool({
     openWorldHint: true,
     idempotentHint: true,
   },
+  verifyWith: 'service_categories_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     category_id: z

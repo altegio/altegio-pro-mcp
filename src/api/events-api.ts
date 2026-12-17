@@ -12,6 +12,7 @@
  * without an offset; outputs are RFC 3339 with the location's offset.
  * Money is in major units, as the API reports it.
  */
+import type { ApiFailure } from './failure.js';
 
 /** A period plus the filters every event read accepts. */
 export interface EventPeriodQuery {
@@ -204,6 +205,8 @@ export interface BookingRequest {
 export interface BookingResult {
   booked: Array<{ appointment_id: number; client_id: number | null }>;
   failed: Array<{ index: number; error: string | null }>;
+  /** What Altegio answered when it refused some of the clients. */
+  failure?: ApiFailure;
 }
 
 export interface BookingChanges {

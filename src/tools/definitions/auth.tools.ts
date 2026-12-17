@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineTool } from '../factory.js';
 import { callToolInstruction } from '../serving-view.js';
 import { loginOutput } from '../output-schemas.js';
-import { upstreamDetail } from '../tool-result.js';
+import { failureText } from '../tool-result.js';
 
 export const loginTool = defineTool({
   name: 'auth_login',
@@ -24,26 +24,31 @@ export const loginTool = defineTool({
   outputSchema: loginOutput,
   handler: async ({ input, client }) => {
     const result = await client.login(input.email, input.password);
+    if (result.success) {
+      return {
+        text: 'Successfully logged in to Altegio',
+        structuredContent: { success: true },
+        nextStep: callToolInstruction(
+          'locations_list',
+          'to obtain a location_id for subsequent calls'
+        ),
+      };
+    }
     // The failure sentence is ours; the API's own wording is quoted after it as
-    // data, never spliced into an instruction (ADR-001 D8).
-    const detail = result.success ? null : upstreamDetail(result.error);
+    // data, never spliced into an instruction (ADR-001 D8). Without an answer
+    // the reason is ours too: a refusal of this server, or a failed connection.
+    const guidance =
+      'Login failed. The credentials were not accepted; ask the user to check them or to authenticate through the host instead.';
+    const { failure } = result;
     return {
-      text: result.success
-        ? 'Successfully logged in to Altegio'
-        : [
-            'Login failed. The credentials were not accepted; ask the user to check them or to authenticate through the host instead.',
-            ...(detail ? [detail] : []),
-          ].join(' '),
-      structuredContent: {
-        success: result.success,
-        ...(result.error && { error: result.error }),
-      },
-      nextStep: result.success
-        ? callToolInstruction(
-            'locations_list',
-            'to obtain a location_id for subsequent calls'
-          )
-        : 'Ask the user to check the credentials they chose to provide or to authenticate through the host.',
+      text: failure
+        ? failureText(guidance, failure)
+        : [guidance, result.error].filter(Boolean).join(' '),
+      isError: true,
+      failure,
+      structuredContent: { success: false },
+      nextStep:
+        'Ask the user to check the credentials they chose to provide or to authenticate through the host.',
     };
   },
 });

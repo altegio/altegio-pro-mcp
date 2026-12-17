@@ -14,51 +14,10 @@
  * a tool the view does not have.
  */
 import { AltegioApiError, AuthenticationError } from '../utils/errors.js';
-import { upstreamDetail } from '../tools/tool-result.js';
+import { failureFromBody, failureText } from './failure.js';
 import { servesPasswordLogin } from '../tools/serving-view.js';
 
-/** The first human-readable message in a V1 or JSON:API error body. */
-export function backendMessage(body: unknown): string | undefined {
-  if (!body || typeof body !== 'object') return undefined;
-  const meta = (body as { meta?: { message?: unknown } }).meta;
-  if (typeof meta?.message === 'string' && meta.message) return meta.message;
-  const errors = (body as { errors?: unknown }).errors;
-  if (Array.isArray(errors)) {
-    const parts = errors
-      .map((error) => {
-        if (!error || typeof error !== 'object') return undefined;
-        const { detail, title } = error as {
-          detail?: unknown;
-          title?: unknown;
-        };
-        if (typeof detail === 'string' && detail) return detail;
-        return typeof title === 'string' && title ? title : undefined;
-      })
-      .filter((part): part is string => part !== undefined);
-    if (parts.length > 0) return parts.join('; ');
-  }
-  return undefined;
-}
-
-/**
- * The API's message plus its field errors. A validation failure may answer
- * with a generic message ("An error occurred") and put the cause in
- * `meta.errors`, keyed by field (`{"[is_archived]": ["…invalid"]}`).
- */
-export function apiMessage(body: unknown): string | undefined {
-  const message = backendMessage(body);
-  const errors = (body as { meta?: { errors?: unknown } } | undefined)?.meta
-    ?.errors;
-  if (!errors || typeof errors !== 'object') return message;
-  const fields = Object.entries(errors as Record<string, unknown>)
-    .map(([field, value]) => {
-      const text = Array.isArray(value) ? value.join('; ') : String(value);
-      return `${field.replace(/^\[|\]$/g, '')}: ${text}`;
-    })
-    .join('; ');
-  if (!fields) return message;
-  return message ? `${message} (${fields})` : fields;
-}
+export { apiMessage, backendMessage } from './failure.js';
 
 /** The Altegio session of this connection ran out during `context`. */
 export function sessionExpired(context: string): AuthenticationError {
@@ -136,17 +95,21 @@ export function mapHttpFailure(
   wording: FailureWording,
   hints: FailureHints = {}
 ): AltegioApiError {
-  const detail = upstreamDetail(apiMessage(body));
-  const quoted = detail ? ` ${detail}` : '';
   if (status === 401) return sessionExpired(context);
+  const failure = failureFromBody(status, body);
+  const text = (guidance: string) => failureText(guidance, failure);
   if (status === 403) {
     return new classes.access(
-      `The signed-in user may not ${context}. ${hints.forbidden ?? wording.forbidden}${quoted}`
+      text(
+        `The signed-in user may not ${context}. ${hints.forbidden ?? wording.forbidden}`
+      )
     );
   }
   if (status === 404) {
     return new classes.notFound(
-      `Not found while trying to ${context}. ${hints.notFound ?? wording.notFound}${quoted}`
+      text(
+        `Not found while trying to ${context}. ${hints.notFound ?? wording.notFound}`
+      )
     );
   }
   if (
@@ -155,25 +118,25 @@ export function mapHttpFailure(
     wording.alsoInvalid?.includes(status)
   ) {
     return new classes.input(
-      `The API refused to ${context}. ${hints.invalid ?? 'Check the values and retry.'}${quoted}`
+      text(
+        `The API refused to ${context}. ${hints.invalid ?? 'Check the values and retry.'}`
+      )
     );
   }
   if (status === 429) {
-    return new AltegioApiError(
-      `${rateLimitedMessage(context)}${quoted}`,
-      status,
-      body
-    );
+    return new AltegioApiError(text(rateLimitedMessage(context)), status, body);
   }
   if (status >= 500) {
     return new AltegioApiError(
-      `The ${wording.service} service is temporarily unavailable while trying to ${context} (HTTP ${status}). Retry in a moment.`,
+      text(
+        `The ${wording.service} service is temporarily unavailable while trying to ${context} (HTTP ${status}). Retry in a moment.`
+      ),
       status,
       body
     );
   }
   return new AltegioApiError(
-    `Could not ${context} (HTTP ${status}).${quoted}`,
+    text(`Could not ${context} (HTTP ${status}).`),
     status,
     body
   );

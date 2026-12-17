@@ -18,7 +18,16 @@ import {
   mintConfirmationToken,
   verifyConfirmationToken,
 } from '../confirmation.js';
-import { AltegioApiError, ExecutorRefusalError } from '../../utils/errors.js';
+import { failureText } from '../tool-result.js';
+import {
+  AltegioApiError,
+  ExecutorRefusalError,
+  failureOf,
+} from '../../utils/errors.js';
+import {
+  noteWriteOutcomeUnknown,
+  openWriteStep,
+} from '../../utils/tool-call-observation.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type { AppointmentOutcome } from '../../api/clients-api.js';
 import {
@@ -154,7 +163,7 @@ async function readSnapshot(
 }
 
 const httpStatus = (error: unknown): number | null =>
-  error instanceof AltegioApiError ? (error.statusCode ?? null) : null;
+  failureOf(error)?.http_status ?? null;
 
 export const appointmentsPreviewAttendanceTool = defineTool({
   name: PREVIEW_TOOL,
@@ -313,9 +322,10 @@ export const appointmentsApplyAttendanceTool = defineTool({
 
     const targetCode = OUTCOME_TO_ATTENDANCE_CODE[input.target_status];
     const outcomes: GroupOutcome[] = [];
-    const stopped = (text: string) => ({
+    const stopped = (text: string, error?: unknown) => ({
       text,
       isError: true,
+      failure: failureOf(error),
       nextStep: `Review outcomes and reconcile any uncertain writes first. ${callToolInstruction(PREVIEW_TOOL, 'with location_id, target_status and only the appointment_ids still needing a change')}`,
       structuredContent: {
         location_id: input.location_id,
@@ -336,12 +346,24 @@ export const appointmentsApplyAttendanceTool = defineTool({
         });
         continue;
       }
+      const mayBeSaved = openWriteStep();
       try {
         await client.postJson(
           `/locations/${input.location_id}/appointments/${pending.id}/attendance`,
           { attendance: targetCode }
         );
       } catch (error) {
+        if (mayBeSaved()) {
+          outcomes.push({
+            group,
+            appointment_id: pending.id,
+            outcome: 'write_unverified',
+            http_status: httpStatus(error),
+          });
+          const failure = failureOf(error);
+          const text = `Stopped: the attendance write for ${group} was not confirmed. Inspect the visit with appointments_list before retrying; earlier groups cannot be rolled back automatically.`;
+          return stopped(failure ? failureText(text, failure) : text, error);
+        }
         outcomes.push({
           group,
           appointment_id: pending.id,
@@ -353,22 +375,31 @@ export const appointmentsApplyAttendanceTool = defineTool({
         const reason =
           error instanceof AltegioApiError ? ` ${error.message}` : '';
         return stopped(
-          `Stopped: the attendance write failed for ${group}. Earlier groups in this call cannot be rolled back automatically.${reason}`
+          `Stopped: the attendance write failed for ${group}. Earlier groups in this call cannot be rolled back automatically.${reason}`,
+          error
         );
       }
+      let readFailure: unknown;
       const after = await readSnapshot(
         client,
         input.location_id,
         members.map((a) => a.id)
-      ).catch(() => null);
+      ).catch((error: unknown) => {
+        readFailure = error;
+        return null;
+      });
       if (!after || after.some((a) => a.status !== input.target_status)) {
         outcomes.push({
           group,
           appointment_id: pending.id,
           outcome: 'write_unverified',
         });
+        noteWriteOutcomeUnknown();
+        const failure = failureOf(readFailure);
+        const text = `The write for ${group} was accepted, but re-reading its appointments did not confirm status ${input.target_status}. Inspect the visit with appointments_list before retrying; earlier groups cannot be rolled back automatically.`;
         return stopped(
-          `The write for ${group} was accepted, but re-reading its appointments did not confirm status ${input.target_status}. Inspect the visit with appointments_list before retrying; earlier groups cannot be rolled back automatically.`
+          failure ? failureText(text, failure) : text,
+          readFailure
         );
       }
       outcomes.push({ group, appointment_id: pending.id, outcome: 'updated' });

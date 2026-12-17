@@ -68,6 +68,10 @@ export interface ToolCallObservation {
   pageSizeCapped?: boolean;
   /** Upstream requests sent again after a failed attempt. */
   upstreamRetries?: number;
+  /** Writes Altegio accepted: a 2xx that does not say `success: false`. */
+  acceptedWrites?: number;
+  /** Writes that may have been saved although Altegio did not confirm them. */
+  unknownWrites?: number;
 }
 
 /** Bounds on what one call may add to its log line. */
@@ -170,6 +174,88 @@ export function upstreamFailureRecorder(endpoint: string, method = 'GET') {
           ? 'timeout'
           : 'network';
     observation.upstreamFailureDetail = { phase, method: safeMethod, route };
+  };
+}
+
+/** The connection was never made, so nothing reached Altegio. */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+function wasNotSent(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | undefined)?.cause
+    ?.code;
+  return typeof code === 'string' && NOT_SENT.has(code);
+}
+
+/** Which call sent the write this response answers. */
+const writeAnswers = new WeakMap<Response, ToolCallObservation>();
+
+/**
+ * Follow one write from the moment it is sent. Altegio confirms a write with a
+ * 2xx and refuses it with a 4xx; after a 5xx, or no answer at all, it may have
+ * been saved. Captures the owning call, like `upstreamFailureRecorder`.
+ */
+export function writeRecorder() {
+  const observation = storage.getStore();
+  const settle = (outcome: 'accepted' | 'refused' | 'unknown'): void => {
+    if (!observation) return;
+    if (outcome === 'accepted')
+      observation.acceptedWrites = (observation.acceptedWrites ?? 0) + 1;
+    if (outcome === 'unknown')
+      observation.unknownWrites = (observation.unknownWrites ?? 0) + 1;
+  };
+  return {
+    answered(response: Response): void {
+      const { status } = response;
+      const accepted = status >= 200 && status < 300;
+      settle(status >= 500 ? 'unknown' : accepted ? 'accepted' : 'refused');
+      if (observation && accepted) writeAnswers.set(response, observation);
+    },
+    failed(error: unknown): void {
+      settle(wasNotSent(error) ? 'refused' : 'unknown');
+    },
+  };
+}
+
+/** A 2xx that says `success: false`: Altegio refused the write after all. */
+export function noteWriteRefused(response: Response): void {
+  const observation = writeAnswers.get(response);
+  if (!observation) return;
+  writeAnswers.delete(response);
+  observation.acceptedWrites = (observation.acceptedWrites ?? 1) - 1;
+}
+
+/**
+ * Count a write as unconfirmed from inside a handler, when only the handler
+ * knows that a saved change could not be read back.
+ */
+export function noteWriteOutcomeUnknown(): void {
+  const observation = storage.getStore();
+  if (observation)
+    observation.unknownWrites = (observation.unknownWrites ?? 0) + 1;
+}
+
+/** How many writes of this call may have been saved without a confirmation. */
+export function unknownWriteCount(): number {
+  return storage.getStore()?.unknownWrites ?? 0;
+}
+
+/**
+ * Open a step that may send writes. Call the returned function when the step
+ * ends in an error: true when a write of the step may have been saved. That
+ * includes a write Altegio accepted whose answer could not be used, whose
+ * result could not be read back, or that a refused second write followed.
+ */
+export function openWriteStep(): () => boolean {
+  const observation = storage.getStore();
+  const accepted = observation?.acceptedWrites ?? 0;
+  const unknown = observation?.unknownWrites ?? 0;
+  return () => {
+    if (!observation) return false;
+    if ((observation.acceptedWrites ?? 0) > accepted) {
+      observation.acceptedWrites = accepted;
+      observation.unknownWrites = (observation.unknownWrites ?? 0) + 1;
+    }
+    return (observation.unknownWrites ?? 0) > unknown;
   };
 }
 

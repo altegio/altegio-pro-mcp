@@ -8,6 +8,7 @@ import {
   findFreeSlotsTool,
 } from '../../../tools/definitions/index.js';
 import { AltegioApiError } from '../../../utils/errors.js';
+import { failureFromBody, withFailure } from '../../../api/failure.js';
 import type { AltegioClient } from '../../../providers/altegio-client.js';
 
 function grid(spec: string) {
@@ -206,11 +207,14 @@ describe('appointments_create refusals', () => {
     [400, 'not linked to every service', 'services_link_team_member'],
   ])('turns HTTP %s into the next step', async (status, reason, next) => {
     const client = {
-      createBooking: jest.fn().mockRejectedValue(
-        new AltegioApiError('Failed', status, {
-          meta: { message: 'upstream says no' },
-        })
-      ),
+      createBooking: jest
+        .fn()
+        .mockRejectedValue(
+          withFailure(
+            new AltegioApiError('Failed', status),
+            failureFromBody(status, { meta: { message: 'upstream says no' } })
+          )
+        ),
     } as unknown as AltegioClient;
     const result = await createAppointmentTool.createHandler(client)(input);
     expect(result.isError).toBe(true);
@@ -219,9 +223,16 @@ describe('appointments_create refusals', () => {
         /appointments_find_free_slots.*location_id=4564.*service_ids=\[1\]/
       ),
     });
-    expect(JSON.stringify(result.structuredContent)).not.toContain(
-      'upstream says no'
-    );
+    const { next_step, error } = result.structuredContent as {
+      next_step: string;
+      error: unknown;
+    };
+    expect(next_step).not.toContain('upstream says no');
+    expect(error).toMatchObject({
+      source: 'altegio',
+      http_status: status,
+      detail: 'upstream says no',
+    });
     const text = result.content[0]?.text ?? '';
     expect(text).toContain(reason);
     expect(text).toContain(next);

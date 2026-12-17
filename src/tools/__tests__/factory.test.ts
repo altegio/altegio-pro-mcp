@@ -79,6 +79,7 @@ describe('defineTool factory', () => {
       next_step: expect.stringMatching(
         /Correct the arguments \(x:.*number.*Call demo_tool/
       ),
+      error: expect.objectContaining({ source: 'server', http_status: null }),
     });
   });
 
@@ -99,6 +100,7 @@ describe('defineTool factory', () => {
     );
     expect(res.structuredContent).toEqual({
       next_step: expect.stringContaining('Call auth_login'),
+      error: expect.objectContaining({ source: 'server', http_status: null }),
     });
   });
 
@@ -133,6 +135,7 @@ describe('defineTool factory', () => {
     expect(result.structuredContent).toEqual({
       next_step:
         'Choose an existing location_id. Call demo_business with the corrected arguments.',
+      error: expect.objectContaining({ source: 'server', http_status: null }),
     });
   });
 });

@@ -31,7 +31,13 @@ import {
 import { FinanceInputError, FinanceNotFoundError } from '../errors.js';
 import { FinanceAdapter } from '../../../api/v1/finance-adapter.js';
 import { VisitsV1Adapter } from '../../../api/v1/visits-adapter.js';
+import { failureFromBody, withFailure } from '../../../api/failure.js';
+import { AltegioApiError } from '../../../utils/errors.js';
 import { ConfirmationRefusal } from '../../../tools/confirmation.js';
+import {
+  createToolCallObservation,
+  runObservingToolCall,
+} from '../../../utils/tool-call-observation.js';
 import { clearCurrencyCache } from '../../../api/v1/location-currency.js';
 import { clearTimezoneCache } from '../../analytics/location-timezone.js';
 import {
@@ -439,6 +445,44 @@ describe('visits_add_payment', () => {
       amount_due: 550,
       added_payment_ids: [],
     });
+  });
+
+  it('does not claim the payment is missing when the visit was not read', async () => {
+    let wrote = false;
+    const client = fakeClient(
+      routes(false).map(([method, pattern, status, value]): Route => [
+        method,
+        pattern,
+        method === 'POST' ? 200 : status,
+        (call: Call) => {
+          if (method === 'POST') {
+            wrote = true;
+            return sale();
+          }
+          if (wrote)
+            throw withFailure(
+              new AltegioApiError('Retry in a moment.', 503),
+              failureFromBody(503, { meta: { message: 'Slow' } })
+            );
+          return typeof value === 'function' ? value(call) : value;
+        },
+      ]),
+      []
+    );
+    const observation = createToolCallObservation();
+    const result = await runObservingToolCall(observation, () =>
+      addPayment(client, pay)
+    );
+    expect(wrote).toBe(true);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      'The payment was sent, but the visit could not be read back'
+    );
+    expect(result.text).not.toContain('shows no new payment');
+    expect(result.text).toMatch(/^HTTP 503\. .*"Slow"/);
+    expect(result.text).not.toContain('Retry in a moment');
+    expect(result.failure).toMatchObject({ http_status: 503, detail: 'Slow' });
+    expect(observation.unknownWrites).toBe(1);
   });
 
   it('records an advance payment into an account and names the new payment', async () => {

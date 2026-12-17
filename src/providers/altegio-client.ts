@@ -23,7 +23,21 @@ import type {
 import { isLocationMetadataRead } from './location-read-policy.js';
 import { CredentialManager } from './credential-manager.js';
 import { prepareClientFile } from './client-file-upload.js';
-import { AuthenticationError, AltegioApiError } from '../utils/errors.js';
+import {
+  AuthenticationError,
+  AltegioApiError,
+  failureOf,
+  noteBrokenAnswer,
+} from '../utils/errors.js';
+import {
+  failureFromBody,
+  failureOfResponse,
+  failureText,
+  retryAfterSeconds,
+  withFailure,
+  withholdCredential,
+  type ApiFailure,
+} from '../api/failure.js';
 import {
   notSignedIn,
   rateLimitedMessage,
@@ -31,13 +45,14 @@ import {
 } from '../api/http-failure.js';
 import {
   isTimeout,
+  noteUnexpectedError,
   upstreamFailureRecorder,
+  writeRecorder,
   noteUpstreamRequest,
   noteUpstreamResponse,
   noteUpstreamRetry,
   type UpstreamPhase,
 } from '../utils/tool-call-observation.js';
-import { upstreamDetail } from '../tools/tool-result.js';
 import { v2Path, type AltegioTransport } from '../api/altegio-http.js';
 import {
   UpstreamBudget,
@@ -95,17 +110,9 @@ export const RATE_LIMIT_MAX_WAIT_MS = 5_000;
 /** Methods whose repeat cannot apply a change twice. */
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD']);
 
-/** Seconds a 429 asks to wait (`Retry-After`, seconds or a date), if it says. */
-export function retryAfterSeconds(
-  headers: Headers | undefined
-): number | undefined {
-  const raw = headers?.get?.('retry-after')?.trim();
-  if (!raw) return undefined;
-  if (/^\d+$/.test(raw)) return Number(raw);
-  const at = Date.parse(raw);
-  if (Number.isNaN(at)) return undefined;
-  return Math.max(0, Math.ceil((at - Date.now()) / 1000));
-}
+const LOGIN_PATH = '/auth';
+
+export { retryAfterSeconds };
 
 /** How long to wait before repeating a rate-limited read; none when too long. */
 function rateLimitWaitMs(headers: Headers | undefined): number | undefined {
@@ -138,46 +145,51 @@ function chainIdFromPath(endpoint: string): number | undefined {
   return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
-/**
- * Flatten an Altegio `meta.errors` payload into a short, human-readable string.
- *
- * The API returns validation problems as `meta.errors`, either an object keyed
- * by field (`{seance_length: ["is required"]}`) or a plain array/string. The
- * curated tools used to drop this entirely and surface only a bare status code,
- * which made a missing `seance_length` (422) indistinguishable from a
- * permission problem. Passing it through gives the caller the real cause.
- */
-function formatApiErrorDetails(errors: unknown): string | undefined {
-  if (!errors) return undefined;
-  if (typeof errors === 'string') return errors;
-  if (Array.isArray(errors)) {
-    const flat = errors.map((e) => String(e)).filter(Boolean);
-    return flat.length > 0 ? flat.join('; ') : undefined;
+/** The JSON of an error answer. A proxy's page is not Altegio's: undefined. */
+async function errorBody(response: Response): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    return undefined;
   }
-  if (typeof errors === 'object') {
-    const parts: string[] = [];
-    for (const [field, value] of Object.entries(
-      errors as Record<string, unknown>
-    )) {
-      const messages = Array.isArray(value)
-        ? value.map((v) => String(v)).join(', ')
-        : String(value);
-      parts.push(field ? `${field}: ${messages}` : messages);
-    }
-    return parts.length > 0 ? parts.join('; ') : undefined;
-  }
-  return undefined;
 }
 
 /**
- * A 2xx response whose envelope says the call did not succeed. The sentence is
- * ours; the API's own message is quoted after it as third-party text rather
- * than becoming the whole error the model reads.
+ * The JSON of a 2xx answer. An empty body or a page is named as such instead
+ * of as a parser error; a body that broke off keeps its transport error.
  */
-function unexpectedResponseMessage(context: string, raw: unknown): string {
-  const detail = upstreamDetail(raw);
-  const base = `Unexpected response for ${context}.`;
-  return detail ? `${base} ${detail}` : base;
+async function successBody(
+  response: Response,
+  context: string
+): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown;
+  } catch (error) {
+    if ((error as Error | undefined)?.name !== 'SyntaxError') throw error;
+    noteUnexpectedError();
+    throw unexpectedResponse(response, context, undefined);
+  }
+}
+
+/**
+ * A 2xx response whose envelope says the call did not succeed, or lacks what
+ * it was asked for. The sentence is ours; the API's own message is quoted
+ * after it as third-party text.
+ */
+function unexpectedResponse(
+  response: Response,
+  context: string,
+  body: unknown
+): AltegioApiError {
+  const failure = failureOfResponse(response, body);
+  return withFailure(
+    new AltegioApiError(
+      failureText(`Unexpected response for ${context}.`, failure),
+      response.status,
+      body
+    ),
+    failure
+  );
 }
 
 /**
@@ -417,6 +429,9 @@ export class AltegioClient implements AltegioTransport {
     );
     const budget = new UpstreamBudget(this.timeoutMs, options.signal);
     const recordFailure = upstreamFailureRecorder(endpoint, options.method);
+    // A login is a POST that changes nothing in Altegio.
+    const write =
+      repeatable || endpoint === LOGIN_PATH ? undefined : writeRecorder();
     let phase: UpstreamPhase = 'admission';
     let attempt = 0;
     try {
@@ -465,9 +480,17 @@ export class AltegioClient implements AltegioTransport {
         }
         noteUpstreamResponse(response.status);
         if (response.status === 401) this.forgetRefusedToken();
-        return budget.response(response, (error) =>
-          recordFailure(error, 'body', budget.cancelled)
-        );
+        const answer = budget.response(response, (error) => {
+          recordFailure(error, 'body', budget.cancelled);
+          // Requests cancelled together end with one shared error.
+          if (budget.cancelled) return;
+          noteBrokenAnswer(
+            error,
+            failureFromBody(response.status, undefined, response.headers)
+          );
+        });
+        write?.answered(answer);
+        return answer;
       }
     } catch (error) {
       budget.close();
@@ -476,6 +499,7 @@ export class AltegioClient implements AltegioTransport {
       if (!(error instanceof UpstreamRateLimitedError) || attempt > 0) {
         recordFailure(error, phase, budget.cancelled);
       }
+      if (phase === 'headers') write?.failed(error);
       throw error;
     }
   }
@@ -579,40 +603,46 @@ export class AltegioClient implements AltegioTransport {
     }
 
     noteUpstreamResponse(response.status);
-    if (response.status >= 300 && response.status < 400) {
-      this.forgetRefusedToken();
-      throw new AltegioApiError(
-        'The legacy analytics report redirected instead of returning data. Refresh the delegated Altegio authentication and retry.',
-        401
-      );
-    }
-    if (response.status === 401) {
-      this.forgetRefusedToken();
-      throw new AltegioApiError(
-        'The delegated Altegio authentication was not accepted by the legacy analytics report. Refresh it and retry.',
-        401
-      );
-    }
-    if (response.status === 403) {
-      throw new AltegioApiError(
-        'Access to this analytics report is denied for the current Altegio user. Ask a location owner to grant the matching report permission.',
-        403
-      );
-    }
-    if (response.status === 404) {
-      throw new AltegioApiError(
-        'This temporary legacy analytics report is not enabled for the location.',
-        404
-      );
-    }
-    if (!response.ok) {
-      throw new AltegioApiError(
-        `The legacy analytics report failed with HTTP ${response.status}. Retry later or use a neighboring analytics tool.`,
-        response.status
-      );
-    }
+    withholdCredential(response, userToken);
+    if (response.ok) return response;
 
-    return response;
+    const { status } = response;
+    const redirected = status >= 300 && status < 400;
+    if (redirected || status === 401) this.forgetRefusedToken();
+    const failure = failureOfResponse(
+      response,
+      await this.legacyErrorBody(response)
+    );
+    throw withFailure(
+      new AltegioApiError(
+        failureText(
+          redirected
+            ? 'The legacy analytics report redirected instead of returning data. Refresh the delegated Altegio authentication and retry.'
+            : status === 401
+              ? 'The delegated Altegio authentication was not accepted by the legacy analytics report. Refresh it and retry.'
+              : status === 403
+                ? 'Access to this analytics report is denied for the current Altegio user. Ask a location owner to grant the matching report permission.'
+                : status === 404
+                  ? 'This temporary legacy analytics report is not enabled for the location.'
+                  : `The legacy analytics report failed with HTTP ${status}. Retry later or use a neighboring analytics tool.`,
+          failure
+        ),
+        redirected ? 401 : status
+      ),
+      failure
+    );
+  }
+
+  /**
+   * The JSON a refused web report answered with. A page is dropped unread: it
+   * says nothing about the call.
+   */
+  private async legacyErrorBody(response: Response): Promise<unknown> {
+    if (!/\bjson\b/i.test(response.headers.get('content-type') ?? '')) {
+      await response.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    return errorBody(response);
   }
 
   /**
@@ -622,58 +652,28 @@ export class AltegioClient implements AltegioTransport {
     response: Response,
     context: string
   ): Promise<never> {
-    let body: Record<string, unknown> | undefined;
-    try {
-      body = (await response.json()) as Record<string, unknown>;
-    } catch {
-      const text = await response.text().catch(() => response.statusText);
-      body = { meta: { message: text } };
-    }
-    const meta = body?.meta as Record<string, unknown> | undefined;
-    const rawMessage =
-      (meta?.message as string) || response.statusText || 'Unknown error';
-    // Surface the API's own validation details (meta.errors) alongside the
-    // message so the caller sees the real cause, not just an HTTP status.
-    const details = formatApiErrorDetails(meta?.errors);
-    const raw = details ? `${rawMessage} (${details})` : rawMessage;
+    const body = await errorBody(response);
+    const failure = failureOfResponse(response, body);
+    const { status } = response;
+    if (status === 401) throw withFailure(sessionExpired(context), failure);
     // What to do next is ours to say (ADR-001 D8). The API's own wording is
     // third-party text: it is quoted after our sentence, never spliced into it,
     // so it cannot read as the instruction the caller should follow.
-    const detail = upstreamDetail(raw);
-    const suffix = detail ? ` ${detail}` : '';
-
-    switch (response.status) {
-      case 401:
-        throw sessionExpired(context);
-      case 403:
-        // A permission problem and a plain validation refusal both arrive as
-        // 4xx, so the upstream wording is kept — quoted — rather than collapsed
-        // into one opaque "Access denied" string.
-        throw new AltegioApiError(
-          `Access denied while trying to ${context} (HTTP 403). Check location permissions or the user's role.${suffix}`,
-          403,
-          body
-        );
-      case 404:
-        throw new AltegioApiError(
-          `Not found while trying to ${context} (HTTP 404). Verify the ID is correct.${suffix}`,
-          404,
-          body
-        );
-      case 429:
-        throw new AltegioApiError(
-          rateLimitedMessage(context, retryAfterSeconds(response.headers)) +
-            suffix,
-          429,
-          body
-        );
-      default:
-        throw new AltegioApiError(
-          `Failed to ${context} (HTTP ${response.status}).${suffix}`,
-          response.status,
-          body
-        );
-    }
+    const guidance =
+      status === 403
+        ? // A permission problem and a plain validation refusal both arrive as
+          // 4xx, so the upstream wording is kept — quoted — rather than
+          // collapsed into one opaque "Access denied" string.
+          `Access denied while trying to ${context} (HTTP 403). Check location permissions or the user's role.`
+        : status === 404
+          ? `Not found while trying to ${context} (HTTP 404). Verify the ID is correct.`
+          : status === 429
+            ? rateLimitedMessage(context, retryAfterSeconds(response.headers))
+            : `Failed to ${context} (HTTP ${status}).`;
+    throw withFailure(
+      new AltegioApiError(failureText(guidance, failure), status, body),
+      failure
+    );
   }
 
   /**
@@ -687,13 +687,12 @@ export class AltegioClient implements AltegioTransport {
       await this.throwApiError(response, context);
     }
 
-    const result = (await response.json()) as AltegioApiResponse<T>;
-    if (!result.success || result.data === undefined || result.data === null) {
-      throw new AltegioApiError(
-        unexpectedResponseMessage(context, result.meta?.message),
-        response.status,
-        result
-      );
+    const result = (await successBody(
+      response,
+      context
+    )) as AltegioApiResponse<T> | null;
+    if (!result?.success || result.data === undefined || result.data === null) {
+      throw unexpectedResponse(response, context, result);
     }
     return result.data;
   }
@@ -710,17 +709,12 @@ export class AltegioClient implements AltegioTransport {
       await this.throwApiError(response, context);
     }
 
-    const result = (await response.json()) as {
+    const result = (await successBody(response, context)) as {
       success?: boolean;
       data?: unknown;
-      meta?: { message?: string };
-    };
+    } | null;
     if (result?.success === false || result?.data === undefined) {
-      throw new AltegioApiError(
-        unexpectedResponseMessage(context, result?.meta?.message),
-        response.status,
-        result
-      );
+      throw unexpectedResponse(response, context, result);
     }
     return result.data;
   }
@@ -749,7 +743,13 @@ export class AltegioClient implements AltegioTransport {
   async login(
     email: string,
     password: string
-  ): Promise<{ success: boolean; user_token?: string; error?: string }> {
+  ): Promise<{
+    success: boolean;
+    user_token?: string;
+    error?: string;
+    /** What Altegio answered, when it answered. */
+    failure?: ApiFailure;
+  }> {
     const identity = getRequestIdentity();
 
     // A connection signed in through Altegio OAuth already has its credential;
@@ -774,7 +774,7 @@ export class AltegioClient implements AltegioTransport {
     }
 
     try {
-      const response = await this.apiRequest('/auth', {
+      const response = await this.apiRequest(LOGIN_PATH, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -786,10 +786,14 @@ export class AltegioClient implements AltegioTransport {
         return {
           success: false,
           error: `HTTP ${response.status}: ${response.statusText}`,
+          failure: failureOfResponse(response, await errorBody(response)),
         };
       }
 
-      const result = (await response.json()) as AltegioLoginResponse;
+      const result = (await successBody(
+        response,
+        'log in'
+      )) as AltegioLoginResponse;
 
       if (result.success && result.data?.user_token) {
         const token = result.data.user_token;
@@ -807,11 +811,13 @@ export class AltegioClient implements AltegioTransport {
       return {
         success: false,
         error: result.meta?.message || 'Login failed',
+        failure: failureOfResponse(response, result),
       };
     } catch (error) {
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
+        failure: failureOf(error),
       };
     }
   }
@@ -1510,10 +1516,7 @@ export class AltegioClient implements AltegioTransport {
       await this.handleJsonApiData(response, 'create position')
     );
     if (!position) {
-      throw new AltegioApiError(
-        unexpectedResponseMessage('create position', undefined),
-        response.status
-      );
+      throw unexpectedResponse(response, 'create position', undefined);
     }
     return position;
   }
@@ -1565,10 +1568,7 @@ export class AltegioClient implements AltegioTransport {
       await this.handleJsonApiData(response, 'create appointment tag')
     );
     if (!tag) {
-      throw new AltegioApiError(
-        unexpectedResponseMessage('create appointment tag', undefined),
-        response.status
-      );
+      throw unexpectedResponse(response, 'create appointment tag', undefined);
     }
     return tag;
   }
@@ -1586,10 +1586,7 @@ export class AltegioClient implements AltegioTransport {
       await this.handleJsonApiData(response, 'fetch position')
     );
     if (!position) {
-      throw new AltegioApiError(
-        unexpectedResponseMessage('fetch position', undefined),
-        response.status
-      );
+      throw unexpectedResponse(response, 'fetch position', undefined);
     }
     return position;
   }
@@ -1996,7 +1993,7 @@ export class AltegioClient implements AltegioTransport {
       await this.throwApiError(response, context);
     }
 
-    const body = (await response.json()) as unknown;
+    const body = await successBody(response, context);
 
     // V1 wraps payloads in `{success, data, meta}`; a few endpoints and the V3
     // contract return the payload directly.
@@ -2008,11 +2005,7 @@ export class AltegioClient implements AltegioTransport {
     ) {
       const envelope = body as AltegioApiResponse<T>;
       if (!envelope.success) {
-        throw new AltegioApiError(
-          unexpectedResponseMessage(context, envelope.meta?.message),
-          response.status,
-          envelope
-        );
+        throw unexpectedResponse(response, context, envelope);
       }
       return {
         data: envelope.data,
@@ -2051,9 +2044,12 @@ export class AltegioClient implements AltegioTransport {
       'upload client file'
     );
     if (!Array.isArray(files)) {
-      throw new AltegioApiError(
-        'The client-file upload returned an invalid file list.',
-        502
+      throw withFailure(
+        new AltegioApiError(
+          'The client-file upload returned an invalid file list.',
+          502
+        ),
+        failureOfResponse(response, undefined)
       );
     }
     return files;
