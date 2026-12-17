@@ -309,24 +309,24 @@ describe('the curated-tool dispatcher, end to end', () => {
 
   it('asks for the tool’s own confirmation through the dispatcher, and runs on the repeat', async () => {
     const session = await openSession('/mcp', FULL_GRANT);
-    const args = { location_id: 4564, service_id: 7 };
+    const args = { location_id: 4564, form_id: 7 };
     const asked = await session.call('tools_call_destructive', {
-      tool: 'services_delete',
+      tool: 'booking_forms_delete',
       arguments: args,
     });
     expect(asked.result?.structuredContent).toMatchObject({
       status: 'confirmation_required',
       changed: false,
-      tool: 'services_delete',
+      tool: 'booking_forms_delete',
     });
     expect(textOf(asked)).toContain(
-      'call tools_call_destructive again with tool "services_delete" and the same arguments, adding confirmation_token'
+      'call tools_call_destructive again with tool "booking_forms_delete" and the same arguments, adding confirmation_token'
     );
     expect(upstreamCalls.some((call) => call.startsWith('DELETE'))).toBe(false);
 
     const token = asked.result!.structuredContent!.confirmation_token as string;
     const done = await session.call('tools_call_destructive', {
-      tool: 'services_delete',
+      tool: 'booking_forms_delete',
       arguments: { ...args, confirmation_token: token },
     });
     expect(done.result?.isError).not.toBe(true);
@@ -334,10 +334,10 @@ describe('the curated-tool dispatcher, end to end', () => {
       upstreamCalls.filter((call) => call.startsWith('DELETE'))
     ).toHaveLength(1);
 
-    // The same token does not fit another service.
+    // The same token does not fit another form.
     const other = await session.call('tools_call_destructive', {
-      tool: 'services_delete',
-      arguments: { ...args, service_id: 8, confirmation_token: token },
+      tool: 'booking_forms_delete',
+      arguments: { ...args, form_id: 8, confirmation_token: token },
     });
     expect(other.result?.isError).toBe(true);
     expect(textOf(other)).toContain('not valid for these arguments');

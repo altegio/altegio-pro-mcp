@@ -80,6 +80,26 @@ const v3List = (data: unknown[]): unknown => ({
   data,
 });
 
+/** A service of API v3 with someone else's text in every field that holds any. */
+const v3Service = {
+  id: 3,
+  object: 'service',
+  type: 'simple',
+  name: CANARY,
+  online_booking_name: `${CANARY} online`,
+  online_booking_description: CANARY,
+  category_id: 4,
+  chain_id: null,
+  duration_seconds: 3600,
+  weight: 0,
+  price_min_minor: 1000,
+  price_max_minor: 1000,
+  currency: 'EUR',
+  online_booking_enabled: true,
+  team_member_ids: [10],
+  package: null,
+};
+
 /** A V2 event document whose free text is the canary. */
 function eventDoc(single = false): unknown {
   const event = {
@@ -503,34 +523,47 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   services_list: {
-    what: 'service title and comment',
+    what: 'service name, online booking name and description',
     canary: {
       args: { location_id: 1 },
       routes: [
         {
-          match: /\/services\/1/,
-          body: ok(envelope([{ id: 3, title: CANARY, comment: CANARY }])),
+          match: /\/v3\/locations\/1\/services/,
+          body: v3List([v3Service]),
         },
       ],
     },
   },
 
   services_update: {
-    what: 'the service title read back; a partial update returns a title this call never sent',
+    what: 'the service read back; a partial update returns texts this call never sent',
     canary: {
       args: { location_id: 1, service_id: 3, price_min: 100 },
       routes: [
         {
-          // The tool reads the service before writing it, so the same body
-          // answers both calls; the links must be present or it refuses.
-          match: /\/services\/1\/3/,
-          body: ok(
-            envelope({
-              id: 3,
-              title: CANARY,
-              staff: [{ id: 10, seance_length: 3600 }],
-            })
-          ),
+          // A price is written after a read of the service: one body for both.
+          match: /\/v3\/locations\/1\/services\/3/,
+          body: v3Service,
+        },
+      ],
+    },
+  },
+
+  services_create: {
+    what: 'the service as Altegio saved it',
+    canary: {
+      args: {
+        location_id: 1,
+        name: 'Haircut',
+        category_id: 4,
+        duration_seconds: 3600,
+        price_min: 10,
+      },
+      routes: [
+        { match: /\/v3\/locations\/1\/services/, body: v3Service },
+        {
+          match: /\/v3\/locations\/1$/,
+          body: { id: 1, object: 'location', name: CANARY, currency: 'EUR' },
         },
       ],
     },
@@ -1680,7 +1713,6 @@ const NO_FREE_TEXT: Record<string, string> = {
   team_members_create: 'name and specialization as supplied by this call',
   positions_create: 'title as supplied by this call',
   appointments_create_tag: 'title as supplied by this call',
-  services_create: 'title as supplied by this call',
   booking_forms_create: 'title as supplied by this call',
   appointments_create: 'ids and the datetime; no name or comment is read back',
   appointments_update: 'ids and the datetime; no name or comment is read back',

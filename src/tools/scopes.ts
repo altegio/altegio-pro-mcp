@@ -291,13 +291,15 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
 
   // --- Services and categories ---------------------------------------------
   services_list: 'services:read',
-  services_create: 'services:write',
+  // The price is written in the location's currency, read first.
+  services_create: ['services:write', 'locations:read'],
   services_update: 'services:write',
   services_delete: 'services:write',
   services_link_team_member: 'services:write',
   team_members_link_services: 'services:write',
   services_update_team_member_link: 'services:write',
-  services_unlink_team_member: 'services:write',
+  // API v3 writes the link from the team member's side.
+  services_unlink_team_member: 'team_members:write',
   service_categories_list: 'services:read',
   service_categories_delete: 'services:write',
   service_categories_create: 'services:write',

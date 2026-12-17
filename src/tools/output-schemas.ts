@@ -171,31 +171,71 @@ export const staffListOutput = cursorListSchema(
   ['id']
 );
 
-export const servicesOutput = listSchema(
+/** One service of API v3: prices in major units of `currency`. */
+const serviceProps = {
+  id: idProp,
+  type: { type: 'string' as const, enum: ['simple', 'package'] },
+  name: strProp,
+  online_booking_name: {
+    ...strProp,
+    description: 'What clients see; equals name unless set apart.',
+  },
+  online_booking_description: {
+    ...nullableStrProp,
+    description: 'Clients see it.',
+  },
+  category_id: nullableNumProp,
+  chain_id: {
+    ...nullableNumProp,
+    description: 'Set when the chain manages the service.',
+  },
+  duration_seconds: numProp,
+  weight: numProp,
+  price_min: {
+    ...nullableNumProp,
+    description:
+      'In currency, not in cents. Equals price_max for a fixed price, 0 and 0 is free; null: "up to price_max".',
+  },
+  price_max: { ...nullableNumProp, description: 'null: "from price_min".' },
+  currency: strProp,
+  online_booking_enabled: boolProp,
+  team_member_ids: { type: 'array' as const, items: idProp },
+};
+
+export const servicesOutput = cursorListSchema(
   {
-    id: idProp,
-    title: strProp,
-    price_min: nullableNumProp,
-    price_max: nullableNumProp,
-    duration_seconds: nullableNumProp,
-    category_id: nullableNumProp,
-    active: nullableBoolProp,
-    discount: nullableNumProp,
-    comment: nullableStrProp,
-    team_members: {
-      type: 'array' as const,
-      items: {
-        type: 'object' as const,
-        properties: {
-          team_member_id: idProp,
-          session_length_seconds: numProp,
-          technological_card_id: nullableNumProp,
+    ...serviceProps,
+    package: {
+      type: ['object', 'null'] as const,
+      description: 'With service_id: content of a package.',
+      properties: {
+        exec_order: strProp,
+        pricing_type: strProp,
+        price_discount_percent: numProp,
+        status: strProp,
+        components: {
+          type: 'array' as const,
+          items: entitySchema({ service_id: idProp, position: numProp }),
         },
-        required: ['team_member_id', 'session_length_seconds'],
       },
     },
+    team_members: {
+      type: 'array' as const,
+      description:
+        'With service_id: settings of each team member; null: no own one.',
+      items: entitySchema(
+        {
+          team_member_id: idProp,
+          duration_seconds: nullableNumProp,
+          price_min: nullableNumProp,
+          price_max: nullableNumProp,
+          online_booking_enabled: boolProp,
+        },
+        ['team_member_id']
+      ),
+    },
   },
-  ['id', 'title', 'team_members']
+  Object.keys(serviceProps)
 );
 
 export const categoriesOutput = cursorListSchema(
@@ -273,28 +313,8 @@ export const staffEntityOutput = entitySchema(
 );
 
 export const serviceEntityOutput = entitySchema(
-  {
-    id: idProp,
-    title: strProp,
-    category_id: nullableNumProp,
-    price_min: nullableNumProp,
-    price_max: nullableNumProp,
-    duration_seconds: nullableNumProp,
-    active: nullableBoolProp,
-    team_members: {
-      type: 'array' as const,
-      items: {
-        type: 'object' as const,
-        properties: {
-          team_member_id: idProp,
-          session_length_seconds: numProp,
-          technological_card_id: nullableNumProp,
-        },
-        required: ['team_member_id', 'session_length_seconds'],
-      },
-    },
-  },
-  ['id', 'title']
+  serviceProps,
+  Object.keys(serviceProps)
 );
 
 export const appointmentTagEntityOutput = entitySchema(

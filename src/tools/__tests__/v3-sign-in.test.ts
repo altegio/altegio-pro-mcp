@@ -12,7 +12,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { Server } from '@modelcontextprotocol/server';
 import { AltegioClient } from '../../providers/altegio-client.js';
 import { createLogger } from '../../utils/logger.js';
-import { apiMapping, v3Mapping } from '../api-mapping.js';
+import { apiMapping } from '../api-mapping.js';
 import { allToolEntries } from '../inventory.js';
 import type { FacetKey } from '../facets.js';
 import { registerTools } from '../registry.js';
@@ -34,18 +34,26 @@ const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
     date_to: '2026-12-07',
   },
   service_categories_list: { location_id: 1 },
+  services_create: {
+    location_id: 1,
+    name: 'Haircut',
+    category_id: 2,
+    duration_seconds: 3600,
+    price_min: 10,
+  },
   services_delete: { location_id: 1, service_id: 2 },
+  services_list: { location_id: 1 },
+  services_unlink_team_member: {
+    location_id: 1,
+    service_id: 2,
+    team_member_id: 3,
+  },
+  services_update: { location_id: 1, service_id: 2, price_min: 10 },
   team_members_list: { location_id: 1 },
 };
 
-// The only tool here with a confirmation, a former name and a dispatcher.
-// Bound for this suite until its own move to v3.
+/** A tool with a confirmation, a former name and a dispatcher. */
 const GATED = 'services_delete';
-const gatedMapping = apiMapping[GATED]!;
-apiMapping[GATED] = v3Mapping('deleteService');
-afterAll(() => {
-  apiMapping[GATED] = gatedMapping;
-});
 
 const v3Tools = Object.keys(apiMapping).filter(isV3Tool);
 const confirmed = new Set(

@@ -335,6 +335,7 @@ function legacyArgumentsResult(
   issues: ZodError['issues'],
   retired?: Readonly<Record<string, string>>
 ): ToolResult {
+  const hints: string[] = [];
   const problems: string[] = [];
   let unknown = 0;
   for (const issue of issues) {
@@ -343,7 +344,7 @@ function legacyArgumentsResult(
         issue.keys,
         issue.path.length === 0 ? retired : undefined
       );
-      problems.push(...keys.hints);
+      hints.push(...keys.hints);
       unknown += keys.unknown.length;
     } else if (
       issue.code === 'too_big' &&
@@ -368,15 +369,17 @@ function legacyArgumentsResult(
       `${unknown} argument${unknown === 1 ? '' : 's'} it does not take`
     );
   }
+  // Every hint is ours and says what replaced an argument; none is cut.
+  const listed = [...hints, ...problems.slice(0, 5)].join('; ');
   const text =
     `\`${requested}\` is a former tool name for \`${target}\`, and its ` +
-    `arguments do not fit \`${target}\`: ${problems.slice(0, 5).join('; ')}. ` +
+    `arguments do not fit \`${target}\`: ${listed}. ` +
     `Call \`${target}\` with the arguments its current input schema defines ` +
     '(refresh the tool list with tools/list).';
   return {
     content: [{ type: 'text', text }],
     structuredContent: {
-      next_step: `Correct the arguments (${problems.slice(0, 5).join('; ')}). ${callToolInstruction(target, 'with the arguments in its current input schema')}`,
+      next_step: `Correct the arguments (${listed}). ${callToolInstruction(target, 'with the arguments in its current input schema')}`,
     },
     isError: true,
   };

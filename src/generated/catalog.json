@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 395,
-  "curatedCount": 145,
+  "curatedCount": 150,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -32496,7 +32496,8 @@
           "onboarding"
         ],
         "tool_name": "services_create",
-        "write_allowed": false
+        "write_allowed": false,
+        "notes": "The curated tool writes through API v3 (`createService`); onboarding_add_services_batch still creates through this route.\n"
       }
     },
     {
@@ -32739,7 +32740,7 @@
         ],
         "tool_name": "services_update",
         "write_allowed": false,
-        "notes": "PUT is replacement-shaped. The curated client reads and merges the current service so unchanged fields and team-member links survive.\n"
+        "notes": "PUT is replacement-shaped: a field left out is lost, and so are the team-member links. The curated tool writes through API v3 (`updateService`), which changes only what is sent.\n"
       }
     },
     {
@@ -51596,7 +51597,8 @@
         "write_allowed": false,
         "supersedes": [
           "get_service_list"
-        ]
+        ],
+        "notes": "The curated tool reads API v3 (`listServices`, `getService`)."
       }
     },
     {
@@ -65829,6 +65831,16 @@
           ],
           "description": "Cursor-paginated list of services."
         }
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "ops",
+          "catalog"
+        ],
+        "tool_name": "services_list",
+        "write_allowed": false
       }
     },
     {
@@ -66314,6 +66326,16 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "catalog"
+        ],
+        "tool_name": "services_create",
+        "write_allowed": false,
+        "notes": "Hand-written tool for simple services. It takes prices in major units and converts them in the currency of the location, which it reads first.\n"
       }
     },
     {
@@ -66610,6 +66632,17 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "ops",
+          "catalog"
+        ],
+        "tool_name": "services_list",
+        "write_allowed": false,
+        "notes": "The curated tool reads one service by service_id, with the price and duration of each team member.\n"
       }
     },
     {
@@ -67009,6 +67042,16 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "catalog"
+        ],
+        "tool_name": "services_update",
+        "write_allowed": false,
+        "notes": "Hand-written tool. It takes prices in major units and reads the service for its currency before writing one.\n"
       }
     },
     {
@@ -67054,6 +67097,16 @@
       ],
       "response": {
         "statusCode": "204"
+      },
+      "curation": {
+        "domain": "services",
+        "tier": "core",
+        "facets": [
+          "catalog"
+        ],
+        "tool_name": "services_delete",
+        "write_allowed": false,
+        "notes": "Hand-written tool with a confirmation."
       }
     },
     {

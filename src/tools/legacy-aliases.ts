@@ -140,16 +140,8 @@ export const LEGACY_ARGUMENT_RENAMES: Readonly<
   create_position: LOCATION,
   get_services: [...LOCATION, ...PAGE],
   services_get: [...LOCATION, ...PAGE],
-  create_service: [
-    ...LOCATION,
-    ['duration', 'duration_seconds'],
-    ['active', 'active', flag],
-  ],
-  update_service: [
-    ...LOCATION,
-    ['duration', 'duration_seconds'],
-    ['active', 'active', flag],
-  ],
+  create_service: [...LOCATION, ['duration', 'duration_seconds']],
+  update_service: [...LOCATION, ['duration', 'duration_seconds']],
   delete_service: LOCATION,
   link_service_team_member: [...LOCATION, ...TEAM_MEMBER],
   update_service_team_member: [...LOCATION, ...TEAM_MEMBER],

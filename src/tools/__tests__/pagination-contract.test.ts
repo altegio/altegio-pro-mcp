@@ -1,7 +1,7 @@
 import {
   getAppointmentsTool,
-  getServicesTool,
   getStaffTool,
+  listAppointmentTagsTool,
   listLocationsTool,
 } from '../definitions/index.js';
 import { allToolEntries } from '../inventory.js';
@@ -38,7 +38,11 @@ describe('page size limits', () => {
 });
 
 describe('page-number list contract', () => {
-  const tools = [listLocationsTool, getAppointmentsTool, getServicesTool];
+  const tools = [
+    listLocationsTool,
+    getAppointmentsTool,
+    listAppointmentTagsTool,
+  ];
 
   it.each(tools.map((tool) => [tool.meta.name, tool] as const))(
     '%s is consistently 1-based and capped at 100 rows',
@@ -80,51 +84,54 @@ describe('page-number list contract', () => {
 });
 
 describe('reference collection traversal', () => {
-  it.each([['services', getServicesTool, 'getServices']] as const)(
-    '%s pages every ID exactly once',
-    async (_name, tool, method) => {
-      const rows = Array.from({ length: 57 }, (_, i) => ({
-        id: 57 - i,
-        title: `Item ${i}`,
-        name: `Member ${i}`,
-      }));
-      const client = { [method]: jest.fn().mockResolvedValue(rows) };
-      const ids: number[] = [];
-      let page: number | null = 1;
-      while (page !== null) {
-        const result = await tool.createHandler(client as never)({
-          location_id: 1,
-          page,
-        });
-        expect(result.isError).toBeUndefined();
-        const data = result.structuredContent as {
-          items: { id: number }[];
-          pagination: {
-            returned: number;
-            page_size: number;
-            total: number;
-            next_page: number | null;
-          };
+  it.each([
+    ['appointment tags', listAppointmentTagsTool, 'getAppointmentTags'],
+  ] as const)('%s pages every ID exactly once', async (_name, tool, method) => {
+    const rows = Array.from({ length: 57 }, (_, i) => ({
+      id: 57 - i,
+      title: `Item ${i}`,
+      name: `Member ${i}`,
+    }));
+    const client = { [method]: jest.fn().mockResolvedValue(rows) };
+    const ids: number[] = [];
+    let page: number | null = 1;
+    while (page !== null) {
+      const result = await tool.createHandler(client as never)({
+        location_id: 1,
+        page,
+      });
+      expect(result.isError).toBeUndefined();
+      const data = result.structuredContent as {
+        items: { id: number }[];
+        pagination: {
+          returned: number;
+          page_size: number;
+          total: number;
+          next_page: number | null;
         };
-        expect(data.pagination.returned).toBe(data.items.length);
-        expect(data.pagination.returned).toBeLessThanOrEqual(25);
-        expect(data.pagination.page_size).toBe(25);
-        expect(data.pagination.total).toBe(57);
-        ids.push(...data.items.map((row) => row.id));
-        page = data.pagination.next_page;
-        expect(ids.length).toBeLessThanOrEqual(57);
-      }
-      expect(ids).toEqual(Array.from({ length: 57 }, (_, i) => i + 1));
-      expect(rows[0]?.id).toBe(57);
+      };
+      expect(data.pagination.returned).toBe(data.items.length);
+      expect(data.pagination.returned).toBeLessThanOrEqual(25);
+      expect(data.pagination.page_size).toBe(25);
+      expect(data.pagination.total).toBe(57);
+      ids.push(...data.items.map((row) => row.id));
+      page = data.pagination.next_page;
+      expect(ids.length).toBeLessThanOrEqual(57);
     }
-  );
+    expect(ids).toEqual(Array.from({ length: 57 }, (_, i) => i + 1));
+    expect(rows[0]?.id).toBe(57);
+  });
 
   it('returns an empty terminal page beyond the collection', async () => {
-    const client = { getServices: jest.fn().mockResolvedValue([{ id: 1 }]) };
-    const result = await getServicesTool.createHandler(client as never)({
-      location_id: 1,
-      page: 2,
-    });
+    const client = {
+      getAppointmentTags: jest.fn().mockResolvedValue([{ id: 1 }]),
+    };
+    const result = await listAppointmentTagsTool.createHandler(client as never)(
+      {
+        location_id: 1,
+        page: 2,
+      }
+    );
     expect(result.structuredContent).toMatchObject({
       items: [],
       pagination: { returned: 0, total: 1, next_page: null, page: 2 },

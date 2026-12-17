@@ -21,6 +21,8 @@ import type { V3Operation } from './operations.js';
 export interface V3Hints {
   notFound?: string;
   conflict?: string;
+  /** For `permission_denied` only: the other 403s have causes of their own. */
+  forbidden?: string;
 }
 
 /** Field codes of a cursor the list no longer accepts. */
@@ -31,15 +33,33 @@ const CURSOR_CODES: ReadonlySet<string | null> = new Set([
   'filter_changed',
 ]);
 
+/** What to do about the fields a 400 or 422 names. */
+function invalidFields({ errors }: ApiFailure): string {
+  if (errors.some((e) => CURSOR_CODES.has(e.code))) {
+    return 'The cursor is no longer valid. Start again without cursor.';
+  }
+  if (errors.length > 0 && errors.every((e) => e.code === 'field_immutable')) {
+    return 'The fields listed below cannot be changed here: leave them out. The reason is given for each.';
+  }
+  const advice = 'Correct the fields listed below and retry.';
+  // Altegio names its own fields; an agent would copy their unit.
+  return errors.some((e) => e.pointer?.endsWith('_minor'))
+    ? `${advice} A field named …_minor is the argument without _minor: pass it in the location currency, not in minor units.`
+    : advice;
+}
+
 /** A 403 has three causes, and each needs a different person to act. */
-function forbidden(code: string | null): string {
+function forbidden(code: string | null, denied?: string): string {
   if (code === 'missing_scope') {
     return 'This connection was not granted the access it needs. Reconnect Altegio in the app this connection runs in, approve the requested access, then retry.';
   }
   if (code === 'subscription_inactive') {
     return 'This location has no active Altegio licence, so the API does not serve it. Renew the licence in Altegio; reconnecting or more permissions do not help.';
   }
-  return 'The signed-in Altegio user has no permission for this. Ask a location owner to grant it in Altegio; reconnecting does not help.';
+  return (
+    denied ??
+    'The signed-in Altegio user has no permission for this. Ask a location owner to grant it in Altegio; reconnecting does not help.'
+  );
 }
 
 function guidanceFor(
@@ -47,7 +67,9 @@ function guidanceFor(
   status: number,
   call: { method: V3Operation['method']; context: string; hints?: V3Hints }
 ): string {
-  if (status === 403) return forbidden(failure.code);
+  if (status === 403) {
+    return forbidden(failure.code, call.hints?.forbidden);
+  }
   if (status === 404) {
     return call.hints?.notFound ?? 'Not found. Check the ids.';
   }
@@ -57,11 +79,7 @@ function guidanceFor(
       'Altegio refused the change because of the current state. Resolve the reason below before retrying.'
     );
   }
-  if (status === 400 || status === 422) {
-    return failure.errors.some((e) => CURSOR_CODES.has(e.code))
-      ? 'The cursor is no longer valid. Start again without cursor.'
-      : 'Correct the fields listed below and retry.';
-  }
+  if (status === 400 || status === 422) return invalidFields(failure);
   if (status === 429) {
     return rateLimitedMessage(call.context, failure.retry_after ?? undefined);
   }

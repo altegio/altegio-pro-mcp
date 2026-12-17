@@ -197,6 +197,12 @@ Tool names, parameters and result fields use the V3 object model (`location`, `t
 - **Operations are data.** `src/api/v3/operations.ts` holds method and path per `operationId`. The adapters and `src/tools/api-mapping.ts` both read it, and the spec test checks every entry against the pinned reference.
 - **Lists keep V3's cursor.** Walking every page to count an exact total would cost a request per 100 rows, so `pagination` has `next_cursor` and no total.
 
+**Addendum (2026-12-17) — services write through V3.** `services_list`, `services_create`, `services_update`, `services_delete` and `services_unlink_team_member` followed, the first writes among them.
+
+- **Minor units stay inside the adapter.** V3 takes `50000` for 500 EUR, `500` for 500 JPY and `500000` for 500 KWD. Tools keep major units with a `currency` next to them, and `src/api/v3/money.ts` converts exactly or refuses. A price is written only after the currency was read in the same call; when it cannot be read, nothing is written.
+- **One tool, one permission model.** `services_unlink_team_member` needs `team_members:write`, the scope of the V3 operation, instead of `services:write`.
+- **What V3 lacks stays on V1.** `services_link_team_member` and `services_update_team_member_link` carry the Bill of Materials, which V3 does not have.
+
 ### D6 — Auth roadmap
 
 | Today                                                                                                                                                                             | After V3 auth (planned Oct 2026)                                                                                                                                                                                                                                                                                                         |
