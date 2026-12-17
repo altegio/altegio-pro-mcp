@@ -87,6 +87,7 @@ describe('sessionless tool calls, end to end', () => {
             accept: 'application/json, text/event-stream',
             'content-type': 'application/json',
             'user-agent': 'openai-mcp/1.0.0 (test)',
+            'x-altegio-plugin': 'altegio-ai-toolkit',
             'x-altegio-user-token': 'direct-user-token',
           },
           body: JSON.stringify({
@@ -124,6 +125,7 @@ describe('sessionless tool calls, end to end', () => {
         transport: 'stateless',
         client_name: 'openai-mcp',
         client_version: '1.0.0',
+        plugin: 'altegio-ai-toolkit',
       });
       expect(logged[0]).not.toHaveProperty('session');
       expect(logged[1]).toMatchObject({

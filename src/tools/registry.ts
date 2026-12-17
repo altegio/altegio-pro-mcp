@@ -841,6 +841,8 @@ export function registerTools(
         ...(extra.sessionId ? { session: sessionLogId(extra.sessionId) } : {}),
         client_name: logSafeToken(clientInfo?.name) ?? agent.name,
         client_version: logSafeToken(clientInfo?.version) ?? agent.version,
+        // The Altegio agent plugin the connection belongs to, when it names one.
+        plugin: logSafeToken(headers?.['x-altegio-plugin']),
       };
       // Counts, classes and validated names only: never arguments or text.
       const fields = () => {

@@ -6,6 +6,15 @@ is declared stable.
 
 ## [Unreleased]
 
+### Added — the plugin a connection belongs to, in the logs
+
+- A request that carries the header `X-Altegio-Plugin` gets a `plugin` field in
+  the `request` line of `initialize` and in every `tool_call` and
+  `agent_feedback` line, next to `client_name` and `client_version`. The Altegio
+  agent plugins send the header with their own name, so the logs tell a
+  connection of a plugin from one added by hand. The value is reduced to
+  `[A-Za-z0-9._-]`, at most 64 characters, like the other client tokens.
+
 ### Changed — services work through API v3 (breaking)
 
 `services_list`, `services_create`, `services_update`, `services_delete` and
