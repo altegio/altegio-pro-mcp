@@ -144,28 +144,17 @@ export const apiMapping: Record<string, ApiMapping> = {
     pathParams: [],
     queryParams: ['my', 'page', 'count'],
   },
-  locations_update: {
-    path: '/locations/{location_id}',
-    method: 'put',
-    operationId: 'update_location',
-    pathParams: ['location_id'],
+  locations_update: v3Mapping('updateLocation', {
     bodyParams: [
-      'title',
-      'country',
-      'country_id',
-      'city',
-      'city_id',
+      'name',
+      'description',
       'address',
-      'zip',
+      'coordinates',
       'phones',
       'site',
-      'coordinate_lat',
-      'coordinate_lon',
-      'description',
-      'business_type_id',
-      'short_descr',
+      'city_id',
     ],
-  },
+  }),
 
   // ==========================================
   // Appointments
@@ -475,29 +464,15 @@ export const apiMapping: Record<string, ApiMapping> = {
   service_categories_list: v3Mapping('listServiceCategories', {
     queryParams: ['limit', 'cursor'],
   }),
-  // The list is read first: a category with the same title refuses the create.
-  service_categories_create: {
-    path: '/service_categories/{location_id}',
-    method: 'post',
-    operationId: 'create_service_category',
-    pathParams: ['location_id'],
-    bodyParams: ['title', 'weight'],
-  },
-  // Read first from the location's list, then sent with the title: V1 needs it
-  // on every call.
-  service_categories_update: {
-    path: '/service_category/{location_id}/{id}',
-    method: 'put',
-    operationId: 'update_service_category',
-    pathParams: ['location_id', 'id'],
-    bodyParams: ['title', 'weight'],
-  },
-  service_categories_delete: {
-    path: '/service_category/{location_id}/{id}',
-    method: 'delete',
-    operationId: 'delete_service_category',
-    pathParams: ['location_id', 'id'],
-  },
+  // These three read the whole list first, in multiApiMapping: v3 has no read
+  // of one category, and a name the location already has refuses the create.
+  service_categories_create: v3Mapping('createServiceCategory', {
+    bodyParams: ['name', 'weight'],
+  }),
+  service_categories_update: v3Mapping('updateServiceCategory', {
+    bodyParams: ['name', 'weight'],
+  }),
+  service_categories_delete: v3Mapping('deleteServiceCategory'),
 
   // ==========================================
   // Positions
@@ -505,14 +480,7 @@ export const apiMapping: Record<string, ApiMapping> = {
   positions_list: v3Mapping('listPositions', {
     queryParams: ['limit', 'cursor'],
   }),
-  positions_create: {
-    path: '/locations/{company_id}/positions',
-    method: 'post',
-    operationId: 'create_position',
-    pathParams: ['company_id'],
-    bodyParams: ['title', 'description'],
-    spec: 'v2',
-  },
+  positions_create: v3Mapping('createPosition', { bodyParams: ['title'] }),
   // Read first (get_position), then sent whole: the PUT clears a description
   // it is not sent.
   positions_update: {
@@ -523,45 +491,24 @@ export const apiMapping: Record<string, ApiMapping> = {
     bodyParams: ['title', 'description'],
     spec: 'v2',
   },
-  positions_delete: {
-    path: '/locations/{company_id}/positions/{position_id}',
-    method: 'delete',
-    operationId: 'delete_position',
-    pathParams: ['company_id', 'position_id'],
-    spec: 'v2',
-  },
+  // The title for the confirmation: `getPosition`, in multiApiMapping.
+  positions_delete: v3Mapping('deletePosition'),
+
   // ==========================================
   // Schedule
   // ==========================================
   schedules_get: v3Mapping('getTeamMemberSchedule', {
     queryParams: ['date_from', 'date_to'],
   }),
-  // create/update/schedules_delete all funnel through client.setSchedule, which
-  // PUTs the modern /locations/{id}/team_members/schedule endpoint. NOTE: the backend
-  // expects the per-entry key `staff_id`, not the `team_member_id` the spec
-  // documents — the client maps it (see AltegioClient.setSchedule). The body
-  // params below name the top-level keys the spec does document.
-  schedules_create: {
-    path: '/locations/{location_id}/team_members/schedule',
-    method: 'put',
-    operationId: 'set_team_member_schedule',
-    pathParams: ['location_id'],
-    bodyParams: ['schedules_to_set'],
-  },
-  schedules_update: {
-    path: '/locations/{location_id}/team_members/schedule',
-    method: 'put',
-    operationId: 'set_team_member_schedule',
-    pathParams: ['location_id'],
-    bodyParams: ['schedules_to_set'],
-  },
-  schedules_delete: {
-    path: '/locations/{location_id}/team_members/schedule',
-    method: 'put',
-    operationId: 'set_team_member_schedule',
-    pathParams: ['location_id'],
-    bodyParams: ['schedules_to_delete'],
-  },
+  // One operation for the three: hours per date, null to clear the date.
+  schedules_create: v3Mapping('updateTeamMemberSchedule', {
+    bodyParams: ['intervals'],
+  }),
+  schedules_update: v3Mapping('updateTeamMemberSchedule', {
+    bodyParams: ['intervals'],
+  }),
+  // The name for the confirmation: `getTeamMember`, in multiApiMapping.
+  schedules_delete: v3Mapping('updateTeamMemberSchedule'),
 
   // ==========================================
   // Location settings
@@ -706,12 +653,8 @@ export const apiMapping: Record<string, ApiMapping> = {
       'custom_fields',
     ],
   },
-  clients_delete: {
-    path: '/client/{location_id}/{id}',
-    method: 'delete',
-    operationId: 'delete_client',
-    pathParams: ['location_id', 'id'],
-  },
+  // The name for the confirmation: `getClient`, in multiApiMapping.
+  clients_delete: v3Mapping('deleteClient'),
 
   // ==========================================
   // Location users
@@ -1055,6 +998,11 @@ export const apiMapping: Record<string, ApiMapping> = {
   },
 };
 
+/** The whole list, read to check a name or the current state of one category. */
+const ALL_SERVICE_CATEGORIES = v3Mapping('listServiceCategories', {
+  queryParams: ['limit', 'cursor'],
+});
+
 /**
  * Tools that compose several API operations into one answer.
  *
@@ -1075,6 +1023,12 @@ export const multiApiMapping: Record<string, ApiMapping[]> = {
     v3Mapping('getService'),
     v3Mapping('getTeamMember'),
   ],
+  clients_delete: [v3Mapping('getClient')],
+  positions_delete: [v3Mapping('getPosition')],
+  schedules_delete: [v3Mapping('getTeamMember')],
+  service_categories_create: [ALL_SERVICE_CATEGORIES],
+  service_categories_update: [ALL_SERVICE_CATEGORIES],
+  service_categories_delete: [ALL_SERVICE_CATEGORIES],
   // --- Visits, payments and finance (V1: V2 has none, V3 is planned) -------
   visits_get: [
     {

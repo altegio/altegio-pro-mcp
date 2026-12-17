@@ -204,15 +204,16 @@ describe('token scopes gate execution, end to end', () => {
   it('runs a write under the full proxy grant', async () => {
     const session = await openSession(PROXY_FULL_GRANT);
     const payload = await parseSse<JsonRpcToolResult>(
-      await session.call('locations_update', {
+      await session.call('clients_add_comment', {
         location_id: 4564,
-        title: 'Renamed by the scope e2e',
+        client_id: 5,
+        text: 'Added by the scope e2e',
       })
     );
 
     expect(payload.result.isError).not.toBe(true);
-    // The handler reached Altegio (it reads the location back around the PUT),
-    // which is all this case needs: the gate did not stand in the way.
+    // The handler reached Altegio, which is all this case needs: the gate did
+    // not stand in the way.
     expect(upstreamCalls.length).toBeGreaterThan(0);
     expect(upstreamCalls[0]).toContain('/locations/4564');
   });
@@ -228,7 +229,7 @@ describe('token scopes gate execution, end to end', () => {
 
     const denied = await session.call('locations_update', {
       location_id: 4564,
-      title: 'Should never reach Altegio',
+      name: 'Should never reach Altegio',
     });
     expect(denied.status).toBe(200);
     const payload = await parseSse<JsonRpcToolResult>(denied);

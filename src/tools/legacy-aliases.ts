@@ -129,12 +129,7 @@ export const LEGACY_ARGUMENT_RENAMES: Readonly<
 > = Object.freeze({
   list_locations: LOCATIONS_LIST,
   companies_list: LOCATIONS_LIST,
-  update_location: [
-    ...LOCATION,
-    ['zip', 'postal_code'],
-    ['site', 'website'],
-    ['short_descr', 'short_description'],
-  ],
+  update_location: LOCATION,
   diagnose_location_access: LOCATION,
   get_positions: [...LOCATION, ...PAGE],
   create_position: LOCATION,

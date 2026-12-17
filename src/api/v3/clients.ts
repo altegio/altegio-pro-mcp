@@ -1,7 +1,7 @@
 /** The client base of a location in API v3. */
-import { listV3, type V3Envelope, type V3Transport } from './http.js';
+import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
 
-/** A client as the list returns it; the tools use these fields of it. */
+/** A client; the tools use these fields of it. */
 export interface V3Client {
   id: number;
   name: string | null;
@@ -34,5 +34,40 @@ export function listClients(
       },
     },
     'look up a client'
+  );
+}
+
+export function getClient(
+  client: V3Transport,
+  locationId: number,
+  clientId: number
+): Promise<V3Client> {
+  return callV3<V3Client>(
+    client,
+    'getClient',
+    { path: { location_id: locationId, client_id: clientId } },
+    'read the client'
+  );
+}
+
+/**
+ * Takes the card out of the client base. A user limited to the clients of one
+ * team member gets the same 404 for a client they may not see, so the hint
+ * does not claim the card is gone.
+ */
+export function deleteClient(
+  client: V3Transport,
+  locationId: number,
+  clientId: number
+): Promise<void> {
+  return callV3<void>(
+    client,
+    'deleteClient',
+    { path: { location_id: locationId, client_id: clientId } },
+    'delete the client',
+    {
+      notFound:
+        'Not found: the card may have been deleted earlier, the id may be wrong, or the signed-in user may only see the clients of one team member.',
+    }
   );
 }

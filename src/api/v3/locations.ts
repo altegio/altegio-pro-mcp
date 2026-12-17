@@ -32,3 +32,28 @@ export function getLocationV3(
     'read the location'
   );
 }
+
+/** Merge patch: a field left out stays, `null` clears the one that allows it. */
+export interface V3LocationUpdate {
+  name?: string | undefined;
+  description?: string | null | undefined;
+  address?: string | null | undefined;
+  coordinates?: V3Location['coordinates'] | undefined;
+  /** An empty list clears the phones. */
+  phones?: string[] | undefined;
+  site?: string | null | undefined;
+  city_id?: number | undefined;
+}
+
+export function updateLocation(
+  client: V3Transport,
+  locationId: number,
+  changes: V3LocationUpdate
+): Promise<V3Location> {
+  return callV3<V3Location>(
+    client,
+    'updateLocation',
+    { path: { location_id: locationId }, body: changes },
+    'update the location'
+  );
+}

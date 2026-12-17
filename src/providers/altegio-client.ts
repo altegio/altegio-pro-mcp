@@ -973,27 +973,6 @@ export class AltegioClient implements AltegioTransport {
     return this.handleResponse<AltegioCompany>(response, 'fetch location');
   }
 
-  /**
-   * Update a location's data (B2B API, requires user auth).
-   * PUT /company/{location_id}
-   */
-  async updateLocation(
-    companyId: number,
-    data: import('../types/altegio.types.js').UpdateLocationRequest
-  ): Promise<AltegioCompany> {
-    this.requireAuth();
-
-    const response = await this.apiRequest(`/locations/${companyId}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(data),
-    });
-
-    return this.handleResponse<AltegioCompany>(response, 'update location');
-  }
-
   async getBookings(
     companyId: number,
     params?: AltegioListParams
@@ -1884,32 +1863,6 @@ export class AltegioClient implements AltegioTransport {
     return this.handleResponse<AltegioServiceCategory>(
       response,
       'create category'
-    );
-  }
-
-  /**
-   * Change a service category. V2 has no service category write; V1 needs the
-   * title on every call and keeps the weight and team members a call leaves
-   * out (live 2026-10-21).
-   */
-  async updateServiceCategory(
-    companyId: number,
-    categoryId: number,
-    data: { title: string; weight?: number }
-  ): Promise<AltegioServiceCategory> {
-    this.requireAuth();
-
-    const response = await this.apiRequest(
-      `/service_category/${companyId}/${categoryId}`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      }
-    );
-    return this.handleResponse<AltegioServiceCategory>(
-      response,
-      'update service category'
     );
   }
 

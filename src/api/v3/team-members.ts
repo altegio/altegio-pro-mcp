@@ -76,11 +76,20 @@ export async function unlinkServiceFromTeamMember(
 /** The most days one request for a schedule covers, both ends included. */
 export const MAX_SCHEDULE_DAYS = 92;
 
+/** Working hours, `HH:MM` local time of the location; `to` may be `24:00`. */
+export interface V3WorkInterval {
+  from: string;
+  to: string;
+}
+
 export interface V3ScheduleDay {
   date: string;
-  /** Working hours, `HH:MM` local time of the location; empty is a day off. */
-  intervals: Array<{ from: string; to: string }>;
+  /** Empty is a day off. */
+  intervals: V3WorkInterval[];
 }
+
+const NO_SCHEDULE =
+  'No such team member at this location, or the signed-in user may not see their schedule.';
 
 /**
  * The working schedule for a range of at most `MAX_SCHEDULE_DAYS`, in date
@@ -100,10 +109,32 @@ export async function getTeamMemberSchedule(
       query: { date_from: range.date_from, date_to: range.date_to },
     },
     'read the schedule',
-    {
-      notFound:
-        'No such team member at this location, or the signed-in user may not see their schedule.',
-    }
+    { notFound: NO_SCHEDULE }
   );
   return days;
+}
+
+/** The most dates one change of a schedule holds. */
+export const MAX_SCHEDULE_CHANGES = 100;
+
+/**
+ * Change the working schedule by date: the intervals replace the whole day,
+ * `null` clears it, and a date left out stays. One bad date refuses them all.
+ */
+export function updateTeamMemberSchedule(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  days: Record<string, { intervals: V3WorkInterval[] } | null>
+): Promise<void> {
+  return callV3<void>(
+    client,
+    'updateTeamMemberSchedule',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      body: days,
+    },
+    'change the schedule',
+    { notFound: NO_SCHEDULE }
+  );
 }

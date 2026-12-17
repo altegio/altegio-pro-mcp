@@ -107,31 +107,6 @@ export const V3_EXCEPTIONS: readonly V3Exception[] = [
 export const V3_PENDING: Readonly<
   Record<string, { operations: readonly string[]; release: 1 | 2 | 3 | 4 }>
 > = {
-  clients_delete: { operations: ['getClient', 'deleteClient'], release: 3 },
-  locations_update: {
-    operations: ['getLocation', 'updateLocation'],
-    release: 3,
-  },
-  positions_create: { operations: ['createPosition'], release: 3 },
-  positions_delete: {
-    operations: ['getPosition', 'deletePosition'],
-    release: 3,
-  },
-  schedules_create: { operations: ['updateTeamMemberSchedule'], release: 3 },
-  schedules_delete: { operations: ['updateTeamMemberSchedule'], release: 3 },
-  schedules_update: { operations: ['updateTeamMemberSchedule'], release: 3 },
-  service_categories_create: {
-    operations: ['listServiceCategories', 'createServiceCategory'],
-    release: 3,
-  },
-  service_categories_delete: {
-    operations: ['listServiceCategories', 'deleteServiceCategory'],
-    release: 3,
-  },
-  service_categories_update: {
-    operations: ['listServiceCategories', 'updateServiceCategory'],
-    release: 3,
-  },
   locations_list: {
     operations: ['listAccessibleResources', 'getLocation'],
     release: 4,

@@ -93,7 +93,7 @@ const FORMER_CALLS: Array<[alias: string, args: Record<string, unknown>]> = [
   ['update_staff', { company_id: 4564, staff_id: 7, hidden: 1, fired: 0 }],
   ['update_service', { company_id: 4564, service_id: 5, duration: 3600 }],
   ['delete_schedule', { company_id: 4564, staff_id: 7, dates: ['2026-10-12'] }],
-  ['update_location', { company_id: 4564, zip: '01001', site: 'example.test' }],
+  ['update_location', { company_id: 4564, site: 'example.test' }],
   ['suppliers_list', { location_id: 4564, query: 'Acme', page_size: 20 }],
 ];
 

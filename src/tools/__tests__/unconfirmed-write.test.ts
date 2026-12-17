@@ -154,7 +154,6 @@ const CREATE_MEMBERSHIP_TYPE = {
   location_ids: [1],
   services: [{ service_id: 4, visits: 10 }],
 };
-const CREATE_POSITION = { location_id: 1, title: 'Stylist' };
 
 /** A write tool and a read tool that both POST. */
 const probe = (annotations: Record<string, boolean>, verifyWith?: string) =>
@@ -346,15 +345,6 @@ describe('a login', () => {
 });
 
 describe('a 2xx answer without the created object', () => {
-  it.each<[string, Record<string, unknown>]>([
-    ['positions_create', CREATE_POSITION],
-  ])('%s may have saved it', async (tool, args) => {
-    serve({ POST: body(200, { success: true, data: null }) });
-    const result = await call(tool, args);
-    expectUnconfirmed(result);
-    expect(errorOf(result)).toMatchObject({ http_status: 200 });
-  });
-
   it('an appointment tag may have been saved', async () => {
     serve({ POST: body(200, { success: true, data: {} }) });
     const tool = defineTool({
@@ -434,9 +424,9 @@ describe('a write whose body nobody reads', () => {
     ['200 with a broken body', brokenBody(200)],
   ])('is done after %s', async (_case, answer) => {
     serve({ DELETE: answer });
-    const result = await call('service_categories_delete', {
+    const result = await call('booking_forms_delete', {
       location_id: 1,
-      category_id: 2,
+      form_id: 2,
     });
     expect(result.isError).toBeUndefined();
   });
@@ -453,7 +443,7 @@ describe('a failure after an accepted write', () => {
       handler: async ({ client: c }) => {
         await c.postJson('/locations/1/probe', {});
         if (second === 'GET') await c.getLocation(1);
-        else await c.updateLocation(1, { title: 'New' });
+        else await c.updatePosition(1, 2, { title: 'New', description: '' });
         return { text: 'done' };
       },
     });
@@ -793,6 +783,19 @@ describe('onboarding', () => {
 });
 
 describe('the tool to check an unconfirmed write with', () => {
+  // A write of the older API checked with a tool of API v3.
+  const probe = defineTool({
+    name: 'probe_check',
+    description: 'Probe.',
+    category: 'Test',
+    input: z.object({}),
+    annotations: WRITE,
+    verifyWith: 'positions_list',
+    handler: async ({ client: c }) => {
+      await c.postJson('/locations/1/probe', {});
+      return { text: 'done' };
+    },
+  });
   const answered = async (userToken: string) => {
     client = new AltegioClient(
       {
@@ -804,7 +807,7 @@ describe('the tool to check an unconfirmed write with', () => {
       dir
     );
     serve({ POST: body(502, 'Bad gateway') });
-    const result = await call('positions_create', CREATE_POSITION);
+    const result = await call(probe, {});
     expectUnconfirmed(result);
     return JSON.stringify(result);
   };
