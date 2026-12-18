@@ -54,6 +54,8 @@ import {
   onboardingTools,
 } from './onboarding-registry.js';
 import {
+  assertChainAllowed,
+  assertCompanyAllowed,
   getRequestGrants,
   getRequestScopes,
   requestContextFromHeaders,
@@ -162,6 +164,45 @@ function outOfFacetError(
     ErrorCode.MethodNotFound,
     `Tool "${name}" is not served by the "${facet}" view of this endpoint.${where}`
   );
+}
+
+/** The id an argument names as the schema reads it: a positive integer or its digits. */
+function idArgument(args: unknown, key: string): number | undefined {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return undefined;
+  }
+  const value = (args as Record<string, unknown>)[key];
+  const id =
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0
+    ? id
+    : undefined;
+}
+
+/**
+ * The refusal the API client would give the location or chain a call names,
+ * checked against the scopes this call needs. The scope gate knows only the
+ * union across the consent, so a deletion in a location granted without the
+ * write would otherwise prompt a person and then fail.
+ */
+function reachRefusal(
+  args: unknown,
+  required: readonly ToolScope[]
+): AltegioApiError | undefined {
+  const location = idArgument(args, 'location_id');
+  const chain = idArgument(args, 'chain_id');
+  try {
+    runWithRequiredScopes(required, () => {
+      if (location !== undefined) assertCompanyAllowed(location);
+      if (chain !== undefined) assertChainAllowed(chain);
+    });
+  } catch (error) {
+    if (error instanceof AltegioApiError && error.statusCode === 403) {
+      return error;
+    }
+    throw error;
+  }
+  return undefined;
 }
 
 /**
@@ -784,6 +825,17 @@ export function registerTools(
       const prepared = confirmations.get(name)?.(callArgs);
       let confirmed: ConfirmedCall | undefined;
       if (prepared) {
+        // Nobody is asked to confirm what the consent refuses at the target.
+        // The parsed arguments, as the gate binds them: an argument the tool
+        // drops names nothing the call reaches.
+        const unreachable = reachRefusal(
+          'binding' in prepared ? prepared.binding : callArgs,
+          required
+        );
+        if (unreachable) {
+          call.errorClass = 'scope_denied';
+          return withErrorHandling(name, () => Promise.reject(unreachable));
+        }
         const gate = await requireConfirmation({
           toolName: name,
           args: callArgs,

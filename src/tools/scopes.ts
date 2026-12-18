@@ -720,8 +720,9 @@ export function scopeRefusalMessage(
     `This connection currently has: ${formatGranted(granted)}.`,
     ...(noLocations
       ? [
-          `The Altegio consent of this connection covers no location: when ` +
-            `reconnecting, the person has to choose at least one.`,
+          `The Altegio consent of this connection covers no location: Altegio ` +
+            `grants the locations where the person who signs in has the ` +
+            `rights it asks for, so they need rights in at least one location.`,
         ]
       : []),
     ``,
@@ -797,7 +798,7 @@ export function checkToolScopes(options: {
       },
     ],
     structuredContent: {
-      next_step: `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')}${noLocations ? ', choose at least one location' : ''} and reconnect before calling ${toolName} again.`,
+      next_step: `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')}${noLocations ? ' as an Altegio user with rights in at least one location' : ''} and reconnect before calling ${toolName} again.`,
     },
     isError: true,
   };

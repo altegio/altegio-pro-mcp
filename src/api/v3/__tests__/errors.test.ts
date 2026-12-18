@@ -96,6 +96,19 @@ describe('v3Error', () => {
     );
   });
 
+  it('gives the hint of a call only for a missing right', () => {
+    const hints = { forbidden: 'The right of this call.' };
+
+    expect(
+      errorFor(403, problem('permission_denied'), { hints }).message
+    ).toContain('The right of this call.');
+    for (const code of ['unsupported_token_subject', 'something_new']) {
+      expect(errorFor(403, problem(code), { hints }).message).not.toContain(
+        'The right of this call.'
+      );
+    }
+  });
+
   it('lists the refused fields with their pointers', () => {
     const error = errorFor(
       422,
