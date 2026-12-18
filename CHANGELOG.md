@@ -6,6 +6,20 @@ is declared stable.
 
 ## [Unreleased]
 
+### Fixed — refusals after the move to API v3 say what helps
+
+- A deletion or another confirmed change in a location or chain the consent
+  covers without the permission it needs is refused before anyone is asked to
+  confirm it. Until now the person confirmed and the call failed after that:
+  the check before the prompt knew only what the whole consent grants.
+- `team_members_list` refused by Altegio for a missing right says that a retry
+  gives the same answer and which right it is: API v3 reads team members only
+  for a user who may open the team member settings of the location. API v1
+  listed them without it, and agents retried the refusal in a loop.
+- A consent that covers no location no longer asks the user to choose a
+  location when signing in: the Altegio consent screen has no such choice and
+  grants every location where the user has the rights asked for.
+
 ### Fixed — `appointments_find_free_slots` works again over Altegio OAuth
 
 - Since 2026-12-09 Altegio grants `availability:read` to no connection, so the

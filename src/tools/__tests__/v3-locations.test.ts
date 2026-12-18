@@ -175,6 +175,8 @@ describe('nothing to list', () => {
     expect(textOf(result)).toContain('covers no location');
     for (const said of [textOf(result), contentOf(result).next_step]) {
       expect(said).toMatch(/reconnect Altegio.*at least one location/);
+      // The consent screen has no list to pick locations from.
+      expect(said).not.toMatch(/choose/);
     }
   });
 

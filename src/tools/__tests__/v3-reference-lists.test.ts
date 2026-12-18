@@ -213,6 +213,24 @@ describe('team_members_list', () => {
     expect(sent).toEqual([]);
   });
 
+  it.each([
+    ['the list', { location_id: 1 }],
+    ['one team member', { location_id: 1, team_member_id: 7 }],
+  ])('says that a refusal of %s will not change on retry', async (_, args) => {
+    const { result, sent } = await callV3Tool(tool, args, [
+      {
+        status: 403,
+        body: { status: 403, code: 'permission_denied', detail: 'No.' },
+      },
+    ]);
+
+    expect(sent).toHaveLength(1);
+    expect(result.isError).toBe(true);
+    const text = result.content[0]?.text ?? '';
+    expect(text).toContain('may not open the team member settings');
+    expect(text).toContain('Retrying gives the same answer');
+  });
+
   it('says what a 404 for an id means', async () => {
     const { result } = await callV3Tool(
       tool,

@@ -4,6 +4,14 @@ import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
 const NO_TEAM_MEMBER =
   'No such team member at this location: deleted, or the id is wrong.';
 
+/**
+ * API v3 reads team members only for a user who may open the team member
+ * settings of the location (`SettingsMasterAccess` in biz.erp); API v1 listed
+ * them without it. Agents retried this refusal in a loop.
+ */
+const READ_FORBIDDEN =
+  'The signed-in Altegio user may not open the team member settings of this location, and API v3 needs that right to read team members. Retrying gives the same answer: ask a location owner to grant the right in Altegio, or go on without team members. Reconnecting does not help.';
+
 export interface V3TeamMember {
   id: number;
   name: string;
@@ -29,7 +37,8 @@ export function listTeamMembers(
       path: { location_id: locationId },
       query: { limit: page.page_size, cursor: page.cursor },
     },
-    'list team members'
+    'list team members',
+    { forbidden: READ_FORBIDDEN }
   );
 }
 
@@ -44,7 +53,7 @@ export function getTeamMember(
     'getTeamMember',
     { path: { location_id: locationId, team_member_id: teamMemberId } },
     'read the team member',
-    { notFound: NO_TEAM_MEMBER }
+    { notFound: NO_TEAM_MEMBER, forbidden: READ_FORBIDDEN }
   );
 }
 

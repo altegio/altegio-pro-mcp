@@ -54,7 +54,9 @@ function noLocations(consentHasSome: boolean): HandlerOutput {
         ]
       : [
           'The Altegio consent of this connection covers no location, so no location can be read or changed.',
-          'Ask the user to reconnect Altegio in the app this connection runs in and to choose at least one location when signing in. Do not retry before that.',
+          // The consent screen has no list to pick from: Altegio grants every
+          // location where the user holds the rights the connection asks for.
+          'Ask the user to reconnect Altegio in the app this connection runs in, signed in as an Altegio user with rights in at least one location. Do not retry before that.',
         ];
   return { text: `${reason} ${nextStep}`, nextStep };
 }

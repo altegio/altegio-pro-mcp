@@ -37,6 +37,8 @@ const TOKEN_B = 'ag_at_e2e_token_b';
 /** Consents without a location: a chain alone, and nothing at all. */
 const TOKEN_CHAIN = 'ag_at_e2e_token_chain';
 const TOKEN_EMPTY = 'ag_at_e2e_token_empty';
+/** A write granted in one location and one chain, but not in the others. */
+const TOKEN_PARTIAL = 'ag_at_e2e_token_partial';
 /** The analytics agent's system user: a users.hash /pro still admits. */
 const LEGACY_TOKEN = 'e2e-system-user-hash';
 
@@ -80,6 +82,36 @@ const RESOURCES: Record<string, unknown[]> = {
     },
   ],
   [TOKEN_EMPTY]: [],
+  [TOKEN_PARTIAL]: [
+    {
+      type: 'location',
+      id: 4564,
+      name: 'Salon A',
+      main_chain_id: 100,
+      scopes: ['clients:write'],
+    },
+    {
+      type: 'location',
+      id: 720441,
+      name: 'Salon B',
+      main_chain_id: null,
+      scopes: ['clients:read'],
+    },
+    {
+      type: 'chain',
+      id: 100,
+      name: 'The chain',
+      main_chain_id: null,
+      scopes: ['chain_loyalty:read'],
+    },
+    {
+      type: 'chain',
+      id: 200,
+      name: 'Another chain',
+      main_chain_id: null,
+      scopes: ['chain_loyalty:configure'],
+    },
+  ],
   [TOKEN_B]: [
     {
       type: 'location',
@@ -326,7 +358,7 @@ describe('Altegio OAuth lane, end to end', () => {
     ['a chain alone', TOKEN_CHAIN],
     ['nothing', TOKEN_EMPTY],
   ])(
-    'says to choose a location when the consent covers %s',
+    'says who can grant a location when the consent covers %s',
     async (_case, token) => {
       const session = await openSession(token);
       const before = upstream.length;
@@ -337,9 +369,10 @@ describe('Altegio OAuth lane, end to end', () => {
       const { text } = denied.result.content[0]!;
       expect(text).toContain('locations:read');
       expect(text).toContain('covers no location');
-      expect(text).toContain('choose at least one');
+      expect(text).toContain('rights in at least one location');
+      expect(text).not.toContain('choose');
       expect(denied.result.structuredContent?.next_step).toContain(
-        'choose at least one location'
+        'as an Altegio user with rights in at least one location'
       );
       expect(upstream).toHaveLength(before);
     }
@@ -374,6 +407,43 @@ describe('Altegio OAuth lane, end to end', () => {
       /location 720441.*locations:write/
     );
     expect(upstream).toHaveLength(before);
+  });
+
+  it.each([
+    [
+      'a location',
+      'clients_delete',
+      { location_id: 720441, client_id: 5 },
+      /location 720441.*clients:write/,
+    ],
+    [
+      'a chain',
+      'memberships_delete_type',
+      { chain_id: 100, type_id: 55 },
+      /chain 100.*chain_loyalty:configure/,
+    ],
+  ])(
+    'refuses a deletion %s does not grant before asking anyone to confirm it',
+    async (_case, name, args, said) => {
+      const session = await openSession(TOKEN_PARTIAL);
+      const before = upstream.length;
+      const denied = await parseSse<JsonRpcToolResult>(
+        await session.call(name, args)
+      );
+      expect(denied.result.isError).toBe(true);
+      const { text } = denied.result.content[0]!;
+      expect(text).toMatch(said);
+      expect(text).not.toContain('confirmation_token');
+      expect(upstream).toHaveLength(before);
+    }
+  );
+
+  it('still asks to confirm a deletion the location grants', async () => {
+    const session = await openSession(TOKEN_PARTIAL);
+    const asked = await parseSse<JsonRpcToolResult>(
+      await session.call('clients_delete', { location_id: 4564, client_id: 5 })
+    );
+    expect(asked.result.content[0]!.text).toContain('confirmation_token');
   });
 
   it('refuses a chain outside the consent before any request', async () => {
