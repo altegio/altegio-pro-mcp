@@ -6,6 +6,15 @@ is declared stable.
 
 ## [Unreleased]
 
+### Fixed — `appointments_find_free_slots` works again over Altegio OAuth
+
+- Since 2026-12-09 Altegio grants `availability:read` to no connection, so the
+  tool refused every call for a missing permission and told the user to
+  reconnect with a permission no one can get. It now needs `appointments:read`,
+  the journal read the consent grants: the tool reads the services and the
+  team member's journal cells through API v1, the same data the journal shows.
+- No tool needs a scope Altegio does not issue yet; a test holds that.
+
 ### Added — the plugin a connection belongs to, in the logs
 
 - A request that carries the header `X-Altegio-Plugin` gets a `plugin` field in

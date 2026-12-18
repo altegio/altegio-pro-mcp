@@ -307,7 +307,15 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
 
   // --- Appointments ---------------------------------------------------------
   appointments_list: 'appointments:read',
-  appointments_find_free_slots: 'availability:read',
+  // Altegio does not issue `availability:read` yet: since 2026-12-09 it is in
+  // the backend's `Scope::UNAVAILABLE`, kept for the v3 availability routes,
+  // which serve only Altegio's own front end. The tool reads API v1 services
+  // and the team member's journal cells, so it asks for the journal read the
+  // consent grants. Do not switch back when Altegio starts issuing the scope:
+  // tokens granted before that keep their old scopes on refresh, and every one
+  // of them would be refused again. Move it together with the call to the v3
+  // availability routes, once connections carry the new scope.
+  appointments_find_free_slots: 'appointments:read',
   appointments_preview_attendance: 'appointments:read',
   appointments_apply_attendance: 'appointments:write',
   appointments_create: 'appointments:create',
