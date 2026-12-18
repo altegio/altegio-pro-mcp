@@ -206,7 +206,7 @@ after it is accepted, in the order `src/tools/registry.ts` checks them.
 | `appointments_create` | `all` | `list` | `dflt` | `-write` | `list` | `rule` | `-` | `-` | `-` | `-` | `-` | appointments:create |
 | `appointments_create_tag` | `all` | `disp` | `dflt` | `-write` | `disp` | `rule` | `-` | `-` | `-` | `-` | `-` | appointments:write |
 | `appointments_delete` | `all` | `list` | `dflt` | `-write` | `list` | `rule` | `-` | `-` | `-` | `-` | `-` | appointments:write, confirm |
-| `appointments_find_free_slots` | `all` | `list` | `dflt` | `ro` | `list` | `rule` | `-` | `-` | `-` | `-` | `-` | availability:read |
+| `appointments_find_free_slots` | `all` | `list` | `dflt` | `ro` | `list` | `rule` | `-` | `-` | `-` | `-` | `-` | appointments:read |
 | `appointments_get_consumables` | `all` | `disp` | `dflt` | `ro` | `disp` | `rule` | `-` | `rule` | `-` | `-` | `-` | appointments:read + inventory:read |
 | `appointments_list` | `all` | `list` | `dflt` | `ro` | `list` | `rule` | `-` | `-` | `-` | `-` | `-` | appointments:read |
 | `appointments_list_tags` | `all` | `disp` | `dflt` | `ro` | `disp` | `rule` | `-` | `-` | `-` | `-` | `-` | appointments:read |
