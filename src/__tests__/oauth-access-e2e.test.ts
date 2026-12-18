@@ -88,7 +88,12 @@ const RESOURCES: Record<string, unknown[]> = {
       id: 4564,
       name: 'Salon A',
       main_chain_id: 100,
-      scopes: ['clients:write'],
+      scopes: [
+        'clients:write',
+        'team_members:write',
+        'services:write',
+        'appointments:write',
+      ],
     },
     {
       type: 'location',
@@ -438,12 +443,26 @@ describe('Altegio OAuth lane, end to end', () => {
     }
   );
 
-  it('still asks to confirm a deletion the location grants', async () => {
+  it.each([
+    ['a deletion the location grants', 'clients_delete', { client_id: 5 }],
+    // The rollback drops arguments it does not take: a chain among them is
+    // not what the call reaches.
+    [
+      'a rollback with an argument it ignores',
+      'onboarding_rollback_phase',
+      { phase_name: 'clients', chain_id: 999 },
+    ],
+  ])('still asks to confirm %s', async (_case, name, args) => {
     const session = await openSession(TOKEN_PARTIAL);
     const asked = await parseSse<JsonRpcToolResult>(
-      await session.call('clients_delete', { location_id: 4564, client_id: 5 })
+      await session.call(name, { location_id: 4564, ...args })
     );
-    expect(asked.result.content[0]!.text).toContain('confirmation_token');
+    expect(asked.result.isError).not.toBe(true);
+    expect(asked.result.structuredContent).toMatchObject({
+      status: 'confirmation_required',
+      changed: false,
+      confirmation_token: expect.any(String),
+    });
   });
 
   it('refuses a chain outside the consent before any request', async () => {

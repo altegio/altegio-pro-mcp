@@ -826,7 +826,12 @@ export function registerTools(
       let confirmed: ConfirmedCall | undefined;
       if (prepared) {
         // Nobody is asked to confirm what the consent refuses at the target.
-        const unreachable = reachRefusal(callArgs, required);
+        // The parsed arguments, as the gate binds them: an argument the tool
+        // drops names nothing the call reaches.
+        const unreachable = reachRefusal(
+          'binding' in prepared ? prepared.binding : callArgs,
+          required
+        );
         if (unreachable) {
           call.errorClass = 'scope_denied';
           return withErrorHandling(name, () => Promise.reject(unreachable));

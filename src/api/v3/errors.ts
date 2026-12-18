@@ -60,10 +60,9 @@ function forbidden(code: string | null, denied?: string): string {
   if (code === 'subscription_inactive') {
     return 'This location has no active Altegio licence, so the API does not serve it. Renew the licence in Altegio; reconnecting or more permissions do not help.';
   }
-  return (
-    denied ??
-    'The signed-in Altegio user has no permission for this. Ask a location owner to grant it in Altegio; reconnecting does not help.'
-  );
+  const general =
+    'The signed-in Altegio user has no permission for this. Ask a location owner to grant it in Altegio; reconnecting does not help.';
+  return code === 'permission_denied' ? (denied ?? general) : general;
 }
 
 function guidanceFor(
