@@ -54,6 +54,7 @@ import {
   onboardingTools,
 } from './onboarding-registry.js';
 import {
+  getRequestGrants,
   getRequestScopes,
   requestContextFromHeaders,
   requestPrincipalKey,
@@ -754,6 +755,7 @@ export function registerTools(
         toolName: name,
         required,
         granted: getRequestScopes(),
+        consentHasNoLocation: getRequestGrants()?.locationIds.size === 0,
       });
       if (denial) {
         call.errorClass = 'scope_denied';

@@ -127,8 +127,11 @@ export async function smokeHttpV2(
         )
       );
       const replies = await Promise.all(
-        clients.map((client) =>
-          client.callTool({ name: 'locations_list', arguments: {} })
+        clients.map((client, i) =>
+          client.callTool({
+            name: 'settings_get_appointment_calendar',
+            arguments: { location_id: i ? 202 : 101 },
+          })
         )
       );
       assert.match(JSON.stringify(replies[0]), /synthetic-a/);
@@ -184,7 +187,7 @@ export async function smokeSdkV2(packageRoot) {
     res.end(
       JSON.stringify({
         success: true,
-        data: { id: company, title: req.headers.authorization },
+        data: { id: company, record_type: req.headers.authorization },
       })
     );
   });

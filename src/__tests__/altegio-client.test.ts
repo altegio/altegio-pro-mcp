@@ -1217,7 +1217,7 @@ describe('AltegioClient', () => {
     });
 
     describe('declared company-ID set confinement', () => {
-      it('locations_list returns only IDs in the declared set (multi)', async () => {
+      it('getCompanies returns only IDs in the declared set (multi)', async () => {
         mockOnce({
           success: true,
           data: { id: 4564, title: 'Demo Location' },
@@ -1248,7 +1248,7 @@ describe('AltegioClient', () => {
         ).toBe(false);
       });
 
-      it('locations_list returns all locations when no set is declared', async () => {
+      it('getCompanies returns all locations when no set is declared', async () => {
         const all = [{ id: 4564 }, { id: 720441 }, { id: 999 }];
         mockOnce({ success: true, data: all });
         const companies = await runWithContext(

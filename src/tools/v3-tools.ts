@@ -106,12 +106,7 @@ export const V3_EXCEPTIONS: readonly V3Exception[] = [
  */
 export const V3_PENDING: Readonly<
   Record<string, { operations: readonly string[]; release: 1 | 2 | 3 | 4 }>
-> = {
-  locations_list: {
-    operations: ['listAccessibleResources', 'getLocation'],
-    release: 4,
-  },
-};
+> = {};
 
 const SIGN_IN =
   'The sign-in itself: the host and the server use it, not an agent.';

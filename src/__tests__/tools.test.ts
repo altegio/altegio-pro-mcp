@@ -163,9 +163,9 @@ describe('Tool Registration', () => {
     } as unknown as Server;
     let tokenSeenByClient: string | undefined;
     const client = {
-      getCompanies: async () => {
+      getCurrentUser: async () => {
         tokenSeenByClient = getRequestUserToken();
-        return [];
+        return { id: 1, lang: 'en' };
       },
     } as unknown as AltegioClient;
 
@@ -174,8 +174,8 @@ describe('Tool Registration', () => {
     await callHandler!(
       {
         params: {
-          name: 'locations_list',
-          arguments: { managed_only: true, page_size: 1 },
+          name: 'users_get_current',
+          arguments: {},
         },
       },
       {

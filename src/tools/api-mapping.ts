@@ -137,13 +137,8 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Locations
   // ==========================================
-  locations_list: {
-    path: '/locations',
-    method: 'get',
-    operationId: 'get_location_list',
-    pathParams: [],
-    queryParams: ['my', 'page', 'count'],
-  },
+  // With location_id: `getLocation`, in multiApiMapping.
+  locations_list: v3Mapping('listAccessibleResources'),
   locations_update: v3Mapping('updateLocation', {
     bodyParams: [
       'name',
@@ -1024,6 +1019,7 @@ export const multiApiMapping: Record<string, ApiMapping[]> = {
     v3Mapping('getTeamMember'),
   ],
   clients_delete: [v3Mapping('getClient')],
+  locations_list: [v3Mapping('getLocation')],
   positions_delete: [v3Mapping('getPosition')],
   schedules_delete: [v3Mapping('getTeamMember')],
   service_categories_create: [ALL_SERVICE_CATEGORIES],

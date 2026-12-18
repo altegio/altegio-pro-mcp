@@ -1,5 +1,32 @@
-/** One location in API v3. */
-import { callV3, type V3Transport } from './http.js';
+/** The locations of the consent, and one of them in full, in API v3. */
+import { callV3, listUnpagedV3, type V3Transport } from './http.js';
+
+/** What the consent says about a location. */
+export interface V3GrantedLocation {
+  id: number;
+  name: string;
+  /** The consent may cover the location and not this chain. */
+  main_chain_id: number | null;
+}
+
+/**
+ * Every location the consent of this connection covers. Altegio answers for
+ * the access token itself, so this needs no scope. A chain, or the developer
+ * account of the person, is not a location and is left out.
+ */
+export async function listGrantedLocations(
+  client: V3Transport
+): Promise<V3GrantedLocation[]> {
+  const resources = await listUnpagedV3<V3GrantedLocation & { type: string }>(
+    client,
+    'listAccessibleResources',
+    {},
+    'list the locations'
+  );
+  return resources
+    .filter(({ type }) => type === 'location')
+    .map(({ id, name, main_chain_id }) => ({ id, name, main_chain_id }));
+}
 
 export interface V3Location {
   id: number;
@@ -29,7 +56,11 @@ export function getLocationV3(
     client,
     'getLocation',
     { path: { location_id: locationId } },
-    'read the location'
+    'read the location',
+    {
+      notFound:
+        'No such location, or this connection may not see it: locations_list without location_id shows those it may.',
+    }
   );
 }
 

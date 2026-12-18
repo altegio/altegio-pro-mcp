@@ -1303,7 +1303,7 @@ async function requireZone(
   const zone = await knownLocationTimezone(client, locationId);
   if (zone === null) {
     throw new FinanceInputError(
-      `The time zone of location ${locationId} could not be read, so the transaction date cannot be placed. Check the location with locations_list.`
+      `The time zone of location ${locationId} could not be read, so the transaction date cannot be placed. The transaction was not saved. Retry once; if it repeats, ask the user to check the time zone in the location settings in Altegio.`
     );
   }
   return zone;

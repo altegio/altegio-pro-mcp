@@ -124,8 +124,8 @@ describe('HTTP direct-token propagation, end to end', () => {
             id: 2,
             method: 'tools/call',
             params: {
-              name: 'locations_list',
-              arguments: { managed_only: true, page_size: 1 },
+              name: 'settings_get_appointment_calendar',
+              arguments: { location_id: 101 },
             },
           },
           sessionId as string
@@ -144,7 +144,7 @@ describe('HTTP direct-token propagation, end to end', () => {
         if (signed) expect(correlation).toBe('trusted-proxy-id');
         expect(toolLog).toHaveBeenCalledWith(
           expect.objectContaining({
-            tool: 'locations_list',
+            tool: 'settings_get_appointment_calendar',
             outcome: 'success',
             request_id: correlation,
           }),

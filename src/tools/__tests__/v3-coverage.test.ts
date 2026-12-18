@@ -96,6 +96,10 @@ it('every available v3 operation is accounted for', () => {
   expect([...accounted].filter((id) => !available.has(id))).toEqual([]);
 });
 
+it('every planned move to v3 is done', () => {
+  expect(V3_PENDING).toEqual({});
+});
+
 it('an operation without a tool is not used by one', () => {
   const used = new Set([
     ...bindings.map(([, m]) => m.operationId),

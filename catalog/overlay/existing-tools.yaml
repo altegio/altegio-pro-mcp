@@ -30,6 +30,21 @@ operations:
     tool_name: locations_list
     projection: [id, title, city, address, timezone_name]
     write_allowed: false
+    notes: >
+      The curated tool reads API v3 (`listAccessibleResources`, `getLocation`).
+  listAccessibleResources:
+    domain: locations
+    tier: core
+    facets: [ops, catalog, finance, marketing, onboarding]
+    tool_name: locations_list
+    write_allowed: false
+  getLocation:
+    domain: locations
+    tier: core
+    facets: [ops, catalog, finance, marketing, onboarding]
+    tool_name: locations_list
+    write_allowed: false
+    notes: The curated tool reads one location by location_id.
   updateLocation:
     domain: locations
     tier: core

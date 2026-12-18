@@ -411,17 +411,25 @@ const FREE_TEXT: Record<string, FreeTextEntry> = {
   },
 
   locations_list: {
-    what: 'location name, address and phone, typed by its owner — and the public list is not limited to locations this user manages',
+    what: 'location name, typed by its owner (its address, site, phones and description, read with location_id, are covered by v3-locations.test.ts)',
     canary: {
       args: {},
       routes: [
         {
-          match: /\/locations(\?|$)/,
-          body: ok(
-            envelope([
-              { id: 1, title: CANARY, address: CANARY, phone: '13155550178' },
-            ])
-          ),
+          match: /\/oauth\/accessible-resources$/,
+          body: ok({
+            object: 'list',
+            data: [
+              {
+                object: 'accessible_resource',
+                type: 'location',
+                id: 1,
+                name: CANARY,
+                main_chain_id: null,
+                scopes: [],
+              },
+            ],
+          }),
         },
       ],
     },

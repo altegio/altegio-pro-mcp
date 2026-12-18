@@ -386,6 +386,18 @@ describe('a retired argument on the way to a tool', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('names the former flag of list_locations, which is not our argument', async () => {
+    const result = await client.callTool({
+      name: 'list_locations',
+      arguments: { my: 0, page: 1, count: 25 },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result as never)).toContain('"my" is retired: Omit it');
+    expect(textOf(result as never)).not.toContain('it does not take');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('gets the same hint through tools_call_read', async () => {
     const result = await client.callTool({
       name: 'tools_call_read',

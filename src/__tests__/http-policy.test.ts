@@ -76,7 +76,10 @@ describe('HTTP credential and browser boundary', () => {
     jsonrpc: '2.0',
     id: 2,
     method: 'tools/call',
-    params: { name: 'locations_list', arguments: {} },
+    params: {
+      name: 'settings_get_appointment_calendar',
+      arguments: { location_id: 101 },
+    },
   };
   it.each([initialize, call])(
     'rejects hostile Host and Origin before dispatch ($method)',

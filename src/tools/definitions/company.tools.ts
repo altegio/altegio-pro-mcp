@@ -1,16 +1,28 @@
-import { paginationInput, pageMetadata } from '../pagination.js';
+import {
+  pageMetadata,
+  paginateCollection,
+  paginationInput,
+  type PageInput,
+} from '../pagination.js';
 import { z } from 'zod';
-import { defineTool } from '../factory.js';
-import { companiesOutput, locationUpdateOutput } from '../output-schemas.js';
+import { defineTool, type HandlerOutput } from '../factory.js';
+import { locationsOutput, locationUpdateOutput } from '../output-schemas.js';
 import {
   sanitizeUntrusted,
+  UNTRUSTED_FIELD_MAX_CHARS,
   withUntrustedBlock,
-  type UntrustedField,
 } from '../tool-result.js';
 import {
+  getLocationV3,
+  listGrantedLocations,
   updateLocation,
   type V3LocationUpdate,
 } from '../../api/v3/locations.js';
+import type { AltegioClient } from '../../providers/altegio-client.js';
+import {
+  hasDeclaredLocations,
+  isCompanyAllowed,
+} from '../../request-context.js';
 import { ToolInputError } from '../../utils/errors.js';
 
 /** The value as Altegio returns it after storing it. */
@@ -31,58 +43,172 @@ function asStored(value: unknown): unknown {
 const sameValue = (requested: unknown, observed: unknown): boolean =>
   JSON.stringify(asStored(requested)) === JSON.stringify(asStored(observed));
 
+/** Nothing to list: why, and who can change it. */
+function noLocations(consentHasSome: boolean): HandlerOutput {
+  // The consent has locations and the request may reach none of them.
+  const [reason, nextStep] =
+    consentHasSome && hasDeclaredLocations()
+      ? [
+          'This request is confined by X-Altegio-Company-Id to locations the Altegio consent of this connection does not cover.',
+          'Tell the user that X-Altegio-Company-Id has to name a location the Altegio consent covers: the app that sends the header sets it. Do not retry before that.',
+        ]
+      : [
+          'The Altegio consent of this connection covers no location, so no location can be read or changed.',
+          'Ask the user to reconnect Altegio in the app this connection runs in and to choose at least one location when signing in. Do not retry before that.',
+        ];
+  return { text: `${reason} ${nextStep}`, nextStep };
+}
+
+/** `locations_update` replaces the whole text, so a cut one must not go back. */
+const DESCRIPTION_CUT =
+  'The description is cut here. Do not pass it to locations_update, which replaces the whole text: edit it in Altegio.';
+
+/** The locations of the consent this request may reach, one page of them. */
+async function locationPage(
+  client: AltegioClient,
+  input: PageInput
+): Promise<HandlerOutput> {
+  const granted = await listGrantedLocations(client);
+  const { items, pagination } = paginateCollection(
+    granted.filter(({ id }) => isCompanyAllowed(id)),
+    input
+  );
+  const structuredContent = {
+    items: items.map(({ id, name, main_chain_id }) => ({
+      id,
+      name: sanitizeUntrusted(name) ?? '',
+      main_chain_id,
+    })),
+    pagination,
+  };
+  const total = pagination.total ?? 0;
+  if (total === 0) {
+    return { ...noLocations(granted.length > 0), structuredContent };
+  }
+  if (items.length === 0) {
+    return {
+      text: `No locations on page ${input.page}: there are ${total} in all. Start again from page 1.`,
+      structuredContent,
+    };
+  }
+
+  const count =
+    items.length === total ? String(total) : `${items.length} of ${total}`;
+  const lines = [
+    `${count} location(s) granted to this connection. Pass location_id to read the address, phones, time zone and currency of one:`,
+    ...items.map(
+      ({ id, main_chain_id }) =>
+        `- Location ${id}${main_chain_id === null ? '' : ` · main chain id ${main_chain_id}`}`
+    ),
+  ];
+  return {
+    // The name of a location is typed by its owner.
+    text: withUntrustedBlock(
+      lines.join('\n'),
+      items.map(({ id, name }) => ({
+        label: `location ${id} name`,
+        value: name,
+      })),
+      { maxChars: 200 }
+    ),
+    structuredContent,
+  };
+}
+
+/** One location in full, in the shape of a list that holds it alone. */
+async function oneLocation(
+  client: AltegioClient,
+  locationId: number,
+  input: PageInput
+): Promise<HandlerOutput> {
+  if (input.page > 1) {
+    throw new ToolInputError(
+      'Pass location_id or page, not both: location_id reads one location, page continues the list.'
+    );
+  }
+  const location = await getLocationV3(client, locationId);
+  const { id, coordinates, phones, timezone, currency } = location;
+  const { country_code, city_id, business_type_id } = location;
+  const cut =
+    (sanitizeUntrusted(location.description, { maxChars: Infinity }) ?? '')
+      .length > UNTRUSTED_FIELD_MAX_CHARS;
+  const facts = [
+    `Location ${id}`,
+    `time zone ${timezone}`,
+    `currency ${currency}`,
+    `country ${country_code}`,
+    `city id ${city_id}`,
+    ...(business_type_id === null
+      ? []
+      : [`business type id ${business_type_id}`]),
+    ...(coordinates === null
+      ? []
+      : [`coordinates ${coordinates.latitude}, ${coordinates.longitude}`]),
+  ];
+  return {
+    // Its owner typed all of these.
+    text: withUntrustedBlock(
+      [facts.join(' · '), ...(cut ? [DESCRIPTION_CUT] : [])].join('\n'),
+      [
+        { label: 'name', value: location.name },
+        { label: 'address', value: location.address },
+        { label: 'phones', value: phones.join(', ') },
+        { label: 'site', value: location.site },
+        { label: 'description', value: location.description },
+      ]
+    ),
+    ...(cut ? { nextStep: DESCRIPTION_CUT } : {}),
+    structuredContent: {
+      items: [
+        {
+          id,
+          name: sanitizeUntrusted(location.name) ?? '',
+          description: sanitizeUntrusted(location.description),
+          address: sanitizeUntrusted(location.address),
+          coordinates,
+          phones,
+          site: sanitizeUntrusted(location.site),
+          timezone,
+          currency,
+          country_code,
+          city_id,
+          business_type_id,
+        },
+      ],
+      pagination: pageMetadata(input, 1, 1),
+    },
+  };
+}
+
+const GRANTED_ONLY =
+  'Omit it: only locations this connection was granted are returned.';
+
 export const listLocationsTool = defineTool({
   name: 'locations_list',
   category: 'Location',
   description:
-    'Locations the user manages — call first for a location_id; ask which one when several. Paged: follow pagination.next_page.',
+    'Granted locations — call first for a location_id; ask which one when several. With location_id: its address, phones, site, time zone, currency, description. Paged: follow pagination.next_page.',
   annotations: {
     title: 'List Locations',
     readOnlyHint: true,
     openWorldHint: true,
   },
   input: z.object({
-    managed_only: z
-      .boolean()
-      .default(true)
-      .describe('Deprecated; managed locations are always returned.'),
+    // Explained in the description: the listing budgets have no room for twice.
+    location_id: z.number().int().positive().optional(),
     ...paginationInput,
   }),
-  outputSchema: companiesOutput,
-  handler: async ({ input, client }) => {
-    const locations = await client.getCompanies({
-      my: 1,
-      page: input.page,
-      count: input.page_size,
-    });
-
-    // Name, address and phone of a location are typed by its owner.
-    const lines = [
-      `Found ${locations.length} ${locations.length === 1 ? 'location' : 'locations'} (managed by the user), ids: ${locations.map((c) => c.id).join(', ')}.`,
-    ];
-    const untrusted: UntrustedField[] = [];
-    for (const c of locations) {
-      untrusted.push({
-        label: `location ${c.id} name`,
-        value: c.title || c.public_title,
-      });
-      untrusted.push({ label: `location ${c.id} address`, value: c.address });
-      untrusted.push({ label: `location ${c.id} phone`, value: c.phone });
-    }
-
-    return {
-      text: withUntrustedBlock(lines.join('\n'), untrusted, { maxChars: 200 }),
-      structuredContent: {
-        items: locations.map((c) => ({
-          id: c.id,
-          title: c.title,
-          address: c.address,
-          phone: c.phone,
-        })),
-        pagination: pageMetadata(input, locations.length),
-      },
-    };
+  retired: {
+    managed_only: GRANTED_ONLY,
+    // The same flag in the former `list_locations`.
+    my: GRANTED_ONLY,
   },
+  harmless: { managed_only: true, my: 1 },
+  outputSchema: locationsOutput,
+  handler: ({ input: { location_id, ...page }, client }) =>
+    location_id === undefined
+      ? locationPage(client, page)
+      : oneLocation(client, location_id, page),
 });
 
 const REMOVED = 'Removed: change it in the location settings in Altegio.';
@@ -100,6 +226,7 @@ export const updateLocationTool = defineTool({
     idempotentHint: true,
   },
   verifyWith: 'locations_list',
+  verifyArgument: 'location_id',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     name: z.string().trim().min(1).max(100).optional(),

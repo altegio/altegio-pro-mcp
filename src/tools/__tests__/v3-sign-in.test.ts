@@ -33,6 +33,7 @@ const HOURS = {
 const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
   clients_delete: { location_id: 1, client_id: 2 },
   clients_lookup: { location_id: 1, query: 'Ann' },
+  locations_list: {},
   locations_update: { location_id: 1, name: 'Demo salon' },
   positions_create: { location_id: 1, title: 'Stylist' },
   positions_delete: { location_id: 1, position_id: 2 },

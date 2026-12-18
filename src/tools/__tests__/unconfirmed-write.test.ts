@@ -824,6 +824,31 @@ describe('the tool to check an unconfirmed write with', () => {
       'Read the current state with positions_list'
     );
   });
+
+  it('comes with the argument that shows what was written', async () => {
+    client = new AltegioClient(
+      {
+        partnerToken: 'synthetic-partner',
+        userToken: 'ag_at_synthetic',
+        apiBase: 'https://api.example.test/api/v1',
+        retryConfig: { maxAttempts: 0 },
+      },
+      dir
+    );
+    serve({ PATCH: body(502, 'Bad gateway') });
+    const result = await call('locations_update', {
+      location_id: 1,
+      address: 'Rua 1',
+    });
+
+    expectUnconfirmed(result);
+    const told =
+      'Read the current state with locations_list, passing location_id, before repeating the call';
+    expect(textOf(result)).toContain(told);
+    expect(result.structuredContent).toMatchObject({
+      next_step: expect.stringContaining(told) as unknown,
+    });
+  });
 });
 
 describe('verifyWith', () => {
@@ -845,6 +870,20 @@ describe('verifyWith', () => {
   ])('%s is checked with %s', (tool, check) => {
     expect(tools.has(check)).toBe(true);
     expect(tools.get(tool)!.meta.verifyWith).toBe(check);
+  });
+
+  it('names an argument the check takes', () => {
+    for (const tool of tools.values()) {
+      const { verifyWith, verifyArgument } = tool.meta;
+      if (verifyArgument === undefined) continue;
+      expect(tools.get(verifyWith!)?.toMcpTool().inputSchema).toHaveProperty([
+        'properties',
+        verifyArgument,
+      ]);
+    }
+    expect(tools.get('locations_update')!.meta.verifyArgument).toBe(
+      'location_id'
+    );
   });
 
   it('always names a read-only tool', () => {

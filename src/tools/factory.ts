@@ -102,10 +102,22 @@ export interface ToolDefinition<T extends ZodType> {
    */
   retired?: Readonly<Record<string, string>>;
   /**
+   * Retired arguments → the one value that asks for what the tool does anyway.
+   * A host that fills in the defaults of an old tool list sends it on every
+   * call, so it is dropped, not refused; any other value gets its hint. A list
+   * read by cursor does this with `page: 1` by itself.
+   */
+  harmless?: Readonly<Record<string, unknown>>;
+  /**
    * For a write: the read-only tool that shows whether it was saved. Named to
    * the agent when Altegio did not confirm the write.
    */
   verifyWith?: string;
+  /**
+   * The argument of `verifyWith` without which its answer lacks what this tool
+   * writes: named next to it.
+   */
+  verifyArgument?: string;
   /**
    * Token scopes this tool's execution requires (see `./scopes.ts`).
    *
@@ -224,11 +236,15 @@ export function defineTool<T extends ZodType>(
     ...(byCursor ? { page: PAGE_RETIRED } : {}),
     ...def.retired,
   };
+  const harmless = Object.entries({
+    ...(byCursor ? { page: 1 } : {}),
+    ...def.harmless,
+  });
   /**
    * The arguments as the schema should judge them: the confirmation token
-   * removed (the handler never sees it), `page: 1` of a cached schema dropped
-   * from a list that continues by cursor, id digit strings turned into ids and
-   * an oversized first page lowered to the ceiling (`cap` says so).
+   * removed (the handler never sees it), what a cached schema adds without
+   * asking for anything (`harmless`) dropped, id digit strings turned into ids
+   * and an oversized first page lowered to the ceiling (`cap` says so).
    */
   const prepared = (args: unknown): { value: unknown; cap?: PageSizeCap } => {
     let input: unknown = args ?? {};
@@ -243,13 +259,15 @@ export function defineTool<T extends ZodType>(
       input = rest;
     }
     if (
-      byCursor &&
+      harmless.length > 0 &&
       input &&
       typeof input === 'object' &&
-      (input as { page?: unknown }).page === 1
+      !Array.isArray(input)
     ) {
-      const { page: _first, ...rest } = input as Record<string, unknown>;
-      void _first;
+      const rest = { ...(input as Record<string, unknown>) };
+      for (const [key, value] of harmless) {
+        if (Object.hasOwn(rest, key) && rest[key] === value) delete rest[key];
+      }
       input = rest;
     }
     return capPageSize(schema, coerceIdStrings(schema, input));
@@ -333,6 +351,9 @@ export function defineTool<T extends ZodType>(
             retired,
             readOnly: def.annotations?.readOnlyHint === true,
             verifyWith: () => usableCheck(def.verifyWith, client),
+            ...(def.verifyArgument === undefined
+              ? {}
+              : { verifyArgument: def.verifyArgument }),
           }
         ),
 

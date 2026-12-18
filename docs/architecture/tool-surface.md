@@ -57,17 +57,17 @@ Served tools per category, in `tools/list` order:
 
 | View | Address | Lists (of 188 defined) | Reaches | `tools/list` bytes | Budget (used) | Reasons |
 | --- | --- | --- | --- | --- | --- | --- |
-| `all` | stdio (no HTTP route) | 178 | 178 | 238,206 | — | all ×178, -off ×6, -cmp ×4 |
-| `default` | `/mcp` | 37 | 179 | 52,300 | 53,500 (98 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
-| `full` | `/mcp/full` | 102 | 102 | 130,279 | 132,500 (98 %) | dflt ×98, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
-| `readonly` | `/mcp/readonly` | 92 | 92 | 125,342 | 130,500 (96 %) | ro ×92, -write ×84, -off ×6, -cmp ×4, -pwd ×2 |
-| `compact` | `/mcp/compact` | 37 | 179 | 52,300 | 53,500 (98 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
-| `ops` | `/mcp/ops` | 54 | 54 | 74,374 | 74,500 (100 %) | - ×122, pfx ×28, rule ×23, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `catalog` | `/mcp/catalog` | 38 | 38 | 29,564 | 30,000 (99 %) | - ×138, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `finance` | `/mcp/finance` | 70 | 70 | 117,991 | 118,000 (100 %) | - ×106, pfx ×63, -off ×6, -cmp ×4, rule ×4, base ×3, -pwd ×2 |
-| `marketing` | `/mcp/marketing` | 24 | 24 | 32,918 | 34,500 (95 %) | - ×152, pfx ×20, -off ×6, -cmp ×4, base ×3, -pwd ×2, rule ×1 |
-| `analytics` | `/mcp/analytics` | 33 | 33 | 62,699 | 66,000 (95 %) | - ×143, pfx ×30, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `onboarding` | `/mcp/onboarding` | 15 | 15 | 12,821 | 13,500 (95 %) | - ×161, pfx ×12, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `all` | stdio (no HTTP route) | 178 | 178 | 238,207 | — | all ×178, -off ×6, -cmp ×4 |
+| `default` | `/mcp` | 37 | 179 | 52,287 | 53,500 (98 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `full` | `/mcp/full` | 102 | 102 | 130,266 | 132,500 (98 %) | dflt ×98, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
+| `readonly` | `/mcp/readonly` | 92 | 92 | 125,329 | 130,500 (96 %) | ro ×92, -write ×84, -off ×6, -cmp ×4, -pwd ×2 |
+| `compact` | `/mcp/compact` | 37 | 179 | 52,287 | 53,500 (98 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `ops` | `/mcp/ops` | 54 | 54 | 74,361 | 74,500 (100 %) | - ×122, pfx ×28, rule ×23, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `catalog` | `/mcp/catalog` | 38 | 38 | 29,551 | 30,000 (99 %) | - ×138, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `finance` | `/mcp/finance` | 70 | 70 | 117,978 | 118,000 (100 %) | - ×106, pfx ×63, -off ×6, -cmp ×4, rule ×4, base ×3, -pwd ×2 |
+| `marketing` | `/mcp/marketing` | 24 | 24 | 32,905 | 34,500 (95 %) | - ×152, pfx ×20, -off ×6, -cmp ×4, base ×3, -pwd ×2, rule ×1 |
+| `analytics` | `/mcp/analytics` | 33 | 33 | 62,686 | 66,000 (95 %) | - ×143, pfx ×30, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `onboarding` | `/mcp/onboarding` | 15 | 15 | 12,808 | 13,500 (95 %) | - ×161, pfx ×12, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
 
 `tools/list` bytes is the serialized result the view sends in the default
 deployment — what a host that loads the whole list pays on every connection,
