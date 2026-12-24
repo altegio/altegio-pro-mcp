@@ -82,6 +82,7 @@ import { v1Read, type V1CallOptions, type V1Envelope } from './envelope.js';
 import { knownLocationTimezone } from '../../capabilities/analytics/location-timezone.js';
 import { instantOfWallTime, toZonedRfc3339 } from './server-time.js';
 import {
+  InventoryInputError,
   mapInventoryHttpError,
   type InventoryErrorHints,
 } from '../../capabilities/inventory/errors.js';
@@ -588,14 +589,8 @@ export class InventoryAdapter implements InventoryApi {
   ): Promise<InventoryDocument> {
     const type = DOCUMENT_KIND_TO_WIRE[header.kind];
     if (type === undefined) {
-      throw mapInventoryHttpError(
-        422,
-        undefined,
-        `change document ${documentId}`,
-        {
-          invalid:
-            'Only sale, receipt, write-off and transfer documents can be changed.',
-        }
+      throw new InventoryInputError(
+        `Document ${documentId} cannot be changed. Only sale, receipt, write-off and transfer documents can be changed.`
       );
     }
     const { data } = await this.call(

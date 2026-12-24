@@ -20,8 +20,12 @@
  */
 import type { AltegioHttp } from '../altegio-http.js';
 import { httpFromClient } from '../altegio-http.js';
+import { failureFromBody, failureText, withFailure } from '../failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
-import { mapInventoryHttpError } from '../../capabilities/inventory/errors.js';
+import {
+  InventoryNotFoundError,
+  mapInventoryHttpError,
+} from '../../capabilities/inventory/errors.js';
 import type {
   Product,
   ProductStock,
@@ -167,7 +171,13 @@ export class ProductsAdapter implements ProductsApi {
     );
     const resource = primaryOne(doc);
     if (!resource) {
-      throw mapInventoryHttpError(404, undefined, `read product ${productId}`);
+      const guidance = `Not found while trying to read product ${productId}. Check the product id with products_search; a deleted product cannot be read.`;
+      if (!doc) throw new InventoryNotFoundError(guidance);
+      const failure = failureFromBody(doc.status, undefined);
+      throw withFailure(
+        new InventoryNotFoundError(failureText(guidance, failure)),
+        failure
+      );
     }
     const product = productFromWire(resource);
     if (!options.stock) return { ...product, stock: null };

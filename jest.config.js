@@ -23,9 +23,10 @@ export default {
         },
       },
     ],
-    // @apidevtools/json-schema-ref-parser (via swagger-parser 13) ships ESM
-    // only. Jest runs tests as CommonJS here, so compile that package to CJS.
-    '/node_modules/@apidevtools/json-schema-ref-parser/.+\\.js$': [
+    // @apidevtools/json-schema-ref-parser (via swagger-parser 13) and css-what 8
+    // (via cheerio) ship ESM only. Jest runs tests as CommonJS here, so compile
+    // those packages to CJS.
+    '/node_modules/(@apidevtools/json-schema-ref-parser|css-what)/.+\\.js$': [
       'ts-jest',
       {
         tsconfig: {
@@ -38,7 +39,7 @@ export default {
     ],
   },
   transformIgnorePatterns: [
-    '/node_modules/(?!@apidevtools/json-schema-ref-parser/)',
+    '/node_modules/(?!(@apidevtools/json-schema-ref-parser|css-what)/)',
   ],
   testEnvironment: 'node',
   testMatch: ['**/__tests__/**/*.test.ts'],

@@ -16,9 +16,14 @@ import { callOperation, parameterNamesFor } from '../executor/call.js';
 import { foldCallArguments, takeFoldNotes } from '../executor/input.js';
 import { includeContactsArg } from '../contacts.js';
 import { ExecutorRefusalError } from '../../utils/errors.js';
-import { currentView, elsewhereClause } from '../serving-view.js';
+import {
+  callToolInstruction,
+  currentView,
+  elsewhereClause,
+} from '../serving-view.js';
 import { STALE_TOOL_LIST } from '../dispatch.js';
 import { MISSING_OPERATION_NUDGE } from './feedback.tools.js';
+import type { NextStep } from '../tool-result.js';
 import {
   pageArg,
   pageMetadata,
@@ -42,6 +47,7 @@ const searchOutput = {
           summary: { type: 'string' as const },
           domain: { type: 'string' as const },
           source: { type: 'string' as const },
+          callable_by_executor: { type: 'boolean' as const },
           score: { type: 'number' as const },
           deprecated: { type: 'boolean' as const },
           status: { type: 'string' as const },
@@ -127,6 +133,10 @@ export const searchOperationsTool = defineTool({
           pagination,
           terms: result.terms,
         },
+        nextStep: callToolInstruction(
+          'api_search_operations',
+          'with a broader query, fewer filters, or page=1'
+        ),
       };
     }
 
@@ -140,7 +150,7 @@ export const searchOperationsTool = defineTool({
     const lines = items.map((hit, index) => {
       const flags = [
         hit.source && !isLiveSource(hit.source)
-          ? `${hit.source} ${hit.status ?? 'preview'}`
+          ? `${hit.source} ${hit.status ?? 'preview'}, not callable through api_call_operation`
           : null,
         hit.deprecated ? 'deprecated' : null,
       ].filter(Boolean);
@@ -190,6 +200,10 @@ export const searchOperationsTool = defineTool({
         pagination,
         terms: result.terms,
       },
+      nextStep: callToolInstruction(
+        'api_describe_operation',
+        'with operation_id set to the chosen items[].operationId'
+      ),
     };
   },
 });
@@ -220,9 +234,40 @@ export const describeOperationTool = defineTool({
   }),
   handler: async ({ input }) => {
     const described = describeOperation(input.operation_id);
+    const { operation_id, curated_tool, callable_by_executor } =
+      described.structuredContent;
+    let nextStep: NextStep = null;
+    if (!described.found) {
+      nextStep = callToolInstruction(
+        'api_search_operations',
+        'with a query describing the operation you need'
+      );
+    } else if (
+      typeof curated_tool === 'string' &&
+      currentView().serves(curated_tool)
+    ) {
+      nextStep = callToolInstruction(
+        curated_tool,
+        'with the arguments from its input schema'
+      );
+    } else if (
+      callable_by_executor === true &&
+      typeof operation_id === 'string'
+    ) {
+      nextStep = callToolInstruction(
+        'api_call_operation',
+        `with operation_id="${operation_id}" and one flat params object containing the required parameters listed here`
+      );
+    } else if (typeof curated_tool === 'string') {
+      nextStep = callToolInstruction(
+        curated_tool,
+        'with the arguments from its input schema'
+      );
+    }
     return {
       text: described.text,
       structuredContent: described.structuredContent,
+      nextStep,
     };
   },
 });

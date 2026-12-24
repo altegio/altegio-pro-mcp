@@ -7,17 +7,25 @@
  * alongside `data`. Every failure is normalized by `mapClientsHttpError`.
  *
  * The transport already sends `Accept: application/vnd.api.v2+json`, which is
- * what these endpoints require, so only `Content-Type` is added for POST bodies.
+ * what these endpoints require, so only `Content-Type` is added to a request
+ * with a body.
  */
 import { requireUserToken, type AltegioHttp } from '../altegio-http.js';
+import { failureOfResponse, withFailure } from '../failure.js';
 import { mapClientsHttpError } from '../../capabilities/clients/errors.js';
+import type { AltegioApiError } from '../../utils/errors.js';
 
 export interface CallOptions {
   /** Verb phrase for error messages, e.g. `search the client base`. */
   context: string;
-  method?: 'GET' | 'POST';
-  /** JSON request body for the POST search endpoints. */
+  method?: 'GET' | 'POST' | 'PUT';
+  /** JSON request body: a search filter, or the fields a card edit changes. */
   body?: unknown;
+  /**
+   * The request changes the client base, so a refusal speaks of editing
+   * rights and of the changed values, not of reading and of filters.
+   */
+  write?: boolean;
 }
 
 async function safeJson(response: Response): Promise<unknown> {
@@ -28,12 +36,17 @@ async function safeJson(response: Response): Promise<unknown> {
   }
 }
 
-/** Perform one client request and return the parsed JSON payload. */
-export async function callClients(
+interface ClientsAnswer {
+  payload: unknown;
+  /** The typed error for this answer read as `status`. */
+  refused: (status: number) => AltegioApiError;
+}
+
+async function send(
   http: AltegioHttp,
   path: string,
   options: CallOptions
-): Promise<unknown> {
+): Promise<ClientsAnswer> {
   requireUserToken(http, options.context);
 
   const headers: Record<string, string> = {};
@@ -49,15 +62,28 @@ export async function callClients(
     ...(payload !== undefined ? { body: payload } : {}),
   });
 
-  if (!response.ok) {
-    throw mapClientsHttpError(
-      response.status,
-      await safeJson(response),
-      options.context
+  const parsed = await safeJson(response);
+  const refused = (status: number) =>
+    withFailure(
+      mapClientsHttpError(
+        status,
+        parsed,
+        options.context,
+        options.write === true
+      ),
+      failureOfResponse(response, parsed)
     );
-  }
+  if (!response.ok) throw refused(response.status);
+  return { payload: parsed, refused };
+}
 
-  return safeJson(response);
+/** Perform one client request and return the parsed JSON payload. */
+export async function callClients(
+  http: AltegioHttp,
+  path: string,
+  options: CallOptions
+): Promise<unknown> {
+  return (await send(http, path, options)).payload;
 }
 
 /** Read an enveloped response, returning `data` and `meta`. */
@@ -66,18 +92,14 @@ export async function callEnveloped<T = unknown>(
   path: string,
   options: CallOptions
 ): Promise<{ data: T; meta: Record<string, unknown> }> {
-  const payload = await callClients(http, path, options);
-  if (!payload || typeof payload !== 'object') {
-    throw mapClientsHttpError(502, payload, options.context);
-  }
+  const { payload, refused } = await send(http, path, options);
+  if (!payload || typeof payload !== 'object') throw refused(502);
   const envelope = payload as {
     success?: boolean;
     data?: unknown;
     meta?: unknown;
   };
-  if (envelope.success === false) {
-    throw mapClientsHttpError(422, payload, options.context);
-  }
+  if (envelope.success === false) throw refused(422);
   const meta =
     envelope.meta && typeof envelope.meta === 'object'
       ? (envelope.meta as Record<string, unknown>)

@@ -8,6 +8,7 @@
  * (`withUntrustedBlock`). Unit labels ("ml", "pcs") are short and part of a
  * quantity, so they stay in our lines, cleaned and capped (`unitLabel`).
  */
+import type { ApiFailure } from '../../api/failure.js';
 import { roundMajor } from '../../api/money.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { InventoryAdapter } from '../../api/v1/inventory-adapter.js';
@@ -26,6 +27,8 @@ export interface InventoryResult {
   text: string;
   structuredContent: unknown;
   isError?: boolean;
+  /** What Altegio answered to the step that failed. */
+  failure?: ApiFailure;
 }
 
 export function inventoryApi(client: AltegioClient): InventoryApi {

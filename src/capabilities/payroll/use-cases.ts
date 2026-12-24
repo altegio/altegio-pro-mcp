@@ -171,7 +171,7 @@ export async function describePayout(
     item = await payoutPaymentItem(client, input);
   } catch (error) {
     if (error instanceof FinanceInputError) {
-      throw new ConfirmationRefusal(error.message);
+      throw new ConfirmationRefusal(error.message, { cause: error });
     }
     throw error;
   }

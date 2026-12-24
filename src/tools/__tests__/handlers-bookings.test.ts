@@ -502,6 +502,8 @@ describe('ToolHandlers - Appointments CRUD', () => {
 
       expect(result.structuredContent).toEqual({
         items: [{ id: 1, title: 'Nový klient', color: '#22c55e' }],
+        next_step:
+          'Call appointments_list_tags with page=2, page_size=1, and the other arguments unchanged.',
         pagination: {
           page: 1,
           page_size: 1,
@@ -532,6 +534,7 @@ describe('ToolHandlers - Appointments CRUD', () => {
       });
       expect(result.structuredContent).toEqual({
         id: 10105887,
+        next_step: null,
         title: 'Nový klient',
         color: '#22c55e',
       });

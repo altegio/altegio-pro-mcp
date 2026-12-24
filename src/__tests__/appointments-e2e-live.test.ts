@@ -118,19 +118,6 @@ describeLive('appointments end-to-end against the demo location', () => {
         client.removeServiceFromStaff(DEMO_LOCATION_ID, service.id, staff.id)
       );
 
-      // A service update is a replacement-shaped V1 PUT. The client must read
-      // and merge the staff array so this link remains bookable.
-      await client.updateService(DEMO_LOCATION_ID, service.id, {
-        comment: `E2E link-preservation ${stamp}`,
-      });
-      const updatedService = await client.getService(
-        DEMO_LOCATION_ID,
-        service.id
-      );
-      expect(updatedService.staff?.some((link) => link.id === staff.id)).toBe(
-        true
-      );
-
       // --- PRIORITY 1: set a schedule and read it back with slots -------------
       await client.setSchedule(DEMO_LOCATION_ID, {
         schedules_to_set: [

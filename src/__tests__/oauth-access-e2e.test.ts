@@ -25,11 +25,20 @@ import { oauthGrantsCache } from '../auth/oauth-access.js';
 import { createLogger } from '../utils/logger.js';
 
 interface JsonRpcToolResult {
-  result: { isError?: boolean; content: Array<{ text: string }> };
+  result: {
+    isError?: boolean;
+    content: Array<{ text: string }>;
+    structuredContent?: { next_step?: string };
+  };
 }
 
 const TOKEN_A = 'ag_at_e2e_token_a';
 const TOKEN_B = 'ag_at_e2e_token_b';
+/** Consents without a location: a chain alone, and nothing at all. */
+const TOKEN_CHAIN = 'ag_at_e2e_token_chain';
+const TOKEN_EMPTY = 'ag_at_e2e_token_empty';
+/** A write granted in one location and one chain, but not in the others. */
+const TOKEN_PARTIAL = 'ag_at_e2e_token_partial';
 /** The analytics agent's system user: a users.hash /pro still admits. */
 const LEGACY_TOKEN = 'e2e-system-user-hash';
 
@@ -39,18 +48,21 @@ const RESOURCES: Record<string, unknown[]> = {
     {
       type: 'location',
       id: 4564,
+      name: 'Salon A',
       main_chain_id: 100,
       scopes: ['locations:read', 'locations:write', 'clients:read'],
     },
     {
       type: 'location',
       id: 720441,
+      name: 'Salon B',
       main_chain_id: null,
       scopes: ['locations:read'],
     },
     {
       type: 'chain',
       id: 100,
+      name: 'The chain',
       main_chain_id: null,
       scopes: [
         'chain_loyalty:read',
@@ -60,10 +72,56 @@ const RESOURCES: Record<string, unknown[]> = {
     },
   ],
   [LEGACY_TOKEN]: [],
+  [TOKEN_CHAIN]: [
+    {
+      type: 'chain',
+      id: 100,
+      name: 'The chain',
+      main_chain_id: null,
+      scopes: ['chain_loyalty:read'],
+    },
+  ],
+  [TOKEN_EMPTY]: [],
+  [TOKEN_PARTIAL]: [
+    {
+      type: 'location',
+      id: 4564,
+      name: 'Salon A',
+      main_chain_id: 100,
+      scopes: [
+        'clients:write',
+        'team_members:write',
+        'services:write',
+        'appointments:write',
+      ],
+    },
+    {
+      type: 'location',
+      id: 720441,
+      name: 'Salon B',
+      main_chain_id: null,
+      scopes: ['clients:read'],
+    },
+    {
+      type: 'chain',
+      id: 100,
+      name: 'The chain',
+      main_chain_id: null,
+      scopes: ['chain_loyalty:read'],
+    },
+    {
+      type: 'chain',
+      id: 200,
+      name: 'Another chain',
+      main_chain_id: null,
+      scopes: ['chain_loyalty:configure'],
+    },
+  ],
   [TOKEN_B]: [
     {
       type: 'location',
       id: 4564,
+      name: 'Salon A',
       main_chain_id: 100,
       scopes: ['locations:read'],
     },
@@ -122,14 +180,17 @@ describe('Altegio OAuth lane, end to end', () => {
       if (target.endsWith('/user/data')) {
         return json({ success: true, data: { id: 42, name: 'Owner' } });
       }
-      if (target.includes('/locations?')) {
+      if (target.includes('/api/v3/locations/4564')) {
         return json({
-          success: true,
-          data: [
-            { id: 4564, title: 'A' },
-            { id: 720441, title: 'B' },
-            { id: 999, title: 'Not granted' },
-          ],
+          id: 4564,
+          object: 'location',
+          name: 'Renamed',
+          description: null,
+          address: null,
+          coordinates: null,
+          phones: [],
+          site: null,
+          city_id: 7,
         });
       }
       if (target.includes('/chains/100/loyalty/membership_types')) {
@@ -243,25 +304,84 @@ describe('Altegio OAuth lane, end to end', () => {
     };
   };
 
-  it('signs every API call with the partner token and the access token', async () => {
+  it('signs a call of the older API with the partner token and the access token', async () => {
     const session = await openSession(TOKEN_A);
     const payload = await parseSse<JsonRpcToolResult>(
-      await session.call('locations_list', {
-        managed_only: true,
-        page_size: 10,
-      })
+      await session.call('locations_diagnose_access', { location_id: 4564 })
     );
     expect(payload.result.isError).not.toBe(true);
-    const listing = upstream.find((u) => u.url.includes('/locations?'));
-    expect(listing?.authorization).toBe(
-      `Bearer test-partner-token, User ${TOKEN_A}`
-    );
-    expect(listing?.url).toContain(
-      'https://api.alteg.io/api/v1/locations?my=1'
-    );
-    expect(payload.result.content[0]!.text).toContain('4564');
-    expect(payload.result.content[0]!.text).not.toContain('999');
+    const { url: address, authorization } = upstream.at(-1)!;
+    expect(address).toContain('https://api.alteg.io/api/v1/');
+    expect(authorization).toBe(`Bearer test-partner-token, User ${TOKEN_A}`);
   });
+
+  it('lists the locations of the consent with the access token alone', async () => {
+    const session = await openSession(TOKEN_A);
+    const before = upstream.length;
+    const payload = await parseSse<JsonRpcToolResult>(
+      await session.call('locations_list')
+    );
+    expect(payload.result.isError).not.toBe(true);
+    expect(upstream.slice(before)).toEqual([
+      {
+        url: 'https://api.alteg.io/oauth/accessible-resources',
+        authorization: `Bearer ${TOKEN_A}`,
+      },
+    ]);
+    const { text } = payload.result.content[0]!;
+    expect(text).toContain('Location 4564');
+    expect(text).toContain('Salon B');
+    expect(text).not.toContain('The chain');
+  });
+
+  it.each([
+    ['list_locations', { my: 1, page: 1, count: 25 }],
+    ['locations_list', { managed_only: true, page: 1, page_size: 25 }],
+  ])('serves %s as a cached tool list calls it', async (name, args) => {
+    const session = await openSession(TOKEN_A);
+    const payload = await parseSse<JsonRpcToolResult>(
+      await session.call(name, args)
+    );
+    expect(payload.result.isError).not.toBe(true);
+    expect(payload.result.content[0]!.text).toContain('Location 4564');
+  });
+
+  it('refuses the details of a location outside the consent before any request', async () => {
+    const session = await openSession(TOKEN_A);
+    const before = upstream.length;
+    const denied = await parseSse<JsonRpcToolResult>(
+      await session.call('locations_list', { location_id: 999 })
+    );
+    expect(denied.result.isError).toBe(true);
+    expect(denied.result.content[0]!.text).toContain(
+      'does not include location 999'
+    );
+    expect(upstream).toHaveLength(before);
+  });
+
+  it.each([
+    ['a chain alone', TOKEN_CHAIN],
+    ['nothing', TOKEN_EMPTY],
+  ])(
+    'says who can grant a location when the consent covers %s',
+    async (_case, token) => {
+      const session = await openSession(token);
+      const before = upstream.length;
+      const denied = await parseSse<JsonRpcToolResult>(
+        await session.call('locations_list')
+      );
+      expect(denied.result.isError).toBe(true);
+      const { text } = denied.result.content[0]!;
+      expect(text).toContain('locations:read');
+      expect(text).toContain('covers no location');
+      expect(text).toContain('rights in at least one location');
+      expect(text).not.toContain('choose');
+      expect(denied.result.structuredContent?.next_step).toContain(
+        'as an Altegio user with rights in at least one location'
+      );
+      expect(upstream).toHaveLength(before);
+    }
+  );
 
   it('ignores the proxy scope header and refuses a write the grant lacks', async () => {
     const session = await openSession(TOKEN_A, {
@@ -270,16 +390,21 @@ describe('Altegio OAuth lane, end to end', () => {
     const allowed = await parseSse<JsonRpcToolResult>(
       await session.call('locations_update', {
         location_id: 4564,
-        title: 'Renamed',
+        name: 'Renamed',
       })
     );
     expect(allowed.result.isError).not.toBe(true);
+    // API v3 takes the access token alone, without the partner token.
+    expect(upstream.at(-1)).toEqual({
+      url: 'https://api.alteg.io/api/v3/locations/4564',
+      authorization: `Bearer ${TOKEN_A}`,
+    });
 
     const before = upstream.length;
     const denied = await parseSse<JsonRpcToolResult>(
       await session.call('locations_update', {
         location_id: 720441,
-        title: 'Renamed',
+        name: 'Renamed',
       })
     );
     expect(denied.result.isError).toBe(true);
@@ -287,6 +412,57 @@ describe('Altegio OAuth lane, end to end', () => {
       /location 720441.*locations:write/
     );
     expect(upstream).toHaveLength(before);
+  });
+
+  it.each([
+    [
+      'a location',
+      'clients_delete',
+      { location_id: 720441, client_id: 5 },
+      /location 720441.*clients:write/,
+    ],
+    [
+      'a chain',
+      'memberships_delete_type',
+      { chain_id: 100, type_id: 55 },
+      /chain 100.*chain_loyalty:configure/,
+    ],
+  ])(
+    'refuses a deletion %s does not grant before asking anyone to confirm it',
+    async (_case, name, args, said) => {
+      const session = await openSession(TOKEN_PARTIAL);
+      const before = upstream.length;
+      const denied = await parseSse<JsonRpcToolResult>(
+        await session.call(name, args)
+      );
+      expect(denied.result.isError).toBe(true);
+      const { text } = denied.result.content[0]!;
+      expect(text).toMatch(said);
+      expect(text).not.toContain('confirmation_token');
+      expect(upstream).toHaveLength(before);
+    }
+  );
+
+  it.each([
+    ['a deletion the location grants', 'clients_delete', { client_id: 5 }],
+    // The rollback drops arguments it does not take: a chain among them is
+    // not what the call reaches.
+    [
+      'a rollback with an argument it ignores',
+      'onboarding_rollback_phase',
+      { phase_name: 'clients', chain_id: 999 },
+    ],
+  ])('still asks to confirm %s', async (_case, name, args) => {
+    const session = await openSession(TOKEN_PARTIAL);
+    const asked = await parseSse<JsonRpcToolResult>(
+      await session.call(name, { location_id: 4564, ...args })
+    );
+    expect(asked.result.isError).not.toBe(true);
+    expect(asked.result.structuredContent).toMatchObject({
+      status: 'confirmation_required',
+      changed: false,
+      confirmation_token: expect.any(String),
+    });
   });
 
   it('refuses a chain outside the consent before any request', async () => {
@@ -336,21 +512,23 @@ describe('Altegio OAuth lane, end to end', () => {
       'x-altegio-company-id': '4564',
     });
     const listing = await parseSse<JsonRpcToolResult>(
-      await session.call('locations_list', {
-        managed_only: true,
-        page_size: 10,
-      })
+      await session.call('locations_list')
     );
     expect(listing.result.isError).not.toBe(true);
     expect(listing.result.content[0]!.text).toContain('4564');
     expect(listing.result.content[0]!.text).not.toContain('720441');
+    expect(listing.result.content[0]!.text).not.toContain('Salon B');
 
     const before = upstream.length;
-    const hidden = await parseSse<JsonRpcToolResult>(
-      await session.call('resources_list', { location_id: 720441 })
-    );
-    expect(hidden.result.isError).toBe(true);
-    expect(hidden.result.content[0]!.text).toMatch(/confined to location 4564/);
+    for (const tool of ['resources_list', 'locations_list']) {
+      const hidden = await parseSse<JsonRpcToolResult>(
+        await session.call(tool, { location_id: 720441 })
+      );
+      expect(hidden.result.isError).toBe(true);
+      expect(hidden.result.content[0]!.text).toMatch(
+        /confined to location 4564/
+      );
+    }
 
     const chain = await parseSse<JsonRpcToolResult>(
       await session.call('api_call_operation', {
@@ -367,21 +545,18 @@ describe('Altegio OAuth lane, end to end', () => {
     const session = await openSession(LEGACY_TOKEN, {
       'x-altegio-company-id': '4564',
     });
-    const listing = await parseSse<JsonRpcToolResult>(
-      await session.call('locations_list', {
-        managed_only: true,
-        page_size: 10,
-      })
-    );
-    expect(listing.result.isError).not.toBe(true);
-    expect(listing.result.content[0]!.text).toContain('4564');
-    expect(listing.result.content[0]!.text).not.toContain('720441');
-
     const before = upstream.length;
+    const listing = await parseSse<JsonRpcToolResult>(
+      await session.call('locations_list')
+    );
+    expect(listing.result.isError).toBe(true);
+    expect(listing.result.content[0]!.text).toContain('old Altegio sign-in');
+
     const hidden = await parseSse<JsonRpcToolResult>(
-      await session.call('resources_list', { location_id: 720441 })
+      await session.call('booking_forms_list', { location_id: 720441 })
     );
     expect(hidden.result.isError).toBe(true);
+    expect(hidden.result.content[0]!.text).toContain('720441');
 
     const chain = await parseSse<JsonRpcToolResult>(
       await session.call('api_call_operation', {
@@ -455,9 +630,7 @@ describe('Altegio OAuth lane, end to end', () => {
   it('logs the call under the Altegio user, never under the token', async () => {
     const toolLog = jest.spyOn(createLogger('tool-calls'), 'info');
     const session = await openSession(TOKEN_A);
-    await parseSse(
-      await session.call('locations_list', { managed_only: true, page_size: 1 })
-    );
+    await parseSse(await session.call('locations_list', { page_size: 1 }));
     const line = toolLog.mock.calls
       .map(([fields]) => fields as Record<string, unknown>)
       .find((fields) => fields.tool === 'locations_list');
@@ -467,16 +640,12 @@ describe('Altegio OAuth lane, end to end', () => {
 
   it('resolves a rotated token again and keeps the same person', async () => {
     const session = await openSession(TOKEN_A);
-    await parseSse(
-      await session.call('locations_list', { managed_only: true, page_size: 1 })
-    );
+    await parseSse(await session.call('users_get_current'));
     const rotated = await parseSse<JsonRpcToolResult>(
       await session.call(
-        'locations_list',
-        { managed_only: true, page_size: 1 },
-        {
-          'x-altegio-user-token': TOKEN_B,
-        }
+        'users_get_current',
+        {},
+        { 'x-altegio-user-token': TOKEN_B }
       )
     );
     expect(rotated.result.isError).not.toBe(true);
@@ -495,16 +664,13 @@ describe('Altegio OAuth lane, end to end', () => {
     const session = await openSession(TOKEN_A);
     refused.add(TOKEN_A);
     const failed = await parseSse<JsonRpcToolResult>(
-      await session.call('locations_list', { managed_only: true, page_size: 1 })
+      await session.call('locations_list')
     );
     expect(failed.result.isError).toBe(true);
     expect(failed.result.content[0]!.text).toMatch(/reconnect Altegio/);
     expect(oauthGrantsCache.get(TOKEN_A)).toBeUndefined();
 
-    const challenged = await session.call('locations_list', {
-      managed_only: true,
-      page_size: 1,
-    });
+    const challenged = await session.call('locations_list');
     expect(challenged.status).toBe(401);
     expect(challenged.headers.get('www-authenticate')).toContain(
       'resource_metadata='

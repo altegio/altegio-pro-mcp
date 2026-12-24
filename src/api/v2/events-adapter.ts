@@ -24,6 +24,13 @@
  *   refuses a booking with product sales rather than drop them.
  */
 import { httpFromClient, type AltegioHttp } from '../altegio-http.js';
+import {
+  failureFromBody,
+  failureOfResponse,
+  withFailure,
+  type ApiFailure,
+} from '../failure.js';
+import { sanitizeUntrusted } from '../../tools/tool-result.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
   EventsInputError,
@@ -336,10 +343,12 @@ export class EventsAdapter implements EventsApi {
       query?: Record<string, QueryValue>;
       body?: unknown;
       hints?: EventsErrorHints;
+      needsResource?: boolean;
     } = {}
   ): Promise<JsonApiDocument | null> {
     return callJsonApi(this.http, path, {
       context,
+      ...(options.needsResource ? { needsResource: true } : {}),
       ...(options.method ? { method: options.method } : {}),
       ...(options.query ? { query: options.query } : {}),
       ...(options.body !== undefined ? { body: options.body } : {}),
@@ -503,10 +512,9 @@ export class EventsAdapter implements EventsApi {
     const body = (await response.json().catch(() => undefined)) as
       { success?: boolean; data?: unknown } | undefined;
     if (!response.ok || body?.success === false) {
-      throw mapEventsHttpError(
-        response.ok ? 422 : response.status,
-        body,
-        context
+      throw withFailure(
+        mapEventsHttpError(response.ok ? 422 : response.status, body, context),
+        failureOfResponse(response, body)
       );
     }
     const rows = Array.isArray(body?.data) ? body.data : [];
@@ -583,6 +591,7 @@ export class EventsAdapter implements EventsApi {
         method: 'POST',
         query: { 'include[]': EVENT_INCLUDES },
         body: this.eventBody(fields),
+        needsResource: true,
         hints: {
           invalid:
             'Check the start (location time), a duration that is a multiple of 5 minutes and at most 24 hours, a capacity of at least 1, and ids from events_list_services.',
@@ -591,11 +600,10 @@ export class EventsAdapter implements EventsApi {
         },
       }
     );
-    const resource = primaryOne(doc);
-    if (!resource) {
-      throw mapEventsHttpError(502, undefined, 'create the event');
-    }
-    return eventFromWire(resource, new IncludedIndex(doc?.included ?? []));
+    return eventFromWire(
+      primaryOne(doc)!,
+      new IncludedIndex(doc?.included ?? [])
+    );
   }
 
   async updateEvent(
@@ -774,21 +782,14 @@ export class EventsAdapter implements EventsApi {
       {
         method: 'POST',
         body: this.strategyBody(fields),
+        needsResource: true,
         hints: {
           invalid:
             'Give a title of at most 50 characters and a repeat mode; a weekly pattern needs at least one weekday.',
         },
       }
     );
-    const resource = primaryOne(doc);
-    if (!resource) {
-      throw mapEventsHttpError(
-        502,
-        undefined,
-        'save the event duplication pattern'
-      );
-    }
-    return strategyFromWire(resource);
+    return strategyFromWire(primaryOne(doc)!);
   }
 
   async updateDuplicationStrategy(
@@ -890,7 +891,17 @@ export class EventsAdapter implements EventsApi {
         index: asNumber(e.index) ?? -1,
         error: asText(e.error),
       }));
-    return { booked, failed };
+    if (failed.length === 0 || !doc) return { booked, failed };
+    const failure: ApiFailure = {
+      ...failureFromBody(doc.status, undefined),
+      errors: failed.map((f) => ({
+        source: 'body',
+        pointer: `clients[${f.index}]`,
+        code: null,
+        message: sanitizeUntrusted(f.error, { maxChars: 300 }),
+      })),
+    };
+    return { booked, failed, failure };
   }
 
   async updateBooking(
@@ -987,6 +998,7 @@ export class EventsAdapter implements EventsApi {
             ? { with_comer: input.keep_walk_in }
             : {}),
         },
+        needsResource: true,
         hints: {
           invalid:
             'Only an unpaid booking in the waiting status can move, out of an event that has not finished, into a future event with enough free seats that the client is not already booked into.',
@@ -995,15 +1007,9 @@ export class EventsAdapter implements EventsApi {
         },
       }
     );
-    const resource = primaryOne(doc);
-    if (!resource) {
-      throw mapEventsHttpError(
-        502,
-        undefined,
-        `move appointment ${input.appointment_id}`
-      );
-    }
-    return bookingFromWire(resource, new IncludedIndex(doc?.included ?? []))
-      .booking;
+    return bookingFromWire(
+      primaryOne(doc)!,
+      new IncludedIndex(doc?.included ?? [])
+    ).booking;
   }
 }

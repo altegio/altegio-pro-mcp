@@ -30,7 +30,8 @@ type ElicitAnswer = 'accept' | 'decline' | 'cancel';
 interface Harness {
   client: Client;
   deleteStaff: jest.Mock;
-  removeServiceFromStaff: jest.Mock;
+  /** Every request to API v3: path, method, body. */
+  v3: jest.Mock;
   elicitations: Array<{
     message: string;
     requestedSchema: ElicitRequestFormParams['requestedSchema'];
@@ -39,12 +40,11 @@ interface Harness {
 }
 
 /** Stub the target reads and writes without touching real business data. */
-function altegioStub(
-  deleteStaff: jest.Mock,
-  removeServiceFromStaff: jest.Mock
-): AltegioClient {
+function altegioStub(deleteStaff: jest.Mock, v3: jest.Mock): AltegioClient {
   return {
     isAuthenticated: () => true,
+    userTokenKind: () => 'oauth',
+    apiV3Request: v3,
     getStaff: jest.fn(async () => [
       {
         id: TEAM_MEMBER,
@@ -52,9 +52,7 @@ function altegioStub(
         position: { id: 7, title: 'Stylist' },
       },
     ]),
-    getService: jest.fn(async () => ({ id: SERVICE, title: 'Test service' })),
     deleteStaff,
-    removeServiceFromStaff,
   } as unknown as AltegioClient;
 }
 
@@ -76,14 +74,22 @@ async function connect(options: {
   elicitationTimeoutMs?: number;
 }): Promise<Harness> {
   const deleteStaff = jest.fn(async () => undefined);
-  const removeServiceFromStaff = jest.fn(async () => undefined);
+  const v3 = jest.fn(async (path: string) =>
+    Response.json(
+      path.endsWith(`/services/${SERVICE}`)
+        ? { object: 'service', id: SERVICE, name: 'Test service' }
+        : path.endsWith(`/team_members/${TEAM_MEMBER}`)
+          ? { object: 'team_member', id: TEAM_MEMBER, name: 'Ivan Petrov' }
+          : { object: 'list', data: [], has_more: false, next_cursor: null }
+    )
+  );
   const elicitations: Harness['elicitations'] = [];
 
   const server = new Server(
     { name: 'test-server', version: '0.0.0' },
     { capabilities: { tools: {} } }
   );
-  registerTools(server, altegioStub(deleteStaff, removeServiceFromStaff), {
+  registerTools(server, altegioStub(deleteStaff, v3), {
     ...(options.elicitationTimeoutMs !== undefined
       ? { elicitationTimeoutMs: options.elicitationTimeoutMs }
       : {}),
@@ -148,7 +154,7 @@ async function connect(options: {
   return {
     client,
     deleteStaff,
-    removeServiceFromStaff,
+    v3,
     elicitations,
     close: async () => {
       await client.close();
@@ -242,17 +248,19 @@ describe('destructive confirmation — host WITH elicitation', () => {
             team_member_id: TEAM_MEMBER,
           },
         });
+        const writes = h.v3.mock.calls
+          .map(([path, init]) => [path, init] as [string, RequestInit])
+          .filter(([, init]) => init.method === 'PATCH');
         if (answer === 'accept') {
           expect(result.isError).not.toBe(true);
-          expect(h.removeServiceFromStaff).toHaveBeenCalledTimes(1);
-          expect(h.removeServiceFromStaff).toHaveBeenCalledWith(
-            LOCATION,
-            SERVICE,
-            TEAM_MEMBER
+          expect(writes).toHaveLength(1);
+          expect(writes[0]![0]).toBe(
+            `/locations/${LOCATION}/team_members/${TEAM_MEMBER}/services`
           );
+          expect(writes[0]![1].body).toBe(JSON.stringify({ [SERVICE]: null }));
         } else {
           expect(result.isError).toBe(true);
-          expect(h.removeServiceFromStaff).not.toHaveBeenCalled();
+          expect(writes).toEqual([]);
         }
         expect(h.elicitations[0]!.message).toContain('Test service');
       } finally {
@@ -368,10 +376,11 @@ describe('destructive confirmation — host WITH elicitation', () => {
   it('leaves non-destructive tools alone', async () => {
     const h = await connect({ elicitation: true });
     try {
-      await h.client.callTool({
+      const result = await h.client.callTool({
         name: 'team_members_list',
         arguments: { location_id: LOCATION },
       });
+      expect(result.isError).toBeFalsy();
       expect(h.elicitations).toHaveLength(0);
     } finally {
       await h.close();
@@ -494,7 +503,12 @@ describe('destructive confirmation — host that declares elicitation and never 
       expect(result!.isError).toBe(true);
       expect(firstText(result!)).toContain('was not answered');
       expect(firstText(result!)).not.toContain(CONFIRMATION_TOKEN_ARG);
-      expect(result!.structuredContent).toBeUndefined();
+      expect(result!.structuredContent).toEqual({
+        next_step: expect.stringMatching(
+          /Ask the user.*tools_call_destructive.*team_members_delete/
+        ),
+        error: expect.objectContaining({ source: 'server', http_status: null }),
+      });
       expect(lines).toEqual([
         expect.objectContaining({
           outcome: 'error',

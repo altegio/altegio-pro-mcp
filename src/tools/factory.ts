@@ -24,10 +24,18 @@ import {
 } from './confirmation.js';
 import {
   withErrorHandling,
+  withNextStepSchema,
+  type NextStep,
+  type PendingToolResult,
   type ToolContent,
   type ToolResult,
 } from './tool-result.js';
+import type { ApiFailure } from '../api/failure.js';
 import { requiredScopesFor, type ToolScope } from './scopes.js';
+import {
+  withCountingRules,
+  withCountingRulesSchema,
+} from './counting-rules.js';
 import {
   acceptedKeysAt,
   capPageSize,
@@ -36,6 +44,7 @@ import {
   type PageSizeCap,
 } from './input-normalization.js';
 import { notePageSizeCapped } from '../utils/tool-call-observation.js';
+import { isV3Tool } from './v3-tools.js';
 
 export interface ToolAnnotations {
   title?: string;
@@ -49,8 +58,11 @@ export interface ToolAnnotations {
 export interface HandlerOutput {
   text: string;
   structuredContent?: unknown;
+  nextStep?: NextStep;
   /** A partial workflow or refused mutation did not finish its requested work. */
   isError?: boolean;
+  /** With `isError`: what Altegio answered, when its answer ended the work. */
+  failure?: ApiFailure;
   /**
    * Content blocks appended after the text summary — a `resource_link` to
    * output that does not fit in the result's size budget (ADR-001 D8).
@@ -83,6 +95,29 @@ export interface ToolDefinition<T extends ZodType> {
    * sees the token.
    */
   confirm?: ConfirmationSpec<z.infer<T>>;
+  /**
+   * Arguments the tool no longer takes → what to do instead, as a sentence.
+   * Hosts keep old tool lists, so such a call is refused with this hint before
+   * anything is sent. A list read by cursor gets one for `page` by itself.
+   */
+  retired?: Readonly<Record<string, string>>;
+  /**
+   * Retired arguments → the one value that asks for what the tool does anyway.
+   * A host that fills in the defaults of an old tool list sends it on every
+   * call, so it is dropped, not refused; any other value gets its hint. A list
+   * read by cursor does this with `page: 1` by itself.
+   */
+  harmless?: Readonly<Record<string, unknown>>;
+  /**
+   * For a write: the read-only tool that shows whether it was saved. Named to
+   * the agent when Altegio did not confirm the write.
+   */
+  verifyWith?: string;
+  /**
+   * The argument of `verifyWith` without which its answer lacks what this tool
+   * writes: named next to it.
+   */
+  verifyArgument?: string;
   /**
    * Token scopes this tool's execution requires (see `./scopes.ts`).
    *
@@ -158,15 +193,34 @@ function inputJsonSchema(
   };
 }
 
-/** Says that a first page was served smaller than asked, and how to read on. */
-function pageSizeCapNotice(cap: PageSizeCap): ToolContent {
+/** Says that a page was served smaller than asked, and how to read on. */
+function pageSizeCapNotice(cap: PageSizeCap, byCursor: boolean): ToolContent {
   return {
     type: 'text',
     text:
       `page_size ${cap.requested} is above this tool's maximum of ${cap.served}, ` +
       `so this page holds up to ${cap.served} items. Read on with ` +
-      'pagination.next_page and pagination.page_size from this result.',
+      (byCursor
+        ? 'pagination.next_cursor from this result as cursor.'
+        : 'pagination.next_page and pagination.page_size from this result.'),
   };
+}
+
+/** What replaced the page number of a list that now continues by cursor. */
+const PAGE_RETIRED =
+  'results are read by cursor. Pass pagination.next_cursor as cursor.';
+
+/**
+ * The tool to check an unconfirmed write with, unless it would refuse the
+ * sign-in of this connection: a tool of API v3 takes an OAuth token only.
+ */
+function usableCheck(
+  tool: string | undefined,
+  client: AltegioClient
+): string | undefined {
+  return tool && isV3Tool(tool) && client.userTokenKind() !== 'oauth'
+    ? undefined
+    : tool;
 }
 
 export function defineTool<T extends ZodType>(
@@ -176,10 +230,21 @@ export function defineTool<T extends ZodType>(
   // dropping them before a mutation. Nested adapter payloads keep their schemas.
   const schema =
     def.input instanceof z.ZodObject ? def.input.strict() : def.input;
+  const inputKeys = acceptedKeysAt(schema, []) ?? [];
+  const byCursor = inputKeys.includes('cursor') && !inputKeys.includes('page');
+  const retired = {
+    ...(byCursor ? { page: PAGE_RETIRED } : {}),
+    ...def.retired,
+  };
+  const harmless = Object.entries({
+    ...(byCursor ? { page: 1 } : {}),
+    ...def.harmless,
+  });
   /**
    * The arguments as the schema should judge them: the confirmation token
-   * removed (the handler never sees it), id digit strings turned into ids and
-   * an oversized first page lowered to the ceiling (`cap` says so).
+   * removed (the handler never sees it), what a cached schema adds without
+   * asking for anything (`harmless`) dropped, id digit strings turned into ids
+   * and an oversized first page lowered to the ceiling (`cap` says so).
    */
   const prepared = (args: unknown): { value: unknown; cap?: PageSizeCap } => {
     let input: unknown = args ?? {};
@@ -191,6 +256,18 @@ export function defineTool<T extends ZodType>(
     ) {
       const rest = { ...(input as Record<string, unknown>) };
       delete rest[CONFIRMATION_TOKEN_ARG];
+      input = rest;
+    }
+    if (
+      harmless.length > 0 &&
+      input &&
+      typeof input === 'object' &&
+      !Array.isArray(input)
+    ) {
+      const rest = { ...(input as Record<string, unknown>) };
+      for (const [key, value] of harmless) {
+        if (Object.hasOwn(rest, key) && rest[key] === value) delete rest[key];
+      }
       input = rest;
     }
     return capPageSize(schema, coerceIdStrings(schema, input));
@@ -209,7 +286,10 @@ export function defineTool<T extends ZodType>(
       description: def.description,
       ...(def.annotations ? { annotations: def.annotations } : {}),
       inputSchema: inputJsonSchema(schema, def.confirm !== undefined),
-      ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
+      outputSchema: withNextStepSchema(
+        withCountingRulesSchema(def.name, def.outputSchema),
+        def.confirm !== undefined
+      ),
     }),
 
     ...(def.confirm
@@ -235,28 +315,48 @@ export function defineTool<T extends ZodType>(
             const { value, cap } = prepared(args);
             const input = schema.parse(value) as z.infer<T>;
             if (cap) notePageSizeCapped();
-            const { text, structuredContent, extraContent, isError } =
-              await def.handler({
-                input,
-                client,
-                ...(confirmation ? { confirmation } : {}),
-              });
-            const result: ToolResult = {
+            const {
+              text,
+              structuredContent,
+              nextStep,
+              extraContent,
+              isError,
+              failure,
+            } = await def.handler({
+              input,
+              client,
+              ...(confirmation ? { confirmation } : {}),
+            });
+            const result: PendingToolResult = {
               content: [
                 { type: 'text' as const, text },
-                ...(cap ? [pageSizeCapNotice(cap)] : []),
+                ...(cap ? [pageSizeCapNotice(cap, byCursor)] : []),
                 ...(extraContent ?? []),
               ],
             };
             if (structuredContent !== undefined) {
-              result.structuredContent = structuredContent;
+              // Only a finished result states what its numbers count.
+              result.structuredContent =
+                isError === true
+                  ? structuredContent
+                  : withCountingRules(def.name, structuredContent);
             }
             if (isError === true) result.isError = true;
+            if (nextStep !== undefined) result.nextStep = nextStep;
+            if (failure !== undefined) result.failure = failure;
             return result;
           },
-          { acceptedKeysAt: acceptedKeys }
+          {
+            acceptedKeysAt: acceptedKeys,
+            retired,
+            readOnly: def.annotations?.readOnlyHint === true,
+            verifyWith: () => usableCheck(def.verifyWith, client),
+            ...(def.verifyArgument === undefined
+              ? {}
+              : { verifyArgument: def.verifyArgument }),
+          }
         ),
 
-    meta: { ...def, requiredScopes: requiredScopesFor(def.name) },
+    meta: { ...def, retired, requiredScopes: requiredScopesFor(def.name) },
   };
 }

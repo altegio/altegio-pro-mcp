@@ -1,6 +1,8 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
+import { failureFromBody, withFailure } from '../../api/failure.js';
 import { AltegioApiError } from '../../utils/errors.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
+import { UpstreamRateLimitedError } from '../../utils/upstream-budget.js';
 import type { DefinedTool } from '../factory.js';
 import {
   appointmentsApplyAttendanceTool,
@@ -112,6 +114,9 @@ describe('attendance preview', () => {
         { id: 3, visit_id: null, status: 'confirmed' },
       ],
       groups: ['visit:21', 'appointment:3'],
+      next_step: expect.stringMatching(
+        /appointments_apply_attendance.*location_id.*preview_token/
+      ),
       permission_check: {
         status: 'ok',
         can_open_appointment_form: true,
@@ -143,6 +148,17 @@ describe('attendance preview', () => {
 describe('attendance apply', () => {
   const one = { appointment_ids: [1], target_status: 'arrived' };
 
+  it('accepts an in-band confirmation request under the apply output contract', () => {
+    expectOutputContract(appointmentsApplyAttendanceTool, {
+      structuredContent: {
+        status: 'confirmation_required',
+        changed: false,
+        confirmation_token: 'token',
+        next_step: 'Ask the user before repeating the call.',
+      },
+    });
+  });
+
   it('refuses a stale preview before any write', async () => {
     const { client, postJson, appointments } = location({
       1: { visit_id: 21, attendance: 0 },
@@ -166,6 +182,12 @@ describe('attendance apply', () => {
       token
     );
     expect(result.isError).toBe(true);
+    expect(content(result)).toEqual({
+      next_step: expect.stringMatching(
+        /appointments_preview_attendance.*appointment_ids.*preview_token/
+      ),
+      error: expect.objectContaining({ source: 'server', http_status: null }),
+    });
     expect(postJson).not.toHaveBeenCalled();
   });
 
@@ -181,6 +203,7 @@ describe('attendance apply', () => {
     expect(result.isError).toBeUndefined();
     expect(content(result)).toEqual({
       location_id: 7,
+      next_step: null,
       target_status: 'arrived',
       complete: true,
       outcomes: [
@@ -209,7 +232,11 @@ describe('attendance apply', () => {
         2: { visit_id: 22, attendance: 0 },
       },
       (id, code, store) => {
-        if (id === 2) throw new AltegioApiError('forbidden', 403);
+        if (id === 2)
+          throw withFailure(
+            new AltegioApiError('forbidden', 403),
+            failureFromBody(403, undefined)
+          );
         store[id]!.attendance = code;
       }
     );
@@ -235,6 +262,18 @@ describe('attendance apply', () => {
     expect(result.content[0]!.text).toMatch(
       /rolled back automatically\. forbidden$/
     );
+  });
+
+  it('names no status for a write that was never sent', async () => {
+    const { client } = location({ 1: { visit_id: 21, attendance: 0 } }, () => {
+      throw new UpstreamRateLimitedError(40_000, 200, 60_000);
+    });
+    const token = content(await preview(client, one)).preview_token;
+    const result = await apply(client, one, token);
+    expect(content(result)).toMatchObject({
+      outcomes: [{ outcome: 'write_failed', http_status: null }],
+      error: { source: 'server', http_status: null },
+    });
   });
 
   it('marks an accepted write that the re-read does not confirm', async () => {

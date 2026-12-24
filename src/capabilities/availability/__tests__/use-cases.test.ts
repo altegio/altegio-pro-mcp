@@ -8,6 +8,7 @@ import {
   findFreeSlotsTool,
 } from '../../../tools/definitions/index.js';
 import { AltegioApiError } from '../../../utils/errors.js';
+import { failureFromBody, withFailure } from '../../../api/failure.js';
 import type { AltegioClient } from '../../../providers/altegio-client.js';
 
 function grid(spec: string) {
@@ -110,6 +111,10 @@ describe('findFreeSlots', () => {
     });
     expect(result.text).toContain('appointments_create');
     expect(result.text).toContain('10:00–10:10 (free 10:00–11:00)');
+    // The follow-up names the fields this result actually carries.
+    expect(result.nextStep).toMatch(
+      /appointments_create with location_id=4564, .*first_start and last_start.*services=\[\{id: 1\}, \{id: 2\}\]/
+    );
   });
 
   it('explains a team member who is not linked, naming who is', async () => {
@@ -158,7 +163,7 @@ describe('findFreeSlots', () => {
       },
     ];
     const { client, apiRequest } = fakeClient(many, {});
-    const result = await findFreeSlots(client, {
+    const result = await findFreeSlotsTool.createHandler(client)({
       location_id: 4564,
       service_ids: [1],
       date_from: '2026-10-13',
@@ -170,6 +175,9 @@ describe('findFreeSlots', () => {
     expect(result.structuredContent).toMatchObject({
       date_to: '2026-10-14',
       pagination: { has_more: true, next_date_from: '2026-10-15' },
+      next_step: expect.stringMatching(
+        /appointments_find_free_slots.*date_from=2026-10-15.*date_to=2026-10-19/
+      ),
     });
   });
 
@@ -199,14 +207,32 @@ describe('appointments_create refusals', () => {
     [400, 'not linked to every service', 'services_link_team_member'],
   ])('turns HTTP %s into the next step', async (status, reason, next) => {
     const client = {
-      createBooking: jest.fn().mockRejectedValue(
-        new AltegioApiError('Failed', status, {
-          meta: { message: 'upstream says no' },
-        })
-      ),
+      createBooking: jest
+        .fn()
+        .mockRejectedValue(
+          withFailure(
+            new AltegioApiError('Failed', status),
+            failureFromBody(status, { meta: { message: 'upstream says no' } })
+          )
+        ),
     } as unknown as AltegioClient;
     const result = await createAppointmentTool.createHandler(client)(input);
     expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      next_step: expect.stringMatching(
+        /appointments_find_free_slots.*location_id=4564.*service_ids=\[1\]/
+      ),
+    });
+    const { next_step, error } = result.structuredContent as {
+      next_step: string;
+      error: unknown;
+    };
+    expect(next_step).not.toContain('upstream says no');
+    expect(error).toMatchObject({
+      source: 'altegio',
+      http_status: status,
+      detail: 'upstream says no',
+    });
     const text = result.content[0]?.text ?? '';
     expect(text).toContain(reason);
     expect(text).toContain(next);

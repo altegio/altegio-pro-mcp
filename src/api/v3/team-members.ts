@@ -1,0 +1,149 @@
+/** Team members of a location in API v3. */
+import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
+
+const NO_TEAM_MEMBER =
+  'No such team member at this location: deleted, or the id is wrong.';
+
+/**
+ * API v3 reads team members only for a user who may open the team member
+ * settings of the location (`SettingsMasterAccess` in biz.erp); API v1 listed
+ * them without it. Agents retried this refusal in a loop.
+ */
+const READ_FORBIDDEN =
+  'The signed-in Altegio user may not open the team member settings of this location, and API v3 needs that right to read team members. Retrying gives the same answer: ask a location owner to grant the right in Altegio, or go on without team members. Reconnecting does not help.';
+
+export interface V3TeamMember {
+  id: number;
+  name: string;
+  specialization: string;
+  position_id: number | null;
+  online_booking_enabled: boolean;
+  /** Whether the team member is in the work schedule of the location. */
+  is_schedulable: boolean;
+  /** Last working day, `YYYY-MM-DD`; null while employed. */
+  dismissal_date: string | null;
+}
+
+/** One page of the working team members, by id. */
+export function listTeamMembers(
+  client: V3Transport,
+  locationId: number,
+  page: { cursor?: string | undefined; page_size: number }
+): Promise<V3Envelope<V3TeamMember>> {
+  return listV3<V3TeamMember>(
+    client,
+    'listTeamMembers',
+    {
+      path: { location_id: locationId },
+      query: { limit: page.page_size, cursor: page.cursor },
+    },
+    'list team members',
+    { forbidden: READ_FORBIDDEN }
+  );
+}
+
+/** One team member, a dismissed one too. */
+export function getTeamMember(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number
+): Promise<V3TeamMember> {
+  return callV3<V3TeamMember>(
+    client,
+    'getTeamMember',
+    { path: { location_id: locationId, team_member_id: teamMemberId } },
+    'read the team member',
+    { notFound: NO_TEAM_MEMBER, forbidden: READ_FORBIDDEN }
+  );
+}
+
+/** Remove the link to a service; also succeeds when there is none. */
+export async function unlinkServiceFromTeamMember(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  serviceId: number
+): Promise<void> {
+  await callV3(
+    client,
+    'updateTeamMemberServices',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      // A merge patch keyed by service id: null removes the link.
+      body: { [String(serviceId)]: null },
+    },
+    'unlink the team member from the service',
+    {
+      notFound: NO_TEAM_MEMBER,
+      // Altegio answers both cases alike and names no position.
+      forbidden:
+        'Either the position of the team member fixes their services, and then services are changed for the position in Altegio, or the signed-in user may not edit services of team members. Ask the user which it is; reconnecting does not help.',
+    }
+  );
+}
+
+/** The most days one request for a schedule covers, both ends included. */
+export const MAX_SCHEDULE_DAYS = 92;
+
+/** Working hours, `HH:MM` local time of the location; `to` may be `24:00`. */
+export interface V3WorkInterval {
+  from: string;
+  to: string;
+}
+
+export interface V3ScheduleDay {
+  date: string;
+  /** Empty is a day off. */
+  intervals: V3WorkInterval[];
+}
+
+const NO_SCHEDULE =
+  'No such team member at this location, or the signed-in user may not see their schedule.';
+
+/**
+ * The working schedule for a range of at most `MAX_SCHEDULE_DAYS`, in date
+ * order. Days the signed-in user may not look back to are left out.
+ */
+export async function getTeamMemberSchedule(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  range: { date_from: string; date_to: string }
+): Promise<V3ScheduleDay[]> {
+  const { days } = await callV3<{ days: V3ScheduleDay[] }>(
+    client,
+    'getTeamMemberSchedule',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      query: { date_from: range.date_from, date_to: range.date_to },
+    },
+    'read the schedule',
+    { notFound: NO_SCHEDULE }
+  );
+  return days;
+}
+
+/** The most dates one change of a schedule holds. */
+export const MAX_SCHEDULE_CHANGES = 100;
+
+/**
+ * Change the working schedule by date: the intervals replace the whole day,
+ * `null` clears it, and a date left out stays. One bad date refuses them all.
+ */
+export function updateTeamMemberSchedule(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  days: Record<string, { intervals: V3WorkInterval[] } | null>
+): Promise<void> {
+  return callV3<void>(
+    client,
+    'updateTeamMemberSchedule',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      body: days,
+    },
+    'change the schedule',
+    { notFound: NO_SCHEDULE }
+  );
+}

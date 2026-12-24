@@ -10,6 +10,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { queryString, type AltegioHttp } from '../altegio-http.js';
+import { failureOfResponse, withFailure } from '../failure.js';
 import type { AltegioApiError } from '../../utils/errors.js';
 
 export type Row = Record<string, unknown>;
@@ -107,6 +108,8 @@ export interface V1CallOptions<H> {
   /** Top-level body fields sent as floats (`jsonWithFloats`). */
   floatFields?: readonly string[];
   hints?: H;
+  /** The call creates an object: an answer without its id is an error. */
+  creates?: boolean;
   /** Statuses answered with `null` instead of an error. */
   tolerate?: readonly number[];
   /** The location a path that does not name one belongs to (`AltegioHttp.request`). */
@@ -151,12 +154,16 @@ export async function v1Call<H>(
   );
   const payload = await safeJson(response);
   if (options.tolerate?.includes(response.status)) return null;
-  if (!response.ok) {
-    throw mapError(response.status, payload, context, options.hints);
-  }
+  const refused = (status: number) =>
+    withFailure(
+      mapError(status, payload, context, options.hints),
+      failureOfResponse(response, payload)
+    );
+  if (!response.ok) throw refused(response.status);
   const envelope = asRow(payload);
-  if (envelope.success === false) {
-    throw mapError(422, payload, context, options.hints);
+  if (envelope.success === false) throw refused(422);
+  if (options.creates && id(asRow(envelope.data).id) === null) {
+    throw refused(502);
   }
   return { data: envelope.data ?? null, meta: asRow(envelope.meta) };
 }

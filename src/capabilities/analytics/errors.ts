@@ -11,14 +11,14 @@
  * `AltegioApiError`, so the tool factory's error wrapper passes the message
  * through unchanged.
  */
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { sessionExpired } from '../../api/http-failure.js';
-import { upstreamDetail } from '../../tools/tool-result.js';
+import { failureFromBody, failureText } from '../../api/failure.js';
 
 /** Bad or impossible tool input (range too long, missing period, unknown field). */
-export class AnalyticsInputError extends AltegioApiError {
+export class AnalyticsInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'AnalyticsInputError';
   }
 }
@@ -110,35 +110,6 @@ function accessMessage(kind: AnalyticsEndpointKind): string {
   }
 }
 
-/** Pull the backend's own message out of an enveloped error body. */
-function backendMessage(body: unknown): string | undefined {
-  if (!body || typeof body !== 'object') return undefined;
-  const meta = (body as { meta?: unknown }).meta;
-  if (!meta || typeof meta !== 'object') return undefined;
-  const message = (meta as { message?: unknown }).message;
-  return typeof message === 'string' ? message : undefined;
-}
-
-/** Flatten `meta.errors` (`{"[date_to]": ["…"]}`) into one readable line. */
-function backendFieldErrors(body: unknown): string | undefined {
-  if (!body || typeof body !== 'object') return undefined;
-  const meta = (body as { meta?: unknown }).meta;
-  if (!meta || typeof meta !== 'object') return undefined;
-  const errors = (meta as { errors?: unknown }).errors;
-  if (!errors || typeof errors !== 'object') return undefined;
-  const parts: string[] = [];
-  for (const [field, messages] of Object.entries(
-    errors as Record<string, unknown>
-  )) {
-    const cleaned = field.replace(/^\[|\]$/g, '');
-    const text = Array.isArray(messages)
-      ? messages.join('; ')
-      : String(messages);
-    parts.push(`${cleaned}: ${text}`);
-  }
-  return parts.length > 0 ? parts.join(' | ') : undefined;
-}
-
 /**
  * Map an HTTP failure from an analytics endpoint to an actionable error.
  *
@@ -160,47 +131,53 @@ export function mapAnalyticsHttpError(
     // a missing or expired session. Legacy charts still use 401 for access.
     return sessionExpired(context);
   }
+  const failure = failureFromBody(status, body);
+  const text = (guidance: string) => failureText(guidance, failure);
   if (status === 401 || status === 403) {
     if (kind === 'forecast' && status === 403) {
-      return new AnalyticsUnavailableError(FORECAST_OFF, status);
+      return new AnalyticsUnavailableError(text(FORECAST_OFF), status);
     }
-    return new AnalyticsAccessError(accessMessage(kind), status);
+    return new AnalyticsAccessError(text(accessMessage(kind)), status);
   }
 
   if (status === 404) {
     if (kind === 'report_builder') {
-      return new AnalyticsUnavailableError(BUILDER_OFF, status);
+      return new AnalyticsUnavailableError(text(BUILDER_OFF), status);
     }
     if (kind === 'report_data') {
-      return new AnalyticsUnavailableError(REPORT_DATA_MISSING, status);
+      return new AnalyticsUnavailableError(text(REPORT_DATA_MISSING), status);
     }
     if (kind === 'forecast') {
-      return new AnalyticsUnavailableError(FORECAST_OFF, status);
+      return new AnalyticsUnavailableError(text(FORECAST_OFF), status);
     }
     return new AnalyticsUnavailableError(
-      `${context} is not available for this location. Verify the location id with locations_list.`,
+      text(
+        `${context} is not available for this location. Verify the location id with locations_list.`
+      ),
       status
     );
   }
 
   if (status === 422 || status === 400) {
-    const fields = backendFieldErrors(body);
     // The next action is ours to write (ADR-001 D8); the backend's own wording
     // is quoted after it as data, not spliced into the instruction.
-    const detail = upstreamDetail(fields ?? backendMessage(body));
-    if (fields && /maximum interval|date range/i.test(fields)) {
-      return new AnalyticsInputError(
-        'The requested period is longer than the 365 days analytics accepts. Narrow the range and retry.'
-      );
-    }
+    const tooLong = failure.errors.some((field) =>
+      /maximum interval|date range/i.test(`${field.pointer}: ${field.message}`)
+    );
     return new AnalyticsInputError(
-      `${context} was rejected as invalid. Check the dates and ids and retry.${detail ? ` ${detail}` : ''}`
+      text(
+        tooLong
+          ? 'The requested period is longer than the 365 days analytics accepts. Narrow the range and retry.'
+          : `${context} was rejected as invalid. Check the dates and ids and retry.`
+      )
     );
   }
 
   if (status === 429) {
     return new AltegioApiError(
-      `Analytics is rate limited right now. Wait a few seconds, then retry ${context} — or ask for a shorter period so fewer calls are needed.`,
+      text(
+        `Analytics is rate limited right now. Wait a few seconds, then retry ${context} — or ask for a shorter period so fewer calls are needed.`
+      ),
       429,
       body
     );
@@ -208,14 +185,16 @@ export function mapAnalyticsHttpError(
 
   if (status >= 500) {
     return new AltegioApiError(
-      `Analytics is temporarily unavailable while trying to ${context} (HTTP ${status}). Retry in a moment; if it keeps failing, narrow the period.`,
+      text(
+        `Analytics is temporarily unavailable while trying to ${context} (HTTP ${status}). Retry in a moment; if it keeps failing, narrow the period.`
+      ),
       status,
       body
     );
   }
 
   return new AltegioApiError(
-    `Could not ${context} (HTTP ${status}).`,
+    text(`Could not ${context} (HTTP ${status}).`),
     status,
     body
   );

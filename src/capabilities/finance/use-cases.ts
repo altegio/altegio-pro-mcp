@@ -23,6 +23,7 @@
  * the money twice. Each write also hands the port the confirmed call's
  * idempotency key (`../../api/write-options.ts`).
  */
+import { setTimeout as delay } from 'node:timers/promises';
 import { InventoryAdapter } from '../../api/v1/inventory-adapter.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import {
@@ -64,9 +65,13 @@ import {
   type ConfirmationDetail,
   type ConfirmedCall,
 } from '../../tools/confirmation.js';
+import { failureText, type ApiFailure } from '../../api/failure.js';
+import { failureOf } from '../../utils/errors.js';
 import { FinanceInputError, FinanceNotFoundError } from './errors.js';
 import { financeApi, visitsApi } from './ports.js';
 import { CONTACTS_WITHHELD_NOTICE } from '../../tools/contacts.js';
+import { currentRequestSignal } from '../../utils/request-lifecycle.js';
+import { noteWriteOutcomeUnknown } from '../../utils/tool-call-observation.js';
 import { planConfirmed, planForConfirmation } from '../guarded-change.js';
 import {
   pageMetadata,
@@ -83,6 +88,8 @@ export interface FinanceResult {
   text: string;
   structuredContent: unknown;
   isError?: boolean;
+  /** What Altegio answered, when the result is an error. */
+  failure?: ApiFailure;
 }
 
 const api = financeApi;
@@ -300,6 +307,7 @@ function visitStructured(visit: Visit, currency: string | null) {
     location_id: visit.location_id,
     appointment_id: visit.appointment_id,
     visit_id: visit.visit_id,
+    attendance: visit.attendance,
     client_id: visit.client_id,
     currency,
     total_amount: visit.total_amount,
@@ -662,24 +670,59 @@ export async function addPayment(
   );
   // The route's answer is not proof the payment was kept: the result is what
   // a fresh read of the visit shows.
-  const after = await visits
+  let readBack = true;
+  let readFailure: ApiFailure | undefined;
+  let after = await visits
     .getVisit(input.location_id, input.appointment_id)
-    .catch(() => answer);
+    .catch((error: unknown) => {
+      readBack = false;
+      readFailure = failureOf(error);
+      return answer;
+    });
   const known = new Set(before.payments.map((p) => p.id));
+  const expectsArrival = paymentMarksArrived(before);
+  if (expectsArrival && after.attendance !== 'arrived') {
+    const observed = after.payments.filter((p) => !known.has(p.id));
+    // The payment and attendance can become visible at different times.
+    // Only re-read, and use a result that still contains the same payment.
+    if (observed.length > 0) {
+      const signal = currentRequestSignal();
+      await delay(500, undefined, { signal });
+      const refreshed = await visits
+        .getVisit(input.location_id, input.appointment_id)
+        .catch(() => undefined);
+      if (
+        refreshed?.attendance === 'arrived' &&
+        refreshed.visit_id === after.visit_id &&
+        observed.every((p) => refreshed.payments.some((row) => row.id === p.id))
+      ) {
+        after = refreshed;
+      }
+    }
+  }
   const added = after.payments.filter((p) => !known.has(p.id));
   const answered = answer.payments.filter((p) => !known.has(p.id));
+  if (!readBack && added.length === 0) noteWriteOutcomeUnknown();
+  const notRead =
+    'The payment was sent, but the visit could not be read back, so it may have been recorded. Read the visit with visits_get before trying again.';
   const head =
     added.length > 0
       ? `Recorded ${added.map((p) => `payment ${p.id} (${amountText(p.amount, currency)}, ${p.method})`).join(', ')} on appointment ${after.appointment_id}. Amount due is now ${amountText(after.amount_due, currency)}.`
       : answered.length > 0
         ? `Altegio answered with ${answered.map((p) => `payment ${p.id}`).join(', ')}, but a fresh read of the visit shows no new payment, so it was not kept; amount due is ${amountText(after.amount_due, currency)}. Read the visit with visits_get before trying again.`
-        : `The payment was sent, but the visit shows no new payment; amount due is ${amountText(after.amount_due, currency)}. Read the visit with visits_get before trying again.`;
+        : !readBack
+          ? readFailure
+            ? failureText(notRead, readFailure)
+            : notRead
+          : `The payment was sent, but the visit shows no new payment; amount due is ${amountText(after.amount_due, currency)}. Read the visit with visits_get before trying again.`;
   const arrived =
     added.length > 0 &&
     before.attendance === 'confirmed' &&
     after.attendance === 'arrived'
       ? `Altegio marked appointment ${after.appointment_id} arrived with the payment.`
-      : '';
+      : added.length > 0 && expectsArrival
+        ? `Attendance is ${after.attendance}; the change to arrived could not be verified. Check the visit before taking further action.`
+        : '';
   return {
     text: lines(
       head,
@@ -691,7 +734,7 @@ export async function addPayment(
       ...visitStructured(after, currency),
       added_payment_ids: added.map((p) => p.id),
     },
-    ...(added.length === 0 ? { isError: true } : {}),
+    ...(added.length === 0 ? { isError: true, failure: readFailure } : {}),
   };
 }
 
@@ -1163,23 +1206,30 @@ export async function listFinancialTransactions(
   input: TransactionListInput
 ): Promise<FinanceResult> {
   checkPeriod(input.date_from, input.date_to);
-  const [found, currency] = await Promise.all([
-    api(client).listFinancialTransactions(input.location_id, {
+  const filters = {
+    date_to: input.date_to,
+    ...(input.account_id !== undefined ? { account_id: input.account_id } : {}),
+    ...(input.client_id !== undefined ? { client_id: input.client_id } : {}),
+    ...(input.team_member_id !== undefined
+      ? { team_member_id: input.team_member_id }
+      : {}),
+    ...(input.supplier_id !== undefined
+      ? { supplier_id: input.supplier_id }
+      : {}),
+  };
+  const finance = api(client);
+  const [found, lastMinute, currency] = await Promise.all([
+    finance.listFinancialTransactions(input.location_id, {
+      ...filters,
       date_from: input.date_from,
-      date_to: input.date_to,
-      ...(input.account_id !== undefined
-        ? { account_id: input.account_id }
-        : {}),
-      ...(input.client_id !== undefined ? { client_id: input.client_id } : {}),
-      ...(input.team_member_id !== undefined
-        ? { team_member_id: input.team_member_id }
-        : {}),
-      ...(input.supplier_id !== undefined
-        ? { supplier_id: input.supplier_id }
-        : {}),
       page: input.page,
       page_size: input.page_size,
     }),
+    // The listing drops 23:59:01–23:59:59 of `date_to`; newest first, those
+    // belong at the top of the first page.
+    input.page === 1
+      ? finance.listLastMinuteTransactions(input.location_id, filters)
+      : Promise.resolve({ items: [], complete: true }),
     resolveLocationCurrency(client, input.location_id),
   ]);
   // The source has no total; a short page is the last one.
@@ -1187,7 +1237,9 @@ export async function listFinancialTransactions(
   return renderPage({
     input,
     items,
-    render: ({ items: page, pagination }) => {
+    render: ({ items: listed, pagination: listedPagination }) => {
+      const page = [...lastMinute.items, ...listed];
+      const pagination = { ...listedPagination, returned: page.length };
       const income = sumMajor(
         page.filter((t) => t.amount > 0).map((t) => t.amount)
       );
@@ -1202,6 +1254,8 @@ export async function listFinancialTransactions(
           : page.length > 0 && 'This is the last page.',
         page.some((t) => t.document_id !== null) &&
           'A transaction with an appointment or document was recorded by a visit payment, a product sale or a client account deposit; change it there (visits_cancel_payment), not with financial_transactions_update.',
+        !lastMinute.complete &&
+          `Transactions after 23:59:00 on ${input.date_to} could not all be read; the last minute of the period may be incomplete.`,
         ...currencyNote(currency)
       );
       return {
@@ -1215,6 +1269,7 @@ export async function listFinancialTransactions(
           currency,
           items: page,
           pagination,
+          ...(lastMinute.complete ? {} : { last_minute_complete: false }),
         },
       };
     },
@@ -1248,7 +1303,7 @@ async function requireZone(
   const zone = await knownLocationTimezone(client, locationId);
   if (zone === null) {
     throw new FinanceInputError(
-      `The time zone of location ${locationId} could not be read, so the transaction date cannot be placed. Check the location with locations_list.`
+      `The time zone of location ${locationId} could not be read, so the transaction date cannot be placed. The transaction was not saved. Retry once; if it repeats, ask the user to check the time zone in the location settings in Altegio.`
     );
   }
   return zone;
@@ -1335,13 +1390,24 @@ export async function createFinancialTransaction(
   };
 
   // A repeated call with the same confirmation token must not record twice.
-  const sameDay = await finance.listFinancialTransactions(input.location_id, {
-    date_from: day,
-    date_to: day,
-    account_id: input.account_id,
-    page: 1,
-    page_size: 100,
-  });
+  const [listed, lastMinute] = await Promise.all([
+    finance.listFinancialTransactions(input.location_id, {
+      date_from: day,
+      date_to: day,
+      account_id: input.account_id,
+      page: 1,
+      page_size: 100,
+    }),
+    // The listing ends the day at 23:59:00; a repeat in the day's last
+    // minute is only found by the last-minute read.
+    local.slice(11, 16) === '23:59'
+      ? finance.listLastMinuteTransactions(input.location_id, {
+          date_to: day,
+          account_id: input.account_id,
+        })
+      : Promise.resolve({ items: [], complete: true }),
+  ]);
+  const sameDay = [...lastMinute.items, ...listed];
   const duplicate = sameDay.find((t) => {
     if (
       t.payment_item_id !== fields.payment_item_id ||
@@ -1424,12 +1490,14 @@ export async function describeTransactionDeletion(
   } catch (error) {
     if (error instanceof FinanceNotFoundError) {
       throw new ConfirmationRefusal(
-        `financial transaction ${input.transaction_id} was not found at location ${input.location_id}; it may be deleted already. Check the id with financial_transactions_list.`
+        `financial transaction ${input.transaction_id} was not found at location ${input.location_id}; it may be deleted already. Check the id with financial_transactions_list.`,
+        { cause: error }
       );
     }
     if (error instanceof FinanceInputError) {
       throw new ConfirmationRefusal(
-        error.message.replace(/^Nothing was changed: /, '')
+        error.message.replace(/^Nothing was changed: /, ''),
+        { cause: error }
       );
     }
     throw error;

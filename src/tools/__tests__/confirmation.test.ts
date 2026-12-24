@@ -15,6 +15,12 @@ import {
   type ConfirmationSpec,
 } from '../confirmation.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
+import {
+  failureFromBody,
+  failureText,
+  withFailure,
+} from '../../api/failure.js';
+import { AltegioApiError } from '../../utils/errors.js';
 
 const client = {} as AltegioClient;
 
@@ -200,7 +206,10 @@ describe('gate on a host WITH elicitation', () => {
       const result = 'stop' in outcome ? outcome.stop : undefined;
       // The person's answer is final: a token would route around it.
       expect(result?.content[0]?.text).not.toContain(CONFIRMATION_TOKEN_ARG);
-      expect(result?.structuredContent).toBeUndefined();
+      expect(result?.structuredContent).toEqual({
+        next_step:
+          answer === 'decline' ? null : expect.stringContaining('Ask the user'),
+      });
     }
   );
 
@@ -295,7 +304,7 @@ describe('gate on a host WITH elicitation', () => {
     expect(result?.isError).toBe(true);
     expect(result?.content[0]?.text).toContain('could not obtain confirmation');
     expect(result?.content[0]?.text).not.toContain(CONFIRMATION_TOKEN_ARG);
-    expect(result?.structuredContent).toBeUndefined();
+    expect(result?.structuredContent).toEqual({ next_step: null });
   });
 
   it.each([
@@ -323,7 +332,9 @@ describe('gate on a host WITH elicitation', () => {
       expect(result?.isError).toBe(true);
       expect(result?.content[0]?.text).toContain('was not answered');
       expect(result?.content[0]?.text).not.toContain(CONFIRMATION_TOKEN_ARG);
-      expect(result?.structuredContent).toBeUndefined();
+      expect(result?.structuredContent).toEqual({
+        next_step: expect.stringMatching(/Ask the user.*clients_delete/),
+      });
     }
   );
 
@@ -611,6 +622,35 @@ describe('confirmation detail', () => {
     expect(result?.isError).toBe(true);
     expect(result?.content[0]).toMatchObject({
       text: 'Nothing was changed: the list already matches.',
+    });
+  });
+
+  it('passes on what Altegio answered when its refusal stops the call', async () => {
+    const failure = failureFromBody(422, { meta: { message: 'Bad unit' } });
+    const cause = withFailure(
+      new AltegioApiError(
+        failureText(
+          'The API refused to read product 5. Check the id.',
+          failure
+        ),
+        422
+      ),
+      failure
+    );
+    const result = await requireConfirmation({
+      toolName: 'clients_delete',
+      args: ARGS,
+      prepared: withDetail(async () => {
+        throw new ConfirmationRefusal(cause.message, { cause });
+      }),
+      client,
+      runtime: runtime({ supportsElicitation: () => true }),
+    });
+    expect(result?.isError).toBe(true);
+    expect(result?.content[0]!.text).toMatch(/HTTP 422.*Bad unit/);
+    expect(result?.structuredContent).toEqual({
+      next_step: 'The API refused to read product 5. Check the id.',
+      error: failure,
     });
   });
 

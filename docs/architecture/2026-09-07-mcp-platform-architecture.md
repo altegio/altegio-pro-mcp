@@ -187,8 +187,28 @@ Tool names, parameters and result fields use the V3 object model (`location`, `t
 
 **Addendum (2026-10-20) — one port per V3 resource.** A port follows the V3 resource it will map to, not the backend that serves it today. The Visit resource (`getVisit`, `addVisitItem`, `createPayment`, `cancelPayment`) is one `VisitsApi` port (`src/api/visits-api.ts`): the visit and its payments run on V1 and product lines on the V2 appointment save, put together per method in `src/api/visits-adapter.ts`, which a V3 adapter replaces whole. `FinanceApi` keeps client accounts, accounts and cash registers, financial transactions and payroll. Two pieces are shared across ports:
 
-- **One failure mapping** (`src/api/http-failure.ts`): our next step first, the API's wording quoted after it, and a 401 worded for the connection — `auth_login` where the view serves it, the MCP client's own sign-in everywhere else.
+- **One failure mapping** (`src/api/http-failure.ts`): our next step first, the API's wording quoted after it, and a 401 worded for the connection — `auth_login` where the view serves it, the MCP client's own sign-in everywhere else. _(2026-12-16: the HTTP status and the API's wording now follow every failure, 401 and 5xx included, and the same facts go to `structuredContent.error` (`src/api/failure.ts`). Only the code that holds the response attaches them, with its real status. A write that Altegio did not confirm carries `error.outcome: "unknown"`, and its next step is to read the current state, not to retry.)_
 - **One guarded read-modify-write** (`src/capabilities/guarded-change.ts`) for a write that replaces a whole record (appointment consumables, a financial transaction, an appointment for a visit product): the confirmation binds a version of what it showed, and the confirmed call refuses when a fresh read has another.
+
+**Addendum (2026-12-16) — the first tools read V3.** `resources_list`, `positions_list`, `service_categories_list`, `team_members_list`, `schedules_get` and `clients_lookup` call V3 and nothing else.
+
+- **One tool, one API.** A tool moves whole. It never falls back to V1: the two answer differently (fields, redaction, paging), and a silent switch would hide a missing scope behind another permission model. A tool stays on an older API when V3 lacks something it returns or writes; `src/tools/v3-tools.ts` names what is missing and when to look again, and `v3-coverage.test.ts` fails when an `available` V3 operation has neither a tool nor an entry there.
+- **An older token never reaches V3.** The registry refuses these tools before the call when the connection has no `ag_at_…` token, after the scope check and before any confirmation; `AltegioClient.apiV3Request` refuses again at the transport.
+- **Operations are data.** `src/api/v3/operations.ts` holds method and path per `operationId`. The adapters and `src/tools/api-mapping.ts` both read it, and the spec test checks every entry against the pinned reference.
+- **Lists keep V3's cursor.** Walking every page to count an exact total would cost a request per 100 rows, so `pagination` has `next_cursor` and no total.
+
+**Addendum (2026-12-17) — services write through V3.** `services_list`, `services_create`, `services_update`, `services_delete` and `services_unlink_team_member` followed, the first writes among them.
+
+- **Minor units stay inside the adapter.** V3 takes `50000` for 500 EUR, `500` for 500 JPY and `500000` for 500 KWD. Tools keep major units with a `currency` next to them, and `src/api/v3/money.ts` converts exactly or refuses. A price is written only after the currency was read in the same call; when it cannot be read, nothing is written.
+- **One tool, one permission model.** `services_unlink_team_member` needs `team_members:write`, the scope of the V3 operation, instead of `services:write`.
+- **What V3 lacks stays on V1.** `services_link_team_member` and `services_update_team_member_link` carry the Bill of Materials, which V3 does not have.
+**Addendum (2026-12-17) — the first tools write V3.** Service categories, positions (create and delete), the work schedule, the location settings and the deletion of a client moved under the same rules. Three more apply to writes:
+
+- **A confirmation says what Altegio does**, not what the word suggests: what is kept, what is refused, who loses what. Altegio checks the conditions itself, so the tool does not repeat them with extra reads that can be out of date by the time the person agrees. A tool that needs a read anyway uses it: `service_categories_create` and `service_categories_update` refuse before asking when the list already shows the call cannot succeed, or cannot be read.
+- **Nothing found is an error, not a success.** V3 answers 404 both to a repeated deletion and to a caller who may not see the object, so a tool never reports such a call as done.
+- **What V3 cannot write leaves the tool.** A retired argument names its replacement or the place in Altegio to change it; the tool does not call V1 for the rest.
+
+**Addendum (2026-12-17) — `locations_list` reads the consent.** The list is `GET /oauth/accessible-resources`, the same answer the transport confines every call by, so the tool cannot name a location outside the consent. A call there can still be refused: permissions are granted per location, and API v3 asks for an active licence. It is never paged by Altegio; the tool pages it locally, with an exact total. Details of one location are a separate read by `location_id`. With this the move of D5 is done for locations, team members, positions, service categories, resources, the work schedule and client lookup; what stays on an older API is listed with its reason in `src/tools/v3-tools.ts`.
 
 ### D6 — Auth roadmap
 

@@ -397,7 +397,11 @@ function refuse(
   errorClass: 'validation' | 'unknown_tool' | 'out_of_view'
 ): Dispatch {
   return {
-    refusal: { content: [{ type: 'text', text }], isError: true },
+    refusal: {
+      content: [{ type: 'text', text }],
+      structuredContent: { next_step: text },
+      isError: true,
+    },
     errorClass,
   };
 }

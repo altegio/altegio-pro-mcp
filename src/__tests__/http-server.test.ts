@@ -133,6 +133,36 @@ describe('HTTP server per-request identity', () => {
   });
 });
 
+it('limits MCP traffic across views before parsing the body and keeps health available', async () => {
+  const { app } = createApp({ ingressRequestLimit: 1 });
+  const server = app.listen(0);
+  try {
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+    const headers = { 'content-type': 'application/json' };
+    const first = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers,
+      body: '{',
+    });
+    expect(first.status).toBe(400);
+
+    const limited = await fetch(`${base}/mcp/${READONLY_VIEW}`, {
+      method: 'POST',
+      headers,
+      body: '{',
+    });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    await expect(limited.json()).resolves.toEqual({
+      error: 'rate_limit_exceeded',
+    });
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+  } finally {
+    server.close();
+  }
+});
+
 /**
  * The facet routes (ADR-001 D3): one MCP endpoint per facet, each with its own
  * session registry, the identity wrapper intact on all of them, and a JSON-RPC
@@ -383,6 +413,7 @@ describe('HTTP server facet wiring, end to end', () => {
         'clients_list_profiles',
         'clients_lookup',
         'clients_search',
+        'clients_update',
         'clients_upload_file',
         'events_book_clients',
         'events_create',
@@ -912,6 +943,54 @@ describe('HTTP session capacity across views', () => {
       );
       await ping.text();
       expect(ping.status).toBe(200);
+    } finally {
+      info.mockRestore();
+      for (const transport of Object.values(transports))
+        await transport.close();
+      server.close();
+    }
+  });
+
+  it('logs the plugin a session names when it opens', async () => {
+    const info = jest.spyOn(createLogger('http-server'), 'info');
+    const { app, transports } = createApp();
+    const server = app.listen(0);
+    const { port } = server.address() as AddressInfo;
+    try {
+      const init = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-11-25',
+          'x-mcp-auth-kind': 'user',
+          'x-mcp-auth-email': 'person@example.test',
+          'x-altegio-plugin': 'altegio-ai-toolkit',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'plugin-test', version: '1' },
+          },
+        }),
+      });
+      await init.text();
+      expect(init.status).toBe(200);
+
+      const opened = info.mock.calls
+        .map(([fields]) => fields as unknown as Record<string, unknown>)
+        .find(
+          (fields) =>
+            fields.event === 'request' && fields.rpc_method === 'initialize'
+        );
+      expect(opened).toMatchObject({
+        client_name: 'plugin-test',
+        plugin: 'altegio-ai-toolkit',
+      });
     } finally {
       info.mockRestore();
       for (const transport of Object.values(transports))

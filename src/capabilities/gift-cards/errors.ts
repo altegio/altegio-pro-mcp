@@ -8,12 +8,12 @@
  * Chain-level reads and writes need the chain's loyalty rights; the location
  * search and a client's gift cards need loyalty access in the location.
  */
-import { AltegioApiError } from '../../utils/errors.js';
+import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
 import { mapHttpFailure, type FailureHints } from '../../api/http-failure.js';
 
-export class GiftCardsInputError extends AltegioApiError {
+export class GiftCardsInputError extends ToolInputError {
   constructor(message: string) {
-    super(message, 422);
+    super(message);
     this.name = 'GiftCardsInputError';
   }
 }

@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
 import { loginOutput } from '../output-schemas.js';
-import { upstreamDetail } from '../tool-result.js';
+import { failureText } from '../tool-result.js';
 
 export const loginTool = defineTool({
   name: 'auth_login',
   category: 'Auth',
   description:
-    'Exchange an Altegio email and password the user has already chosen to provide for a user token, which is then reused for administrative operations (locations_list, appointments and the rest of the business-management surface). Only for local stdio use: a hosted deployment gets its identity from the host and does not need this tool. Do not ask the user for a password, and do not offer this tool as a way to unblock a failed call — say what access is missing and let the user decide how to authenticate.',
+    'Exchange an Altegio email and password the user has already chosen to provide for a user token, which the tools of the older API (appointments, payments, analytics and more) then reuse. Tools of API v3, locations_list among them, refuse it. Only for local stdio use: a hosted deployment gets its identity from the host and does not need this tool. Do not ask the user for a password, and do not offer this tool as a way to unblock a failed call — say what access is missing and let the user decide how to authenticate.',
   annotations: {
     title: 'Login to Altegio',
     destructiveHint: false,
@@ -23,20 +23,29 @@ export const loginTool = defineTool({
   outputSchema: loginOutput,
   handler: async ({ input, client }) => {
     const result = await client.login(input.email, input.password);
+    if (result.success) {
+      return {
+        text: 'Successfully logged in to Altegio',
+        structuredContent: { success: true },
+        nextStep:
+          'Ask the user for the location_id of their location: locations_list works through API v3, which does not take this sign-in.',
+      };
+    }
     // The failure sentence is ours; the API's own wording is quoted after it as
-    // data, never spliced into an instruction (ADR-001 D8).
-    const detail = result.success ? null : upstreamDetail(result.error);
+    // data, never spliced into an instruction (ADR-001 D8). Without an answer
+    // the reason is ours too: a refusal of this server, or a failed connection.
+    const guidance =
+      'Login failed. The credentials were not accepted; ask the user to check them or to authenticate through the host instead.';
+    const { failure } = result;
     return {
-      text: result.success
-        ? 'Successfully logged in to Altegio'
-        : [
-            'Login failed. The credentials were not accepted; ask the user to check them or to authenticate through the host instead.',
-            ...(detail ? [detail] : []),
-          ].join(' '),
-      structuredContent: {
-        success: result.success,
-        ...(result.error && { error: result.error }),
-      },
+      text: failure
+        ? failureText(guidance, failure)
+        : [guidance, result.error].filter(Boolean).join(' '),
+      isError: true,
+      failure,
+      structuredContent: { success: false },
+      nextStep:
+        'Ask the user to check the credentials they chose to provide or to authenticate through the host.',
     };
   },
 });
