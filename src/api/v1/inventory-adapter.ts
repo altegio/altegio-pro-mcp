@@ -82,6 +82,7 @@ import { v1Read, type V1CallOptions, type V1Envelope } from './envelope.js';
 import { knownLocationTimezone } from '../../capabilities/analytics/location-timezone.js';
 import { instantOfWallTime, toZonedRfc3339 } from './server-time.js';
 import {
+  InventoryInputError,
   mapInventoryHttpError,
   type InventoryErrorHints,
 } from '../../capabilities/inventory/errors.js';
@@ -196,7 +197,8 @@ function flag(value: unknown): boolean {
 /** `2026-12-05 14:30:00` → `2026-12-05T14:30:00`. */
 function localDateTime(value: unknown): string | null {
   const raw = text(value);
-  if (!raw) return null;
+  // An unset date is printed as zeroes.
+  if (!raw || raw.startsWith('0000-00-00')) return null;
   return raw.replace(' ', 'T');
 }
 
@@ -328,6 +330,8 @@ function documentLineFromWire(row: Row): DocumentLine {
     id: id(row.id) ?? 0,
     document_id: id(row.document_id),
     location_id: id(row.company_id),
+    inventory_id: id(row.storage_id ?? asRow(row.storage).id),
+    date_local: localDateTime(row.create_date),
     product_id: id(row.good_id ?? asRow(row.good).id),
     quantity: amount === null ? null : Math.abs(amount),
     unit_id: id(row.unit_id),
@@ -585,14 +589,8 @@ export class InventoryAdapter implements InventoryApi {
   ): Promise<InventoryDocument> {
     const type = DOCUMENT_KIND_TO_WIRE[header.kind];
     if (type === undefined) {
-      throw mapInventoryHttpError(
-        422,
-        undefined,
-        `change document ${documentId}`,
-        {
-          invalid:
-            'Only sale, receipt, write-off and transfer documents can be changed.',
-        }
+      throw new InventoryInputError(
+        `Document ${documentId} cannot be changed. Only sale, receipt, write-off and transfer documents can be changed.`
       );
     }
     const { data } = await this.call(

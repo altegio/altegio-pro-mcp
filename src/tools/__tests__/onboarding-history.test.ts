@@ -2,6 +2,8 @@ import { OnboardingHandlers } from '../onboarding-handlers';
 import { OnboardingStateManager } from '../../providers/onboarding-state-manager';
 import type { AltegioClient } from '../../providers/altegio-client';
 import { AltegioApiError } from '../../utils/errors';
+import { failureFromBody, withFailure } from '../../api/failure';
+import { logger } from '../../utils/logger';
 import * as fs from 'node:fs';
 import fsPromises from 'fs/promises';
 import * as path from 'node:path';
@@ -297,6 +299,63 @@ describe('onboarding batch history and rollback', () => {
       expect(onDisk().checkpoints.positions.completed).toBe(false);
     }
   );
+
+  /** An API refusal whose text quotes a client. */
+  const refusedWith = (status: number) =>
+    withFailure(
+      new AltegioApiError(`Failed (HTTP ${status}). "+79990000001"`, status),
+      failureFromBody(status, { meta: { message: 'Phone +79990000001' } })
+    );
+
+  it('keeps its stop-and-reconcile instruction and adds what Altegio answered', async () => {
+    client.createPosition = jest
+      .fn()
+      .mockRejectedValue(refusedWith(502)) as never;
+    const result = await handlers.addPositions({
+      location_id: LOCATION,
+      positions: [{ title: 'One' }],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain(
+      'stop and reconcile upstream state before retrying'
+    );
+    expect(result.structuredContent).toMatchObject({
+      next_step: null,
+      error: {
+        source: 'altegio',
+        http_status: 502,
+        detail: 'Phone +79990000001',
+      },
+    });
+  });
+
+  it('logs the class and status of a refused write, never its text', async () => {
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    await state.checkpoint(LOCATION, 'staff', [1]);
+    await state.checkpoint(LOCATION, 'services', [10]);
+    client.createClient = jest.fn(async () => ({ id: 7 })) as never;
+    client.createBooking = jest
+      .fn()
+      .mockRejectedValue(refusedWith(422)) as never;
+    await handlers.createTestBookings({ location_id: LOCATION, count: 1 });
+    client.deleteClient = jest
+      .fn()
+      .mockRejectedValue(refusedWith(403)) as never;
+    await handlers.rollbackPhase({
+      location_id: LOCATION,
+      phase_name: 'clients',
+    });
+    expect(warn.mock.calls.map(([fields]) => fields)).toEqual([
+      { error_class: 'AltegioApiError', http_status: 422 },
+      {
+        error_class: 'AltegioApiError',
+        http_status: 403,
+        id: 7,
+        phase_name: 'clients',
+      },
+    ]);
+    warn.mockRestore();
+  });
 
   it('stops schedule writes when a workday result is unknown', async () => {
     await state.checkpoint(LOCATION, 'staff', [1]);

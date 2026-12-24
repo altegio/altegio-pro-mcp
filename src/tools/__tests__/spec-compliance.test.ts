@@ -8,10 +8,16 @@ import {
   mappingSource,
   multiApiMapping,
   unmappedTools,
+  v3Mapping,
   type ApiMapping,
 } from '../api-mapping.js';
+import { V3_OPERATIONS, type V3Operation } from '../../api/v3/operations.js';
 import * as definitions from '../definitions/index.js';
 import type { DefinedTool } from '../factory.js';
+import {
+  bindingProblems,
+  type SpecOperation as V3SpecOperation,
+} from './helpers/spec-binding.js';
 
 /**
  * Known discrepancies between MCP client code and OpenAPI spec.
@@ -33,6 +39,15 @@ const DOCS_ROOT = process.env.ALTEGIO_API_DOCS
 const SPEC_PATH = path.join(DOCS_ROOT, 'docs/en/b2b-v1/openapi.yaml');
 /** The V2 spec documents the operations whose mapping says `spec: 'v2'`. */
 const V2_SPEC_PATH = path.join(DOCS_ROOT, 'docs/en/b2b-v2/openapi.yaml');
+/** The V3 spec: a difference from a `spec: 'v3'` mapping fails the test. */
+const V3_SPEC_PATH = path.join(DOCS_ROOT, 'docs/en/b2b-v3/openapi.yaml');
+/**
+ * A specification folder named and present must be read, not skipped. CI
+ * names a folder that does not exist to say that the private specification is
+ * absent; then the test skips, as without the variable.
+ */
+const SPEC_REQUIRED =
+  Boolean(process.env.ALTEGIO_API_DOCS) && fs.existsSync(DOCS_ROOT);
 
 // Resolved OpenAPI spec (all $refs dereferenced)
 interface SpecOperation {
@@ -50,11 +65,20 @@ interface SpecOperation {
 type SpecPath = Record<string, SpecOperation>;
 let spec: { paths?: Record<string, SpecPath> };
 let v2Spec: { paths?: Record<string, SpecPath> } | undefined;
+let v3Spec: { paths?: Record<string, SpecPath> } | undefined;
 let specAvailable = false;
 
 beforeAll(async () => {
   extendedCatalog = await loadExtendedCatalog();
 
+  if (SPEC_REQUIRED) {
+    const missing = [SPEC_PATH, V2_SPEC_PATH, V3_SPEC_PATH].filter(
+      (file) => !fs.existsSync(file)
+    );
+    if (missing.length > 0) {
+      throw new Error(`ALTEGIO_API_DOCS has no ${missing.join(', ')}`);
+    }
+  }
   if (!fs.existsSync(SPEC_PATH)) {
     console.warn(
       `OpenAPI spec not found at ${SPEC_PATH}. Skipping spec compliance tests.\n` +
@@ -72,8 +96,14 @@ beforeAll(async () => {
         V2_SPEC_PATH
       )) as unknown as typeof spec;
     }
+    if (fs.existsSync(V3_SPEC_PATH)) {
+      v3Spec = (await SwaggerParser.dereference(
+        V3_SPEC_PATH
+      )) as unknown as typeof spec;
+    }
     specAvailable = true;
   } catch (err) {
+    if (SPEC_REQUIRED) throw err;
     console.warn(`Failed to parse OpenAPI spec: ${err}`);
   }
 });
@@ -143,7 +173,10 @@ const extendedMappings = allApiMappings().filter(
   ([, mapping]) => mappingSource(mapping) === 'extended'
 );
 
-/** Deduplicated documented mappings, keyed by tool + operation. */
+/**
+ * Deduplicated documented mappings, keyed by tool + operation. The parameters
+ * of a v3 binding have their own check below, which fails instead of warning.
+ */
 function documentedEntries(): Array<[string, ApiMapping]> {
   const seen = new Set<string>();
   return documentedMappings.filter(([tool, mapping]) => {
@@ -162,7 +195,7 @@ function findPathInSpec(
   specPath: string,
   version: ApiMapping['spec'] = 'v1'
 ): SpecPath | null {
-  const document = version === 'v2' ? v2Spec : spec;
+  const document = { v1: spec, v2: v2Spec, v3: v3Spec }[version];
   if (!document?.paths) return null;
 
   // Direct match
@@ -220,7 +253,7 @@ describe('Spec Compliance', () => {
 
   describe('Path parameters', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (mapping.pathParams.length === 0) continue;
+      if (mapping.spec === 'v3' || mapping.pathParams.length === 0) continue;
 
       it(`${toolName} → path params match spec`, () => {
         if (skipIfNoSpec()) return;
@@ -255,7 +288,7 @@ describe('Spec Compliance', () => {
 
   describe('Query parameters', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (!mapping.queryParams?.length) continue;
+      if (mapping.spec === 'v3' || !mapping.queryParams?.length) continue;
 
       it(`${toolName} → query params exist in spec`, () => {
         if (skipIfNoSpec()) return;
@@ -290,7 +323,7 @@ describe('Spec Compliance', () => {
 
   describe('Request body parameters', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (!mapping.bodyParams?.length) continue;
+      if (mapping.spec === 'v3' || !mapping.bodyParams?.length) continue;
 
       it(`${toolName} → body params exist in spec`, () => {
         if (skipIfNoSpec()) return;
@@ -340,7 +373,7 @@ describe('Spec Compliance', () => {
 
   describe('Required fields', () => {
     for (const [toolName, mapping] of documentedEntries()) {
-      if (!mapping.bodyParams?.length) continue;
+      if (mapping.spec === 'v3' || !mapping.bodyParams?.length) continue;
 
       it(`${toolName} → spec required fields are covered`, () => {
         if (skipIfNoSpec()) return;
@@ -393,6 +426,103 @@ describe('Spec Compliance', () => {
         }
       });
     }
+  });
+
+  describe('API v3', () => {
+    /** The operation with the parameters its whole path shares. */
+    const operationOf = ({
+      path: url,
+      method,
+    }: V3Operation | ApiMapping): V3SpecOperation | undefined => {
+      const item = v3Spec?.paths?.[url] as
+        | (Record<string, V3SpecOperation | undefined> &
+            Pick<V3SpecOperation, 'parameters'>)
+        | undefined;
+      const operation = item?.[method];
+      return (
+        operation && {
+          ...operation,
+          parameters: [
+            ...(item.parameters ?? []),
+            ...(operation.parameters ?? []),
+          ],
+        }
+      );
+    };
+
+    it.each(Object.values(V3_OPERATIONS) as V3Operation[])(
+      '$operationId is described as it is called',
+      (operation) => {
+        if (!v3Spec) return;
+        const described = operationOf(operation);
+
+        expect(described?.operationId).toBe(operation.operationId);
+        expect('204' in (described?.responses ?? {})).toBe(
+          operation.noContent === true
+        );
+      }
+    );
+
+    it('every binding sends only known fields and every required one', () => {
+      if (!v3Spec) return;
+
+      const problems = allApiMappings()
+        .filter(([, mapping]) => mapping.spec === 'v3')
+        .flatMap(([tool, mapping]) =>
+          bindingProblems(operationOf(mapping), mapping).map(
+            (problem) => `${tool} → ${mapping.operationId}: ${problem}`
+          )
+        );
+
+      expect(problems).toEqual([]);
+    });
+
+    it.each([
+      [v3Mapping('listPositions', { queryParams: ['limit', 'cursor'] }), []],
+      [
+        v3Mapping('listPositions', { queryParams: ['page'] }),
+        ['unknown query parameter page'],
+      ],
+      [
+        v3Mapping('createPosition', { bodyParams: ['title', 'description'] }),
+        ['unknown body field description'],
+      ],
+      [v3Mapping('createPosition'), ['missing body field title']],
+      [
+        v3Mapping('updateServiceCategory', { bodyParams: ['title'] }),
+        ['unknown body field title'],
+      ],
+      // Of the two kinds of service the tools create the simple one.
+      [
+        v3Mapping('createService', { bodyParams: ['type', 'package'] }),
+        [
+          'unknown body field package',
+          'missing body field name',
+          'missing body field category_id',
+          'missing body field duration_seconds',
+          'missing body field price_min_minor',
+        ],
+      ],
+      // Keyed by service id: the fields are those of one link, or `null`.
+      [v3Mapping('updateTeamMemberServices'), []],
+      [
+        v3Mapping('updateTeamMemberServices', { bodyParams: ['price'] }),
+        ['unknown body field price'],
+      ],
+      [
+        v3Mapping('updateTeamMemberSchedule', { bodyParams: ['slots'] }),
+        ['unknown body field slots', 'missing body field intervals'],
+      ],
+    ] as Array<[ApiMapping, string[]]>)(
+      'finds what is wrong with a binding: %j',
+      (mapping, expected) => {
+        if (!v3Spec) return;
+
+        expect(bindingProblems(operationOf(mapping), mapping)).toEqual(
+          expected
+        );
+      }
+    );
   });
 
   describe('Extended catalog (undocumented endpoints on the allowlist)', () => {

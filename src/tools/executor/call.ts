@@ -14,18 +14,20 @@ import {
   AltegioApiError,
   AuthenticationError,
   ExecutorRefusalError,
+  failureOf,
 } from '../../utils/errors.js';
 import {
   curatedToolFor,
   fallbacksFor,
   isLiveSource,
+  notExecutableReason,
   resolveOperation,
   type CatalogOperation,
   type CatalogParameter,
 } from './catalog.js';
 import { isLocationMetadataRead } from '../../providers/location-read-policy.js';
 import { v2Path } from '../../api/altegio-http.js';
-import { apiMessage } from '../../api/http-failure.js';
+import { failureText, withFailure } from '../../api/failure.js';
 import {
   applyProjection,
   enforceBudget,
@@ -37,7 +39,6 @@ import {
   sanitizeUntrustedDeep,
   untrustedBlock,
   UNTRUSTED_NOTE,
-  upstreamDetail,
   type UntrustedField,
 } from '../tool-result.js';
 import { elsewhereClause } from '../serving-view.js';
@@ -539,8 +540,7 @@ export function assertCallable(op: CatalogOperation): void {
 
   if (!isLiveSource(op.source)) {
     throw new ExecutorRefusalError(
-      `\`${op.operationId}\` comes from the ${op.source} preview contract ` +
-        `(status: ${op.status ?? 'preview'}) and is not served by the live API yet. ` +
+      `\`${op.operationId}\` cannot be called here: ${notExecutableReason(op)}. ` +
         'Search again without `include_preview` to find a callable equivalent.',
       { operationId: op.operationId, source: op.source }
     );
@@ -568,6 +568,23 @@ function usedChainId(
     );
   return usedName === undefined ? undefined : Number(params[usedName]);
 }
+
+/**
+ * Where the data of an operation that names no location can be read inside a
+ * location scope. The refusal names the route, so a caller does not retry the
+ * same unscoped operation or guess at a tool.
+ */
+const SCOPED_ALTERNATIVES: Readonly<Record<string, string>> = {
+  get_loyalty_card_list_by_client_id:
+    'Call `get_client_loyalty_summary` with location_id and client_id instead: it lists the loyalty cards valid at the location, with the client’s memberships and gift cards. `get_loyalty_card_list_by_phone` with the phone, chain_id and location_id lists the cards too.',
+  get_visit:
+    'Use the `visits_get` tool with location_id and visit_id (or appointment_id) instead.',
+  get_document_product_transactions:
+    'Use the `inventory_list_operations` tool with location_id and document_id instead.',
+  get_document_financial_transactions:
+    'Use the `financial_transactions_list` tool with location_id and the document’s dates instead; each transaction names its document_id.',
+  get_location_list: 'Use the `locations_list` tool instead.',
+};
 
 /**
  * Resolve and enforce the location dimension from catalog metadata.
@@ -614,8 +631,9 @@ function enforceCatalogCompanyScope(
   if (declaredScope !== undefined) {
     throw new ExecutorRefusalError(
       `\`${op.operationId}\` cannot be confined to the declared location scope of ` +
-        'this connection: the operation names neither a location nor a chain. ' +
-        'Use a curated tool that takes a location_id or chain_id for this data.',
+        'this connection: the operation names neither a location nor a chain, so it is refused every time. ' +
+        (SCOPED_ALTERNATIVES[op.operationId] ??
+          'Use a curated tool that takes a location_id or chain_id for this data.'),
       { operationId: op.operationId, reason: 'unscoped_catalog_operation' }
     );
   }
@@ -809,13 +827,14 @@ export function explainedFailure(
     : elsewhere === undefined
       ? ` The curated tool \`${curated}\` covers this operation: prefer it.`
       : ` The curated tool \`${curated}\` covers this operation, but this address does not serve it; ${elsewhere}.`;
-  const detail = upstreamDetail(apiMessage(error.response));
-  return new AltegioApiError(
-    `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}` +
-      (detail ? ` ${detail}` : ''),
+  const guidance = `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}`;
+  const failure = failureOf(error);
+  const explained = new AltegioApiError(
+    failure ? failureText(guidance, failure) : guidance,
     error.statusCode,
     error.response
   );
+  return failure ? withFailure(explained, failure) : explained;
 }
 
 export async function callOperation(

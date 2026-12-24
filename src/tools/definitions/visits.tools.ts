@@ -132,12 +132,15 @@ const optionSchema = {
   required: ['method', 'applicable', 'partial_allowed'],
 };
 
+const ATTENDANCE = ['waiting', 'confirmed', 'arrived', 'no_show', 'unknown'];
+
 const visitSchema = {
   type: 'object' as const,
   properties: {
     location_id: { type: 'integer' as const },
     appointment_id: { type: 'integer' as const },
     visit_id: int,
+    attendance: { type: 'string' as const, enum: ATTENDANCE },
     client_id: int,
     currency: str,
     total_amount: { type: 'number' as const },
@@ -169,6 +172,7 @@ const visitSchema = {
   required: [
     'location_id',
     'appointment_id',
+    'attendance',
     'currency',
     'total_amount',
     'paid_amount',
@@ -310,8 +314,6 @@ const productItemSchema = {
   },
   required: ['id', 'product_id', 'quantity', 'amount'],
 };
-
-const ATTENDANCE = ['waiting', 'confirmed', 'arrived', 'no_show', 'unknown'];
 
 const quantity = z
   .number()

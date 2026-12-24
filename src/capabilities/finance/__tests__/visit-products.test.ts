@@ -14,6 +14,7 @@ import {
   type RemoveProductInput,
 } from '../visit-products.js';
 import { FinanceAccessError, FinanceInputError } from '../errors.js';
+import { failureOf } from '../../../utils/errors.js';
 import { ConfirmationRefusal } from '../../../tools/confirmation.js';
 import { clearCurrencyCache } from '../../../api/v1/location-currency.js';
 import { clearTimezoneCache } from '../../analytics/location-timezone.js';
@@ -1049,6 +1050,8 @@ describe('visits_add_product: API refusals', () => {
     );
     expect(error).toBeInstanceOf(type);
     expect((error as Error).message).toMatch(pattern);
+    expect((error as Error).message).toContain(`HTTP ${status}`);
+    expect(failureOf(error)).toMatchObject({ http_status: status });
   });
 });
 
@@ -1101,7 +1104,8 @@ describe('visits_add_product: known refusals of the save', () => {
     const text = await refusalOf(
       freshState({ saveStatus: 400, saveMessage: message })
     );
-    expect(text).toMatch(pattern);
+    expect(text).toMatch(/^HTTP 400\. /);
+    expect(text.replace(/^HTTP 400\. /, '')).toMatch(pattern);
     expect(text).not.toMatch(/Common causes/);
     expect(text).not.toMatch(/\bbill/i);
     // Altegio's own words follow ours, quoted as data.
@@ -1120,7 +1124,8 @@ describe('visits_add_product: known refusals of the save', () => {
       const text = await refusalOf(
         freshState({ saveStatus: status, saveMessage: message })
       );
-      expect(text).toMatch(
+      expect(text).toMatch(new RegExp(`^HTTP ${status}\\. `));
+      expect(text.replace(/^HTTP \d+\. /, '')).toMatch(
         /^Nothing was changed: Altegio refused the save; the Altegio message quoted at the end names the cause\. Common causes: a printed receipt .*online advance payment.*custom field.*group events, gift cards and memberships\./
       );
       expect(text).not.toMatch(/\bbill/i);
@@ -1204,7 +1209,7 @@ describe('visits_add_product: custom fields', () => {
       })
     );
     expect(text).toMatch(
-      /^Nothing was changed: the location requires an appointment custom field once the client has arrived .*this server could not send it back: the user lacks the right to view appointment custom fields/
+      /^HTTP 400\. Nothing was changed: the location requires an appointment custom field once the client has arrived .*this server could not send it back: the user lacks the right to view appointment custom fields/
     );
     expect(text).toContain('"Mandatory field: "Allergy""');
   });
@@ -1635,7 +1640,7 @@ describe('visits_remove_product: visitor, custom fields and refusals', () => {
     );
     expect(error).toBeInstanceOf(FinanceInputError);
     expect((error as Error).message).toMatch(
-      /^Nothing was changed: Altegio saves a group event appointment only with exactly one service\./
+      /^HTTP 400\. Nothing was changed: Altegio saves a group event appointment only with exactly one service\./
     );
   });
 

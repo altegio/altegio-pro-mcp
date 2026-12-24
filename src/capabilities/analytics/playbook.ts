@@ -41,26 +41,26 @@ export const METRIC_RELATIONSHIPS: readonly MetricRelationship[] = [
   {
     title: 'Revenue splits into what was sold',
     identity:
-      'revenue_total = revenue_services + revenue_products + revenue_memberships + revenue_gift_cards + client_account_top_ups',
+      'revenue_total = revenue_services + revenue_products + client_account_top_ups  (memberships and gift cards sold are inside revenue_products; revenue_services also holds auto-paid appointments not marked arrived, which revenue_total leaves out)',
     use: 'A revenue change with a flat average check is usually a mix change. Run analytics_get_service_profitability (or analytics_get_service_mix_trend for month-by-month delivered value) and analytics_get_product_sales to see which line moved, and watch average_services_check next to average_check so product sales do not disguise a drop in service spend.',
   },
   {
     title: 'Appointments are not visits',
     identity:
-      'appointments_total = visits (arrived) + no_show + cancelled + waiting  ·  attendance_rate_percent = visits_count / appointments_with_client_count × 100',
-    use: 'Only arrived appointments become revenue. A healthy appointment count with weak revenue points at the attendance gap: check the no_show and cancelled shares in analytics_get_appointments_breakdown by visit_status before blaming price or traffic.',
+      'appointments_total = completed (arrived) + pending (waiting, confirmed) + cancelled (deleted appointments and no-shows)  ·  attendance_rate_percent = visits_count / appointments_with_client_count × 100',
+    use: 'Only arrived appointments become revenue. A healthy appointment count with weak revenue points at the attendance gap: check cancelled_count in analytics_get_overview and the no_show share in analytics_get_appointments_breakdown by visit_status, which leaves deleted appointments out, before blaming price or traffic.',
   },
   {
     title: 'Occupancy is booked time over scheduled time',
     identity:
       'occupancy_percent = booked_hours / scheduled_hours × 100  ·  idle_hours = scheduled_hours − booked_hours',
-    use: 'Low occupancy on a full schedule is a demand problem (fill it with marketing, online booking, promotions). Zero occupancy with no schedule is a data problem, not idleness — a team member with no work schedule contributes no scheduled time at all. Always read occupancy next to scheduled_hours.',
+    use: 'Low occupancy on a full schedule is a demand problem (fill it with marketing, online booking, promotions). Zero occupancy with no schedule is a data problem, not idleness — a team member with no work schedule contributes no scheduled time at all. Always read occupancy next to scheduled_hours. Each tool fills booked_hours by its own rule: analytics_get_overview counts arrived time only, analytics_get_team_member_occupancy and analytics_get_team_workload count every visit status; compare occupancy only within one tool.',
   },
   {
     title: 'Active clients split into new and returning',
     identity:
       'clients_active = new_clients_count + returning_clients_count  ·  new_clients_share_percent = new_clients_count / clients_active × 100',
-    use: 'Growth from new clients and growth from returning clients need opposite actions. A high new share with flat revenue means poor retention — cross-check analytics_get_client_retention by team member. lost_clients is measured against the whole client base, not against active clients, so it moves slowly.',
+    use: 'Growth from new clients and growth from returning clients need opposite actions. A high new share with flat revenue means poor retention — cross-check analytics_get_client_retention by team member. lost_clients is measured against the whole client base, not against active clients, so it moves slowly; it counts the clients who crossed the lost-client threshold during the period.',
   },
   {
     title: 'The front desk drives next period’s returning clients',
@@ -71,8 +71,8 @@ export const METRIC_RELATIONSHIPS: readonly MetricRelationship[] = [
   {
     title: 'Money taken splits from money earned',
     identity:
-      'takings_by_account (cash vs non-cash, per account) + write_offs (discounts, bonuses, memberships, gift cards) reconcile the day-end report against revenue_total',
-    use: 'Revenue can be booked without cash arriving: discounts and loyalty write-offs, memberships and gift cards redeemed, or top-ups spent later. When "we sold a lot but the till is light", read analytics_get_day_end_report — takings_by_account is real money in, write_offs is value given away.',
+      'takings_by_account (cash vs non-cash, per account, by payment date) and write_offs (discounts, loyalty points, loyalty-program discounts, gift cards) do not add up to revenue_total',
+    use: 'revenue_total is already net of discounts and of loyalty, gift-card, membership and client-account settlements, so they do not explain a light till; it runs ahead of takings when arrived visits are unpaid or paid on another day. When "we sold a lot but the till is light", read analytics_get_day_end_report — takings_by_account is real money in by payment date, write_offs is value settled without money and already left out of revenue_total. Membership settlements and client-account payments are in neither list, and revenue_total counts services by appointment date, products by sale date and top-ups by payment date, so the gap is explained item by item, not as a balance.',
   },
 ] as const;
 
@@ -95,7 +95,7 @@ export const DIAGNOSTIC_PLAYS: readonly DiagnosticPlay[] = [
     steps: [
       'analytics_get_overview — read revenue_total, average_check and clients_active together, each against the previous period, to split the drop into traffic versus spend.',
       'analytics_get_daily_series with metric=revenue — was it one bad week or a steady decline? Name the worst days.',
-      'analytics_get_appointments_breakdown by visit_status — did the no_show or cancelled share rise and eat the revenue that was booked?',
+      'analytics_get_appointments_breakdown by visit_status — did the no_show share rise and eat the revenue that was booked? Cancelled (deleted) appointments are not in this breakdown: cancelled_count of analytics_get_overview holds them together with no-shows, and analytics_get_revenue_leakage counts them on their own.',
       'analytics_get_team_member_service_matrix — identify the exact team-member × service cells that moved revenue and contribution; exclude cells below the requested minimum sample.',
     ],
     read: 'Attribute the change to one of: fewer clients (traffic), lower average check (spend), a worse attendance rate (leakage), or a shift in service mix. Report the absolute money next to the percentage — a 5% fall on the main service line matters more than a 40% fall on a tiny one.',
@@ -121,7 +121,7 @@ export const DIAGNOSTIC_PLAYS: readonly DiagnosticPlay[] = [
   {
     symptom: 'High no-show or cancellation rate',
     steps: [
-      'analytics_get_appointments_breakdown by visit_status — the no_show and cancelled shares of all appointments.',
+      'analytics_get_appointments_breakdown by visit_status — the no_show share of non-deleted appointments; cancelled (deleted) appointments are in cancelled_count of analytics_get_overview, together with no-shows.',
       'analytics_get_daily_series with metric=occupancy — occupancy_no_show_percent shows how much scheduled time the no-shows burn.',
       'analytics_get_receptionist_performance — rebooked_after_no_show, whether the front desk wins those clients back.',
     ],
@@ -331,11 +331,11 @@ export const SLICING_NOTES: readonly SlicingNote[] = [
   },
   {
     dimension: 'Comparison',
-    how: 'Results that carry previous_period — analytics_get_overview (previous values and change_percent), the daily series, the appointments breakdown, occupancy, receptionist performance, loyalty-program results and the day-end report — already compare with the period of equal length immediately before: a 7-day period compares with the 7 days before, never the same week last year. Rankings and tables without previous_period (client, product and team-member sales, service profitability, capacity) cover their own period only; compare them with a second call for the base period. For a year-on-year or seasonal comparison, call the tool twice with explicit date_from/date_to (this year and last year) and compare the results yourself.',
+    how: 'Results that carry previous_period — analytics_get_overview, the daily series, the appointments breakdown, team-member occupancy, receptionist performance, loyalty-program results and the day-end report — name the period of equal length immediately before: a 7-day period compares with the 7 days before, never the same week last year. Only analytics_get_overview (previous values and change_percent) and receptionist performance return that period’s values; the others return only its dates, so compare them with a second call for those dates. Rankings and tables without previous_period (client, product and team-member sales, service profitability, capacity) cover their own period only; compare them with a second call for the base period. For a year-on-year or seasonal comparison, call the tool twice with explicit date_from/date_to (this year and last year) and compare the results yourself.',
   },
   {
     dimension: 'Team member',
-    how: 'team_member_id narrows most tools to one person; position_id narrows to everyone holding a position (every stylist, say). analytics_get_team_member_occupancy takes up to ten ids at once.',
+    how: 'team_member_id narrows most tools to one person; position_id narrows to everyone holding a position (every stylist, say), except the daily series and analytics_get_appointments_breakdown, which ignore it. analytics_get_team_member_occupancy takes up to ten ids at once.',
   },
   {
     dimension: 'Receptionist / creator',

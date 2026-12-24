@@ -240,6 +240,10 @@ describe('Onboarding Handlers', () => {
       expect(text).toContain('never choose for them');
       // Names come from the owner's file and are not echoed.
       expect(text).not.toContain('Bob');
+      const { next_step } = result.structuredContent as { next_step: string };
+      expect(next_step).toContain('for rows 2, 3; never choose them yourself');
+      expect(next_step).toContain('onboarding_add_team_members_batch again');
+      expect(next_step).not.toContain('Bob');
       expect(mockClient.createStaff).not.toHaveBeenCalled();
       const state = await stateManager.load(123);
       expect(state?.checkpoints.staff).toBeUndefined();
@@ -424,6 +428,79 @@ describe('Onboarding Handlers', () => {
 
       expect(result.content[0]?.text).toContain('2 clients imported');
       expect(mockClient.createClient).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('without an onboarding session (regression: clients were created first)', () => {
+    it('refuses every batch before anything is written and names the next step', async () => {
+      mockClient.createStaff = jest.fn();
+      mockClient.createService = jest.fn();
+      mockClient.setSchedule = jest.fn();
+      const calls: Array<[string, Promise<ToolResult>]> = [
+        [
+          'import clients',
+          handlers.importClients({
+            location_id: 1400991,
+            clients_csv: 'name,phone\nJohn,+10000000001',
+          }),
+        ],
+        [
+          'add team members',
+          handlers.addStaffBatch({
+            location_id: 1400991,
+            team_members: [
+              {
+                name: 'Ann',
+                specialization: 'Barber',
+                has_paid_seat: true,
+                has_schedule_access: true,
+              },
+            ],
+          }),
+        ],
+        [
+          'add services',
+          handlers.addServicesBatch({
+            location_id: 1400991,
+            services: [
+              {
+                title: 'Cut',
+                price_min: 10,
+                duration_seconds: 1800,
+                category_id: 10,
+              },
+            ],
+          }),
+        ],
+        [
+          'set schedules',
+          handlers.setSchedules({
+            location_id: 1400991,
+            schedules: [
+              {
+                team_member_id: 1,
+                dates: ['2026-12-01'],
+                slots: [{ from: '10:00', to: '18:00' }],
+              },
+            ],
+          }),
+        ],
+      ];
+      for (const [what, call] of calls) {
+        const result = await call;
+        expect({ what, isError: result.isError }).toEqual({
+          what,
+          isError: true,
+        });
+        expect(result.content[0]?.text).toContain(
+          'Nothing was changed: there is no onboarding session for location 1400991. Call onboarding_start'
+        );
+      }
+      expect(mockClient.createClient).not.toHaveBeenCalled();
+      expect(mockClient.createStaff).not.toHaveBeenCalled();
+      expect(mockClient.createService).not.toHaveBeenCalled();
+      expect(mockClient.setSchedule).not.toHaveBeenCalled();
+      expect(await stateManager.load(1400991)).toBeNull();
     });
   });
 
@@ -786,6 +863,9 @@ describe('Onboarding Handlers', () => {
       expect(result.structuredContent).toEqual({
         location_id: 123,
         phase: 'init',
+        next_step: expect.stringContaining(
+          'onboarding_add_positions with location_id=123'
+        ),
         completed: false,
         started_at: expect.any(String),
         updated_at: expect.any(String),
@@ -849,6 +929,9 @@ describe('Onboarding Handlers', () => {
       expect(result.structuredContent).toEqual({
         location_id: 123,
         phase: 'categories',
+        next_step: expect.stringContaining(
+          'onboarding_add_categories with location_id=123'
+        ),
         created: 2,
         failed: 0,
         created_ids: [7, 8],
@@ -895,6 +978,9 @@ describe('Onboarding Handlers', () => {
       expect(result.structuredContent).toEqual({
         location_id: 123,
         phase: 'clients',
+        next_step: expect.stringContaining(
+          'onboarding_import_clients with location_id=123'
+        ),
         created: 2,
         failed: 0,
         created_ids: [1, 2],
@@ -935,6 +1021,8 @@ describe('Onboarding Handlers', () => {
       expect(result.isError).toBeUndefined();
       expect(result.structuredContent).toMatchObject({
         phase: 'complete',
+        next_step:
+          '1 row(s) failed and were not created (see errors). Correct them and submit only those rows again with the tool you just called.',
         created: 1,
         failed: 1,
         created_ids: [100],
@@ -988,6 +1076,7 @@ describe('Onboarding Handlers', () => {
           total: 0,
           fields: [],
           preview: [],
+          next_step: expect.stringContaining('onboarding_preview_data'),
         });
       }
     );
@@ -1002,6 +1091,9 @@ describe('Onboarding Handlers', () => {
         total: 2,
         fields: ['name'],
         preview: [{ name: 'Alice' }, { value: 7 }],
+        next_step: expect.stringMatching(
+          /has_paid_seat.*has_schedule_access.*onboarding_add_team_members_batch/
+        ),
       });
       expect(result.content[0]?.text).toContain('row 2: value: 7');
     });

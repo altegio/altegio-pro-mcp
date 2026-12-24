@@ -41,6 +41,8 @@ PATH from your terminal. Make the credential directory private to your OS user.
 Restart the host. It should list `auth_login` and `locations_list`, and the
 `onboarding_walkthrough` prompt. Authenticate through the local `auth_login`
 tool or supply `ALTEGIO_USER_TOKEN` through the host's protected environment.
+The tools of API v3, `locations_list` among them, take an `ag_at_…` token only:
+after `auth_login`, give the assistant your `location_id` yourself.
 The complete tool inventory is generated in
 [tool-surface.md](docs/architecture/tool-surface.md); named HTTP views differ
 from stdio.

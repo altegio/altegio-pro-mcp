@@ -6,6 +6,263 @@ is declared stable.
 
 ## [Unreleased]
 
+### Fixed — refusals after the move to API v3 say what helps
+
+- A deletion or another confirmed change in a location or chain the consent
+  covers without the permission it needs is refused before anyone is asked to
+  confirm it. Until now the person confirmed and the call failed after that:
+  the check before the prompt knew only what the whole consent grants.
+- `team_members_list` refused by Altegio for a missing right says that a retry
+  gives the same answer and which right it is: API v3 reads team members only
+  for a user who may open the team member settings of the location. API v1
+  listed them without it, and agents retried the refusal in a loop.
+- A consent that covers no location no longer asks the user to choose a
+  location when signing in: the Altegio consent screen has no such choice and
+  grants every location where the user has the rights asked for.
+
+### Fixed — `appointments_find_free_slots` works again over Altegio OAuth
+
+- Since 2026-12-09 Altegio grants `availability:read` to no connection, so the
+  tool refused every call for a missing permission and told the user to
+  reconnect with a permission no one can get. It now needs `appointments:read`,
+  the journal read the consent grants: the tool reads the services and the
+  team member's journal cells through API v1, the same data the journal shows.
+- No tool needs a scope Altegio does not issue yet; a test holds that.
+
+### Added — the plugin a connection belongs to, in the logs
+
+- A request that carries the header `X-Altegio-Plugin` gets a `plugin` field in
+  the `request` line of `initialize` and in every `tool_call` and
+  `agent_feedback` line, next to `client_name` and `client_version`. The Altegio
+  agent plugins send the header with their own name, so the logs tell a
+  connection of a plugin from one added by hand. The value is reduced to
+  `[A-Za-z0-9._-]`, at most 64 characters, like the other client tokens.
+
+### Changed — `locations_list` works through API v3 (breaking)
+
+`locations_list` reads the locations of the Altegio consent this connection was
+given, and nothing else. It needs the same sign-in as the tools below: an older
+user token, such as the one `auth_login` stores in local stdio, is refused
+before anything is sent. After a password login, ask the user for the
+`location_id`.
+
+- **The list** returns `id`, `name` and `main_chain_id` of each location, still
+  by page, now with an exact `total`. `name` replaces `title`. `address` and
+  `phone` are no longer in the list.
+- **`location_id`** is new: it reads one location with its `address`, `phones`,
+  `site`, `description`, `coordinates`, `timezone`, `currency`, `country_code`,
+  `city_id` and `business_type_id`. A long description is cut, and the answer
+  says not to write it back. The hosted server refuses a location outside the
+  consent before anything is sent.
+- **`managed_only`** is retired, along with `my` of the former
+  `list_locations`: the list never goes beyond the consent. `managed_only: true`
+  and `my: 1` from a cached tool list are still accepted and change nothing; any
+  other value is refused with a hint.
+- A connection whose consent covers no location is told to reconnect and choose
+  at least one, instead of getting an empty list.
+- A `locations_update` whose answer was lost now points to `locations_list` with
+  `location_id`: the list alone does not show what to check. A financial
+  transaction stopped by an unknown time zone says to check it in Altegio.
+
+### Changed — services work through API v3 (breaking)
+
+`services_list`, `services_create`, `services_update`, `services_delete` and
+`services_unlink_team_member` use API v3 and nothing else. What the section
+below says about sign-in and about who sees what applies to them too.
+
+- **Names.** `name` replaces `title`. `online_booking_name` and
+  `online_booking_description` are what clients see; the latter replaces
+  `comment`. `online_booking_enabled` replaces `active`. The former arguments
+  are refused with the replacement named, under the former tool names too.
+- **Removed.** `discount` and `prepaid` are no longer arguments or fields:
+  change them in the service settings in Altegio.
+- **Prices** stay in the currency of the location (`500` is 500 EUR or 500 JPY,
+  never cents) and now come with `currency`. `price_min` equal to `price_max` is
+  a fixed price, `null` in one of them is "from" or "up to", and `0` in both is
+  free. An amount the currency cannot carry is refused, and nothing is written
+  when the currency cannot be read.
+- `services_list` continues by `pagination.next_cursor`, returns
+  `team_member_ids` in the list, and takes `service_id` for one service with
+  each team member's own price and duration and the content of a package. The
+  Bill of Materials of a link is no longer returned.
+- `services_create` requires `duration_seconds` (in steps of 300) and
+  `price_min`, and needs `locations:read` besides `services:write`.
+- `services_update` sends only what was passed; `null` clears a price bound, the
+  online booking name or the description. After a rename it says when clients
+  still see another online booking name.
+- An update may now reach the team members of the service, and the answer says
+  so. A new `duration_seconds` becomes theirs when all of them had the same
+  duration; before, the tool sent their durations back unchanged. A new price of
+  a package rebuilds its links to team members from the services in it. A change
+  of `online_booking_enabled` switches online booking for every linked team
+  member.
+- `services_delete` says before the confirmation what keeps a service from being
+  deleted: its chain, or a membership with active auto-renewal.
+- `services_unlink_team_member` needs `team_members:write` instead of
+  `services:write`, and answers the same when there was no link.
+
+### Changed — ten write tools work through API v3 (breaking)
+
+`service_categories_create`, `service_categories_update`,
+`service_categories_delete`, `positions_create`, `positions_delete`,
+`schedules_create`, `schedules_update`, `schedules_delete`, `clients_delete` and
+`locations_update` call API v3 and nothing else. They need the same sign-in as
+the read tools below. A former argument name is refused with the new one named,
+and nothing is sent.
+
+- **Service categories** take `name` and `weight` instead of `title` and
+  `sort_weight`, and return `id`, `name`, `weight` and `chain_id`. A change sends
+  only the fields that differ. Renaming a category the chain manages is refused
+  before anyone is asked, and so is a change or a new category when the list of
+  categories cannot be read. Altegio deletes an empty category only: one that still
+  holds services, or that the chain manages, is refused, and the confirmation
+  says so.
+- **`positions_create`** takes `title` alone; set the description with
+  `positions_update`. **`positions_delete`** no longer lists the team members who
+  hold the position: Altegio refuses while a working one does. Deleting a
+  position that is gone is an error now, so `deleted` and `already_deleted` are
+  gone from the result.
+- **`schedules_create`** and **`schedules_update`** take `intervals` instead of
+  `slots`, for at most 100 dates, in steps of five minutes; intervals may not
+  touch. They return `team_member_id`, `dates` and `intervals`.
+- **`clients_delete`** no longer shows the phone of the client in its
+  confirmation. The confirmation says what Altegio really does: the card leaves
+  the client base, while the stored contacts, comments, appointments, visits and
+  files are kept, so personal data is not erased, and loyalty cards, memberships,
+  gift cards and client accounts stay linked to the phone number.
+- **`locations_update`** takes `name`, `site` and `coordinates` instead of
+  `title`, `website`, `coordinate_lat` and `coordinate_lon`; phones need `+` and
+  the country code. `null` clears the description, address, coordinates or site.
+  Country, city by name, postal code, business type and tagline are no longer
+  changed here. The result has `name` and `city_id` instead of `title` and
+  `city`. Fields are compared with Altegio's answer to the update, not with a
+  second read, which could still show the old values: `verification_source` is
+  always `update_response`, and `verification_error` is gone.
+
+### Changed — six read tools work through API v3 (breaking)
+
+`resources_list`, `positions_list`, `service_categories_list`,
+`team_members_list`, `schedules_get` and `clients_lookup` read API v3 and
+nothing else: there is no fallback to V1 or V2.
+
+- **Who sees what.** API v3 serves only locations with an active licence, and
+  it checks rights of the signed-in user that V1 did not. A refusal says which
+  of the two it is.
+- **Sign-in.** API v3 takes an Altegio OAuth access token (`ag_at_…`) only.
+  With an older user token, such as the one `auth_login` stores in local stdio,
+  these six tools are refused before anything is sent, and the refusal says how
+  to sign in. All other tools work as before.
+- **Paging.** The lists, and `clients_lookup`, continue by cursor: pass
+  `pagination.next_cursor` back as `cursor`. `pagination` no longer has a page
+  number or an exact total. `page: 1` is still accepted; any other page is
+  refused with the replacement named.
+- `team_members_list` lists working team members only and takes
+  `team_member_id` to read one, dismissed too. `online_booking_enabled`
+  replaces `hidden_from_online_booking` (the opposite meaning),
+  `dismissal_date` replaces `dismissed`, and `is_schedulable` is new. `rating`
+  and `position_title` are gone; titles come from `positions_list`.
+- `service_categories_list` returns `name`, `weight` and `chain_id` instead of
+  `title`. `category_id` is retired: it never filtered anything.
+- `positions_list` no longer returns `description`.
+- `resources_list` adds the `instances` of each resource with their ids, at
+  most 50 of them, and `instances_count`.
+- `schedules_get` returns `intervals` per day instead of `slots` and
+  `is_working`; an empty list is a day off. A request covers at most 92 days
+  and continues from `pagination.next_date_from`. Days Altegio leaves out are
+  listed in `not_shown` instead of passing for days off.
+- `clients_lookup` matches the name, surname and patronymic, each on its own,
+  and returns them apart. It searches this location only: walk-ins who are not
+  in its client base and clients of other locations of the chain are no longer
+  found. The phone is returned only with `include_contacts`, then with
+  `redacted_fields` naming what the signed-in user may not see.
+
+A write that Altegio did not confirm names one of these tools to check with only
+when the connection can use it.
+
+`ALTEGIO_API_V3_BASE` sets the API v3 address; by default it is the host of
+`ALTEGIO_API_BASE` plus `/api/v3`.
+
+### Changed — errors carry Altegio's answer, and say when a write may be saved
+
+- Every failed result carries `structuredContent.error`: `source`,
+  `http_status`, `code`, `detail`, field `errors`, `request_id` and
+  `retry_after`. The text starts with the HTTP status and quotes Altegio's own
+  message as data, also after a 401 and a 5xx, where it used to be dropped. A
+  refusal of this server has `source: "server"` and a `null` status.
+- A write Altegio did not confirm — a timeout, a dropped connection, a 5xx, or
+  a success answer that is empty, unreadable or lacks the created object, or a
+  saved step followed by a failed one in the same call — is
+  reported with `error.outcome: "unknown"`. Text and `next_step` say to read the
+  current state before repeating the call, instead of "retry in a moment".
+  Fourteen write tools name the tool to check with. Onboarding keeps its own
+  instruction to stop and reconcile.
+- Results that looked like a success are errors now: `team_members_link_services`
+  when at least one service was not linked, and `auth_login` when Altegio
+  refused the login. `auth_login` no longer returns the string `error`; read
+  `structuredContent.error.detail`.
+- `products_create`, `inventory_update_document` and
+  `team_members_link_services` list a step that may have been saved as
+  `Not confirmed`, apart from the steps Altegio refused.
+- A response that is not JSON, such as a proxy's page, is no longer quoted as
+  Altegio's message. Onboarding logs only the class and the status of an error.
+
+### Changed — operation catalog rebuilt from the current API reference
+
+- The operation catalog is rebuilt from the API reference at `164a7b3e`. It now
+  marks 57 V3 operations as `available`. `api_call_operation` still calls V1 and
+  V2 reads only, and its refusal of a V3 read now says whether the API already
+  serves it. `api_search_operations` with `include_preview` marks V3 operations
+  as not callable (`callable_by_executor: false`).
+- `api_call_operation` with `list_services` and `title` filters by it: the call
+  takes the V1 route that documents the filter. It used to be forwarded to V2,
+  which does not document it.
+- Product and service operations describe the new `atg_code` and `nace_code`
+  fields, and `create_location_service` is documented.
+
+### Added — edit a client card (`clients_update`)
+
+- `clients_update` changes one client card: name, surname, patronymic, phone,
+  email, gender, loyalty importance, personal discount, loyalty card, birthday,
+  card note, SMS flags, tags (the whole set, or additions and removals) and
+  custom fields by API key. Only the fields passed change. The tool sends the
+  stored name and phone the V1 edit insists on, and never sends tags unless
+  asked, because the edit replaces the whole tag set.
+- The V1 edit answers success for changes it drops: surname, patronymic and
+  card-note changes without the matching rights, phone and email changes by a
+  user who may not see client phones, tag ids of another location, and every
+  custom field of a call when one key or value is invalid. The tool reads the
+  card back and lists each field as confirmed or not, with the likely reason;
+  a call that stored nothing is an error result. No stored value is echoed.
+- Requires `clients:write`. Listed on `/mcp/full` and `/mcp/ops`, reached
+  through `tools_call_write` on `/mcp` and `/mcp/compact`, withheld from
+  `/mcp/readonly`. `api_describe_operation` for `update_client` now names the
+  tool, and `update_client` called as a tool name is answered with it.
+- Not editable here: the additional phone and the online-booking ban (the card
+  read does not return them, so a change could not be confirmed), and lifetime
+  spend, client-account balance, national id and consent flags.
+
+### Added — analytics results say what their numbers count (#230)
+
+- Every successful result of an analytics tool that has entries in the metric
+  registry carries `structuredContent.counting_rules`: for each metric, the
+  path of the number in the result and one sentence on what it includes and
+  leaves out. A model can state the rule with the number without reading the
+  glossary resource.
+- The `outputSchema` of those tools declares the field. Error results,
+  confirmation requests and tools without registry entries are unchanged, and
+  `tools/list` still omits output schemas.
+
+### Added — every tool result names its next step (#217)
+
+- Every tool result, including refusals and errors, carries
+  `structuredContent.next_step`: the follow-up tool with its arguments, the
+  recovery for a refused call, or `null` when nothing follows. Hosts that pass
+  only `structuredContent` to the model, such as Claude Code, no longer drop
+  this guidance from the text block.
+- Every tool definition's `outputSchema` requires `next_step`, and tests check
+  real results against it. `tools/list` still omits output schemas, so hosts
+  see only the added field.
+
 ### Changed — runtime, HTTP admission and onboarding integrity
 
 - Supported runtimes are Node 26.13.0 and 24.22.2 or later patches in those
@@ -147,6 +404,16 @@ is declared stable.
   service. zod 4.6 no longer fills a schema's internal bounds when it is
   defined, so the first-page size cap now reads the ceiling through
   `maxValue`, and serves it only when the schema accepts it.
+
+### Fixed — the container image owns its onboarding state directory
+
+- **The image creates `~/.altegio-mcp/onboarding`, owned by `nodejs`**, so a
+  hosted deployment can keep onboarding sessions on a volume across
+  redeploys. Until now each redeploy deleted the sessions in progress, and the
+  next step answered that there was no onboarding session. Docker gives a new
+  volume the owner of the directory it is mounted on, and without that
+  directory in the image both the volume and `~/.altegio-mcp` came up owned by
+  root, refusing every write.
 
 ### Fixed — a service category change reads the category as it is now
 

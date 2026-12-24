@@ -93,7 +93,7 @@ class LiveReporter {
     const table = this.rows
       .map(
         (r) =>
-          `| ${MARK[r.status] ?? '?'} | ${r.file} | ${r.name.replace(/\|/g, '\\|')} |`
+          `| ${MARK[r.status] ?? '?'} | ${r.file.replace(/[\\|]/g, '\\$&')} | ${r.name.replace(/[\\|]/g, '\\$&')} |`
       )
       .join('\n');
     fs.appendFileSync(

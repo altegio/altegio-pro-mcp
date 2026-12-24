@@ -14,6 +14,7 @@
  * otherwise move the stock twice. Each write hands the port the confirmed
  * call's idempotency key (`../../api/write-options.ts`).
  */
+import { withFailure } from '../../api/failure.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type {
   BillOfMaterials,
@@ -236,6 +237,12 @@ function productUntrusted(rows: readonly ProductRow[]): UntrustedField[] {
 
 /** The stock reads of one page: one product read per product, eight at a time. */
 const PRODUCT_READ_CONCURRENCY = 8;
+/**
+ * Most products one page reads stock for. Stock costs one read per product,
+ * and a caller's upstream requests are rate limited, so a larger page waited
+ * in the queue until it timed out; the next page continues instead.
+ */
+export const STOCK_PAGE_MAX = 20;
 
 export async function searchProducts(
   client: AltegioClient,
@@ -258,7 +265,17 @@ export async function searchProducts(
       'query needs at least two characters of a product name, article number or barcode.'
     );
   }
-  const page = { page: input.page, page_size: input.page_size };
+  // With stock, a page is at most STOCK_PAGE_MAX products. The page number is
+  // moved to the smaller pages so the page starts where the one asked for
+  // would have (or just before it): nothing is skipped.
+  const pageSize = input.include_stock
+    ? Math.min(input.page_size, STOCK_PAGE_MAX)
+    : input.page_size;
+  const lowered = pageSize < input.page_size;
+  const pageNumber = lowered
+    ? Math.floor(((input.page - 1) * input.page_size) / pageSize) + 1
+    : input.page;
+  const page = { page: pageNumber, page_size: pageSize };
   const found = query
     ? await products.searchProducts(input.location_id, query, page)
     : await products.listProducts(input.location_id, {
@@ -289,7 +306,7 @@ export async function searchProducts(
   );
 
   return renderPage({
-    input,
+    input: { ...input, ...page },
     items: rows,
     render: ({ items, pagination }) => {
       const what = query
@@ -302,6 +319,10 @@ export async function searchProducts(
         ...items.map(productLine),
       ];
       if (items.length === 0) lines.push('No products match.');
+      if (lowered)
+        lines.push(
+          `With stock a page holds at most ${STOCK_PAGE_MAX} products, so this is page ${pageNumber} of ${STOCK_PAGE_MAX} (it holds where page ${input.page} of ${input.page_size} starts); continue with next_page and page_size ${STOCK_PAGE_MAX}. include_stock=false pages up to ${input.page_size}.`
+        );
       if (pagination.has_more)
         lines.push(
           `More may follow: request page ${pagination.next_page} with page_size ${pagination.page_size}.`
@@ -869,7 +890,8 @@ export async function describeOperation(
   } catch (error) {
     if (error instanceof InventoryInputError)
       throw new ConfirmationRefusal(
-        error.message.replace(/^Nothing was recorded: /, '')
+        error.message.replace(/^Nothing was recorded: /, ''),
+        { cause: error }
       );
     throw error;
   }
@@ -911,6 +933,11 @@ export async function createOperation(
   const text = [
     `Recorded ${documentLine(created.document)} with ${lines.length} line(s), total ${money(sum, plan.currency)}:`,
     ...lines.map(movementLine),
+    ...(input.kind === 'sale'
+      ? []
+      : [
+          `Team member ${input.team_member_id} is not stored on ${KIND_LABEL[input.kind]} lines: Altegio keeps a team member on sale lines only, and records the user who created the document.`,
+        ]),
     input.kind === 'sale' || input.kind === 'receipt'
       ? 'No payment was recorded with it. To undo the operation, delete the document with inventory_delete_document.'
       : 'To undo the operation, delete the document with inventory_delete_document.',
@@ -937,6 +964,7 @@ export async function createOperation(
       document: created.document,
       lines,
       total: sum,
+      team_member_stored: input.kind === 'sale',
     },
   };
 }
@@ -948,15 +976,47 @@ export async function describeDocument(
   client: AltegioClient,
   input: { location_id: number; document_id: number }
 ): Promise<string> {
-  const d = await inventoryApi(client).getDocument(
-    input.location_id,
-    input.document_id
-  );
+  const d = await deletableDocument(client, input);
   return `${documentLine(d)} at location ${input.location_id}`;
 }
 
 /** Most lines one document read lists; a document holds far fewer. */
 const DOCUMENT_LINES_MAX = 100;
+
+/**
+ * The document to delete. Altegio finds only live inventory operation
+ * documents here, while the line listing also shows lines of other documents
+ * (a stocktaking, a visit's product sale, an appointment's consumables) and
+ * lines it kept from a deleted document. When the listing still shows lines
+ * for an id the document read does not find, say so rather than answer a bare
+ * "not found" for an id the listing itself gave.
+ */
+async function deletableDocument(
+  client: AltegioClient,
+  input: { location_id: number; document_id: number }
+): Promise<InventoryDocument> {
+  try {
+    return await inventoryApi(client).getDocument(
+      input.location_id,
+      input.document_id
+    );
+  } catch (error) {
+    if (!(error instanceof InventoryNotFoundError)) throw error;
+    const listed = await documentLines(
+      client,
+      input.location_id,
+      input.document_id
+    ).catch(() => [] as InventoryMovement[]);
+    if (listed.length === 0) throw error;
+    const ids = listed.map((m) => m.id).join(', ');
+    const explained = new InventoryNotFoundError(
+      `Nothing was deleted: Altegio finds no inventory operation document ${input.document_id} at location ${input.location_id}, although inventory_list_operations still lists ${listed.length} line(s) for it (${ids}). ` +
+        'Such lines belong to a document this tool cannot delete — a stocktaking (inventory count), a product sale on a visit or an appointment’s consumables — or were kept by Altegio from a document already deleted. ' +
+        'Check the document in the Altegio app; inventory_delete_document deletes only documents recorded as a product sale, receipt or write-off.'
+    );
+    throw error.failure ? withFailure(explained, error.failure) : explained;
+  }
+}
 
 async function documentLines(
   client: AltegioClient,
@@ -977,13 +1037,10 @@ export async function describeDocumentLines(
   input: { location_id: number; document_id: number }
 ): Promise<string> {
   try {
-    await inventoryApi(client).getDocument(
-      input.location_id,
-      input.document_id
-    );
+    await deletableDocument(client, input);
   } catch (error) {
     if (error instanceof InventoryNotFoundError)
-      throw new ConfirmationRefusal(error.message);
+      throw new ConfirmationRefusal(error.message, { cause: error });
     throw error;
   }
   const [lines, currency] = await Promise.all([
@@ -1006,7 +1063,7 @@ export async function deleteDocument(
   confirmation?: ConfirmedCall
 ): Promise<InventoryResult> {
   const api = inventoryApi(client);
-  const document = await api.getDocument(input.location_id, input.document_id);
+  const document = await deletableDocument(client, input);
   const [lines, currency] = await Promise.all([
     documentLines(client, input.location_id, input.document_id),
     locationCurrency(client, input.location_id),

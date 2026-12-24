@@ -186,6 +186,7 @@ describe('tools/list per facet', () => {
       'clients_list_profiles',
       'clients_lookup',
       'clients_search',
+      'clients_update',
       'clients_upload_file',
       'events_book_clients',
       'events_create',
@@ -231,6 +232,27 @@ describe('tools/list per facet', () => {
     );
     await client.close();
   });
+});
+
+it('names the exact retry route and invalid argument for a dispatched call', async () => {
+  const client = await connect();
+  try {
+    const result = await client.callTool({
+      name: 'tools_call_read',
+      arguments: {
+        tool: 'memberships_list_chains',
+        arguments: { location_id: -1 },
+      },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      next_step: expect.stringMatching(
+        /location_id.*Call tools_call_read with tool="memberships_list_chains".*arguments/
+      ),
+    });
+  } finally {
+    await client.close();
+  }
 });
 
 /**
@@ -933,6 +955,9 @@ describe('names on a view', () => {
     expect(result.structuredContent).toMatchObject({
       curated_tool: 'memberships_create_type',
       curated_tool_served: false,
+      next_step: expect.stringContaining(
+        'Connect to https://mcp.alteg.io/pro/marketing and call memberships_create_type'
+      ),
       curated_tool_addresses: [
         'https://mcp.alteg.io/pro/marketing',
         'https://mcp.alteg.io/pro',
@@ -955,6 +980,9 @@ describe('names on a view', () => {
         items: { operationId: string; tool?: string; tool_served?: boolean }[];
       }
     ).items;
+    expect(result.structuredContent).toMatchObject({
+      next_step: expect.stringMatching(/api_describe_operation.*operation_id/),
+    });
     expect(
       items.find(
         (item) => item.operationId === 'chain_loyalty_membership_types_create'

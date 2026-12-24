@@ -21,7 +21,9 @@ import {
   unitsRoute,
   type Call,
   type Route,
+  overTransport,
 } from './fixtures.js';
+import { unknownWriteCount } from '../../../utils/tool-call-observation.js';
 
 const summaryOf = (text: string) => text.split('<<<UNTRUSTED')[0]!;
 
@@ -284,6 +286,93 @@ describe('updateDocument', () => {
     expect(writes(calls)).toEqual([]);
   });
 
+  describe('a document created in the Altegio app (header storage 0)', () => {
+    const appHeader = documentRoute({
+      storage_id: 0,
+      storage: [],
+      create_date: '0000-00-00 00:00:00',
+    });
+    const appLine = (overrides: Record<string, unknown> = {}) =>
+      lineRow({
+        storage_id: 3,
+        create_date: '2026-10-19 14:05:00',
+        ...overrides,
+      });
+
+    it('changes a line price without touching the header (regression)', async () => {
+      const calls: Call[] = [];
+      const client = fakeClient(
+        [
+          appHeader,
+          [
+            'PUT',
+            /^\/storage_operations\/goods_transactions\/1\/31$/,
+            200,
+            ok(appLine({ cost_per_unit: 130, cost: 1300 })),
+          ],
+          ...readRoutes([appLine()]),
+        ],
+        calls
+      );
+      const result = await updateDocument(client, {
+        location_id: 1,
+        document_id: 21,
+        lines: [{ line_id: 31, unit_price: 130 }],
+      });
+      expect(result.isError).toBeUndefined();
+      expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+        'PUT /storage_operations/goods_transactions/1/31',
+      ]);
+    });
+
+    it('stores a new comment with the inventory and date its lines share', async () => {
+      const calls: Call[] = [];
+      const client = fakeClient(
+        [
+          appHeader,
+          [
+            'PUT',
+            /^\/storage_operations\/documents\/1\/21$/,
+            200,
+            ok({ id: 21 }),
+          ],
+          ...readRoutes([appLine()]),
+        ],
+        calls
+      );
+      await updateDocument(client, {
+        location_id: 1,
+        document_id: 21,
+        comment: 'checked',
+      });
+      expect(writes(calls)[0]?.body).toEqual({
+        type_id: 3,
+        storage_id: 3,
+        create_date: '2026-10-19 14:05:00',
+        comment: 'checked',
+      });
+    });
+
+    it('refuses a header change when the lines span two inventories', async () => {
+      const calls: Call[] = [];
+      const client = fakeClient(
+        [
+          appHeader,
+          ...readRoutes([appLine(), appLine({ id: 32, storage_id: 4 })]),
+        ],
+        calls
+      );
+      await expect(
+        updateDocument(client, {
+          location_id: 1,
+          document_id: 21,
+          comment: 'checked',
+        })
+      ).rejects.toThrow(/reports no inventory, in its header or one shared/);
+      expect(writes(calls)).toEqual([]);
+    });
+  });
+
   it('reports a partial change as an error, naming what was done', async () => {
     const calls: Call[] = [];
     const client = fakeClient(
@@ -309,6 +398,125 @@ describe('updateDocument', () => {
     expect(result.text).toMatch(
       /changed in part: done header; not done line 31/
     );
+    expect(result.failure).toMatchObject({
+      source: 'altegio',
+      http_status: 422,
+      detail: 'Not enough stock',
+    });
+  });
+
+  it('tells a step Altegio did not confirm from one it refused', async () => {
+    const calls: Call[] = [];
+    const result = await overTransport(
+      [
+        writeRoutes[0]!,
+        [
+          'PUT',
+          /^\/storage_operations\/goods_transactions\/1\/31$/,
+          502,
+          { success: false, meta: { message: 'Bad gateway' } },
+        ],
+        ...readRoutes(twoLines),
+      ],
+      calls,
+      (client) =>
+        updateDocument(client, {
+          location_id: 1,
+          document_id: 21,
+          comment: 'invoice 7, corrected',
+          lines: [{ line_id: 31, quantity: 12 }],
+        })
+    );
+    expect(result.isError).toBe(true);
+    const [head] = result.text.split('<<<UNTRUSTED');
+    expect(head).toContain(
+      'Not confirmed: line 31 may have been saved. Check it before repeating.'
+    );
+    expect(head).not.toMatch(/not done|retry in a moment/i);
+    expect(result.structuredContent).toMatchObject({
+      done: ['header'],
+      failed: [
+        expect.stringMatching(/^line 31: .*may have been saved.*Bad gateway/),
+      ],
+    });
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2);
+  });
+
+  it('gives the answer to the unconfirmed step, not to a refusal before it', async () => {
+    const result = await overTransport(
+      [
+        [
+          'PUT',
+          /^\/storage_operations\/documents\/1\/21$/,
+          422,
+          { success: false, meta: { message: 'Closed period' } },
+        ],
+        [
+          'PUT',
+          /^\/storage_operations\/goods_transactions\/1\/31$/,
+          502,
+          { success: false, meta: { message: 'Bad gateway' } },
+        ],
+        ...readRoutes(twoLines),
+      ],
+      [],
+      (client) =>
+        updateDocument(client, {
+          location_id: 1,
+          document_id: 21,
+          comment: 'invoice 7, corrected',
+          lines: [{ line_id: 31, quantity: 12 }],
+        })
+    );
+    expect(result.failure).toMatchObject({
+      http_status: 502,
+      detail: 'Bad gateway',
+    });
+    expect(result.text).toMatch(
+      /HTTP 502\. Not confirmed: line 31 may have been saved\. .*"Bad gateway"/
+    );
+  });
+
+  it('leaves saved steps unconfirmed when the document cannot be read back', async () => {
+    let written = false;
+    const routes: Route[] = [
+      [
+        'PUT',
+        /^\/storage_operations\/documents\/1\/21$/,
+        200,
+        () => {
+          written = true;
+          return ok({ id: 21 });
+        },
+      ],
+      [
+        'PUT',
+        /^\/storage_operations\/goods_transactions\/1\/31$/,
+        422,
+        { success: false, meta: { message: 'Not enough stock' } },
+      ],
+      ...readRoutes(twoLines).map(([method, pattern, status, value]): Route => [
+        method,
+        pattern,
+        status,
+        (call: Call) => {
+          if (written) throw new TypeError('fetch failed');
+          return typeof value === 'function' ? value(call) : value;
+        },
+      ]),
+    ];
+    const unknown = await overTransport(routes, [], async (client) => {
+      await expect(
+        updateDocument(client, {
+          location_id: 1,
+          document_id: 21,
+          comment: 'invoice 7, corrected',
+          lines: [{ line_id: 31, quantity: 12 }],
+        })
+      ).rejects.toThrow();
+      return unknownWriteCount();
+    });
+    expect(unknown).toBe(1);
   });
 });
 

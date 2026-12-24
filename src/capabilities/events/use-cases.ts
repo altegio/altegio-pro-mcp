@@ -29,6 +29,7 @@ import type {
   EventSummary,
   RepeatMode,
 } from '../../api/events-api.js';
+import type { ApiFailure } from '../../api/failure.js';
 import { EventsInputError } from './errors.js';
 import {
   paginateCollection,
@@ -45,6 +46,8 @@ export interface EventsResult {
   text: string;
   structuredContent: unknown;
   isError?: boolean;
+  /** What Altegio answered, when the result is an error. */
+  failure?: ApiFailure;
 }
 
 function api(client: AltegioClient): EventsApi {
@@ -806,7 +809,9 @@ export async function bookClients(
       failed: result.failed,
       complete: result.failed.length === 0,
     },
-    ...(result.failed.length > 0 ? { isError: true } : {}),
+    ...(result.failed.length > 0
+      ? { isError: true, failure: result.failure }
+      : {}),
   };
 }
 

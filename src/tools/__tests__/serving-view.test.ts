@@ -25,6 +25,14 @@ describe('serving view', () => {
     );
   });
 
+  it('does not send a caller of an API v3 tool to the password login', () => {
+    // It gives the old sign-in, which the same tool then refuses.
+    const text = signInInstruction('resources_list');
+    expect(text).toContain('Authentication required');
+    expect(text).not.toContain('Call auth_login');
+    expect(text).toContain('auth_login gives the old sign-in');
+  });
+
   it('binds the view for the call only', async () => {
     const view = viewServing('x_list');
     await runOnView(view, async () => {

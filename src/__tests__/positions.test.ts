@@ -7,68 +7,6 @@ describe('AltegioClient Position Operations', () => {
     jest.clearAllMocks();
   });
 
-  describe('getPositions', () => {
-    it('should require user token', async () => {
-      const testDir = join(tmpdir(), `altegio-test-${Date.now()}`);
-      const client = new AltegioClient(
-        {
-          apiBase: 'https://api.altegio.com',
-          partnerToken: 'partner123',
-          userToken: undefined,
-        },
-        testDir
-      );
-
-      await expect(client.getPositions(123)).rejects.toThrow(
-        'Not authenticated'
-      );
-    });
-
-    it('reads the list and maps each position', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          data: [
-            {
-              type: 'position',
-              id: '1',
-              attributes: {
-                chain_id: 9,
-                title: 'Manager',
-                description: '',
-                salon_ids: [123],
-              },
-            },
-          ],
-          meta: [],
-        }),
-      });
-
-      const testDir = join(tmpdir(), `altegio-test-${Date.now()}`);
-      const client = new AltegioClient(
-        {
-          apiBase: 'https://api.alteg.io/api/v1',
-          partnerToken: 'partner123',
-          userToken: 'user456',
-        },
-        testDir
-      );
-
-      await expect(client.getPositions(123)).resolves.toEqual([
-        { id: 1, title: 'Manager', description: null },
-      ]);
-
-      expect(global.fetch).toHaveBeenCalledWith(
-        'https://api.alteg.io/api/v1/../v2/locations/123/positions',
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            Authorization: 'Bearer partner123, User user456',
-          }),
-        })
-      );
-    });
-  });
-
   describe('createPosition', () => {
     it('should require user token', async () => {
       const testDir = join(tmpdir(), `altegio-test-${Date.now()}`);

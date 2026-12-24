@@ -291,13 +291,15 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
 
   // --- Services and categories ---------------------------------------------
   services_list: 'services:read',
-  services_create: 'services:write',
+  // The price is written in the location's currency, read first.
+  services_create: ['services:write', 'locations:read'],
   services_update: 'services:write',
   services_delete: 'services:write',
   services_link_team_member: 'services:write',
   team_members_link_services: 'services:write',
   services_update_team_member_link: 'services:write',
-  services_unlink_team_member: 'services:write',
+  // API v3 writes the link from the team member's side.
+  services_unlink_team_member: 'team_members:write',
   service_categories_list: 'services:read',
   service_categories_delete: 'services:write',
   service_categories_create: 'services:write',
@@ -305,7 +307,15 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
 
   // --- Appointments ---------------------------------------------------------
   appointments_list: 'appointments:read',
-  appointments_find_free_slots: 'availability:read',
+  // Altegio does not issue `availability:read` yet: since 2026-12-09 it is in
+  // the backend's `Scope::UNAVAILABLE`, kept for the v3 availability routes,
+  // which serve only Altegio's own front end. The tool reads API v1 services
+  // and the team member's journal cells, so it asks for the journal read the
+  // consent grants. Do not switch back when Altegio starts issuing the scope:
+  // tokens granted before that keep their old scopes on refresh, and every one
+  // of them would be refused again. Move it together with the call to the v3
+  // availability routes, once connections carry the new scope.
+  appointments_find_free_slots: 'appointments:read',
   appointments_preview_attendance: 'appointments:read',
   appointments_apply_attendance: 'appointments:write',
   appointments_create: 'appointments:create',
@@ -452,6 +462,7 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
   clients_get_segment_report: 'clients:read',
   clients_list_profiles: 'clients:read',
   clients_get_card: 'clients:read',
+  clients_update: 'clients:write',
   clients_get_visit_history: 'clients:read',
   clients_lookup: 'clients:read',
   clients_delete: 'clients:write',
@@ -698,7 +709,8 @@ function formatGranted(granted: ReadonlySet<string>): string {
 export function scopeRefusalMessage(
   toolName: string,
   missing: readonly ToolScope[],
-  granted: ReadonlySet<string>
+  granted: ReadonlySet<string>,
+  noLocations = false
 ): string {
   const plural = missing.length === 1 ? '' : 's';
   return [
@@ -706,6 +718,13 @@ export function scopeRefusalMessage(
     ``,
     `Missing permission${plural}: ${missing.join(', ')}.`,
     `This connection currently has: ${formatGranted(granted)}.`,
+    ...(noLocations
+      ? [
+          `The Altegio consent of this connection covers no location: Altegio ` +
+            `grants the locations where the person who signs in has the ` +
+            `rights it asks for, so they need rights in at least one location.`,
+        ]
+      : []),
     ``,
     `Do not retry — the answer will not change within this session, and this ` +
       `server cannot ask for a wider token. To get the operation done, the ` +
@@ -750,6 +769,8 @@ export function checkToolScopes(options: {
   readonly required: readonly ToolScope[];
   /** Granted scopes, or `undefined` when the caller declared none. */
   readonly granted: ReadonlySet<string> | undefined;
+  /** The Altegio consent names no location, so it has no location scope. */
+  readonly consentHasNoLocation?: boolean;
 }): ToolResult | undefined {
   const { toolName, required, granted } = options;
   if (granted === undefined || required.length === 0) return undefined;
@@ -764,14 +785,21 @@ export function checkToolScopes(options: {
 
   const missing = missingScopes(granted, required);
   if (missing.length === 0) return undefined;
+  // A chain scope is missing for its own reason, whatever the locations.
+  const noLocations =
+    options.consentHasNoLocation === true &&
+    missing.some((scope) => !scope.startsWith('chain_'));
 
   return {
     content: [
       {
         type: 'text' as const,
-        text: scopeRefusalMessage(toolName, missing, granted),
+        text: scopeRefusalMessage(toolName, missing, granted, noLocations),
       },
     ],
+    structuredContent: {
+      next_step: `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')}${noLocations ? ' as an Altegio user with rights in at least one location' : ''} and reconnect before calling ${toolName} again.`,
+    },
     isError: true,
   };
 }

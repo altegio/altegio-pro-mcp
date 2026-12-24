@@ -1,8 +1,7 @@
 import {
   getAppointmentsTool,
-  getServiceCategoriesTool,
-  getServicesTool,
   getStaffTool,
+  listAppointmentTagsTool,
   listLocationsTool,
 } from '../definitions/index.js';
 import { allToolEntries } from '../inventory.js';
@@ -38,13 +37,11 @@ describe('page size limits', () => {
   });
 });
 
-describe('legacy list pagination contract', () => {
+describe('page-number list contract', () => {
   const tools = [
     listLocationsTool,
     getAppointmentsTool,
-    getStaffTool,
-    getServicesTool,
-    getServiceCategoriesTool,
+    listAppointmentTagsTool,
   ];
 
   it.each(tools.map((tool) => [tool.meta.name, tool] as const))(
@@ -88,9 +85,7 @@ describe('legacy list pagination contract', () => {
 
 describe('reference collection traversal', () => {
   it.each([
-    ['team members', getStaffTool, 'getStaff'],
-    ['services', getServicesTool, 'getServices'],
-    ['categories', getServiceCategoriesTool, 'getServiceCategories'],
+    ['appointment tags', listAppointmentTagsTool, 'getAppointmentTags'],
   ] as const)('%s pages every ID exactly once', async (_name, tool, method) => {
     const rows = Array.from({ length: 57 }, (_, i) => ({
       id: 57 - i,
@@ -128,11 +123,15 @@ describe('reference collection traversal', () => {
   });
 
   it('returns an empty terminal page beyond the collection', async () => {
-    const client = { getStaff: jest.fn().mockResolvedValue([{ id: 1 }]) };
-    const result = await getStaffTool.createHandler(client as never)({
-      location_id: 1,
-      page: 2,
-    });
+    const client = {
+      getAppointmentTags: jest.fn().mockResolvedValue([{ id: 1 }]),
+    };
+    const result = await listAppointmentTagsTool.createHandler(client as never)(
+      {
+        location_id: 1,
+        page: 2,
+      }
+    );
     expect(result.structuredContent).toMatchObject({
       items: [],
       pagination: { returned: 0, total: 1, next_page: null, page: 2 },

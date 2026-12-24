@@ -12,10 +12,13 @@
  * to canonical keys.
  */
 import { requireUserToken, type AltegioHttp } from '../altegio-http.js';
+import { failureOfResponse, withFailure } from '../failure.js';
 import {
   mapAnalyticsHttpError,
   type AnalyticsEndpointKind,
 } from '../../capabilities/analytics/errors.js';
+import { AltegioApiError } from '../../utils/errors.js';
+import { isTimeout } from '../../utils/tool-call-observation.js';
 
 /** Language the label-only series must come back in. */
 export const ANALYTICS_ACCEPT_LANGUAGE = 'en';
@@ -38,12 +41,17 @@ async function safeJson(response: Response): Promise<unknown> {
   }
 }
 
-/** Perform one analytics request and return the parsed JSON payload. */
-export async function callAnalytics(
+interface AnalyticsAnswer {
+  payload: unknown;
+  /** The typed error for this answer read as `status`. */
+  refused: (status: number) => AltegioApiError;
+}
+
+async function send(
   http: AltegioHttp,
   path: string,
   options: CallOptions
-): Promise<unknown> {
+): Promise<AnalyticsAnswer> {
   requireUserToken(http, options.context);
 
   const headers: Record<string, string> = {
@@ -55,22 +63,44 @@ export async function callAnalytics(
     payload = JSON.stringify(options.body);
   }
 
-  const response = await http.request(path, {
-    method: options.method ?? 'GET',
-    headers,
-    ...(payload !== undefined ? { body: payload } : {}),
-  });
-
-  if (!response.ok) {
-    throw mapAnalyticsHttpError(
-      response.status,
-      await safeJson(response),
-      options.kind,
-      options.context
-    );
+  let response: Response;
+  try {
+    response = await http.request(path, {
+      method: options.method ?? 'GET',
+      headers,
+      ...(payload !== undefined ? { body: payload } : {}),
+    });
+  } catch (error) {
+    // The analytics service computes a period and the one before it per
+    // call; at a large location a long period runs past the request
+    // deadline (prod, 2026-11: 140 key-metric calls). Name the remedy
+    // instead of a bare deadline error. Timeouts are never retried here.
+    // A cancelled call (AbortError) is the caller's, not a slow service.
+    if (isTimeout(error) && (error as { name?: unknown }).name !== 'AbortError')
+      throw new AltegioApiError(
+        `The Altegio analytics service did not answer in time to ${options.context}. Long periods take longest at a large location: retry with a shorter period, such as one month or a week.`,
+        504
+      );
+    throw error;
   }
 
-  return safeJson(response);
+  const parsed = await safeJson(response);
+  const refused = (status: number) =>
+    withFailure(
+      mapAnalyticsHttpError(status, parsed, options.kind, options.context),
+      failureOfResponse(response, parsed)
+    );
+  if (!response.ok) throw refused(response.status);
+  return { payload: parsed, refused };
+}
+
+/** Perform one analytics request and return the parsed JSON payload. */
+export async function callAnalytics(
+  http: AltegioHttp,
+  path: string,
+  options: CallOptions
+): Promise<unknown> {
+  return (await send(http, path, options)).payload;
 }
 
 /**
@@ -82,14 +112,10 @@ export async function callEnveloped<T = unknown>(
   path: string,
   options: CallOptions
 ): Promise<T> {
-  const payload = await callAnalytics(http, path, options);
-  if (!payload || typeof payload !== 'object') {
-    throw mapAnalyticsHttpError(502, payload, options.kind, options.context);
-  }
+  const { payload, refused } = await send(http, path, options);
+  if (!payload || typeof payload !== 'object') throw refused(502);
   const envelope = payload as { success?: boolean; data?: unknown };
-  if (envelope.success === false) {
-    throw mapAnalyticsHttpError(422, payload, options.kind, options.context);
-  }
+  if (envelope.success === false) throw refused(422);
   return (envelope.data ?? {}) as T;
 }
 

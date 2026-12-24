@@ -16,6 +16,7 @@
  * what stdio's unfiltered view serves.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isV3Tool } from './v3-tools.js';
 
 export interface ServingView {
   /**
@@ -29,6 +30,8 @@ export interface ServingView {
    * served tool is listed, which holds for every view but the compact listing.
    */
   lists?(toolName: string): boolean;
+  /** The dispatcher for a reachable tool that this view does not list. */
+  dispatcherFor?(toolName: string): string | undefined;
   /**
    * Absolute addresses of this endpoint's other views that serve the tool,
    * the complete surface last; empty when this deployment serves it nowhere.
@@ -70,6 +73,35 @@ export function elsewhereClause(toolName: string): string | undefined {
   return `it is served on ${addresses.join(' and ')}`;
 }
 
+/** Name the callable route and its arguments for a structured follow-up. */
+export function callToolInstruction(
+  toolName: string,
+  argumentsNote: string
+): string {
+  const view = currentView();
+  if (!view.serves(toolName)) {
+    const address = view.addressesServing(toolName)[0];
+    return address
+      ? `Connect to ${address} and call ${toolName} ${argumentsNote}.`
+      : `This deployment does not serve ${toolName}.`;
+  }
+  const dispatcher = view.dispatcherFor?.(toolName);
+  return dispatcher
+    ? `Call ${dispatcher} with tool="${toolName}". Fill arguments ${argumentsNote}.`
+    : `Call ${toolName} ${argumentsNote}.`;
+}
+
+/**
+ * A tool to look something up with, named the way the view reaches it, or
+ * `undefined` when the view does not serve it.
+ */
+export function reachableTool(toolName: string): string | undefined {
+  const view = currentView();
+  if (!view.serves(toolName)) return undefined;
+  const dispatcher = view.dispatcherFor?.(toolName);
+  return dispatcher ? `${toolName} (through ${dispatcher})` : toolName;
+}
+
 /** Password login is the only tool that signs a connection in. */
 const LOGIN_TOOL = 'auth_login';
 
@@ -79,10 +111,17 @@ const LOGIN_TOOL = 'auth_login';
  * Where the view serves password login, the caller signs in with it. Every
  * other HTTP view is signed in by the host that opened the connection (OAuth
  * through the platform proxy, or a user token it was given), so naming
- * `auth_login` there sends the model after a tool it does not have.
+ * `auth_login` there sends the model after a tool it does not have. A tool of
+ * API v3 refuses what password login gives, so it is not the way in there.
  */
 export function signInInstruction(toolName: string): string {
   if (currentView().serves(LOGIN_TOOL)) {
+    if (isV3Tool(toolName)) {
+      return (
+        `Authentication required: ${toolName} works through Altegio API v3, which takes an Altegio OAuth sign-in only. ` +
+        `${LOGIN_TOOL} gives the old sign-in: connect to the hosted Altegio MCP server through your app instead.`
+      );
+    }
     return `Authentication required. Call ${LOGIN_TOOL} before using ${toolName}.`;
   }
   return (

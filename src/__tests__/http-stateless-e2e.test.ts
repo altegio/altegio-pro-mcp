@@ -87,6 +87,7 @@ describe('sessionless tool calls, end to end', () => {
             accept: 'application/json, text/event-stream',
             'content-type': 'application/json',
             'user-agent': 'openai-mcp/1.0.0 (test)',
+            'x-altegio-plugin': 'altegio-ai-toolkit',
             'x-altegio-user-token': 'direct-user-token',
           },
           body: JSON.stringify({
@@ -124,6 +125,7 @@ describe('sessionless tool calls, end to end', () => {
         transport: 'stateless',
         client_name: 'openai-mcp',
         client_version: '1.0.0',
+        plugin: 'altegio-ai-toolkit',
       });
       expect(logged[0]).not.toHaveProperty('session');
       expect(logged[1]).toMatchObject({
@@ -174,7 +176,10 @@ describe('sessionless tool calls, end to end', () => {
             jsonrpc: '2.0',
             id: 1,
             method: 'tools/call',
-            params: { name: 'locations_list', arguments: { page_size: 1 } },
+            params: {
+              name: 'settings_get_appointment_calendar',
+              arguments: { location_id: LOCATION },
+            },
           }),
         })
       );
@@ -182,7 +187,7 @@ describe('sessionless tool calls, end to end', () => {
       expect(upstreamCalls).toBe(2);
       const [fields] = toolLog.mock.calls.at(-1)!;
       expect(fields).toMatchObject({
-        tool: 'locations_list',
+        tool: 'settings_get_appointment_calendar',
         outcome: 'success',
         upstream_retries: 1,
       });
@@ -222,8 +227,8 @@ describe('sessionless tool calls, end to end', () => {
             id: 1,
             method: 'tools/call',
             params: {
-              name: 'list_locations',
-              arguments: { page_size: 1 },
+              name: 'get_appointments',
+              arguments: { location_id: LOCATION, start_date: '2026-10-01' },
             },
           }),
         })
@@ -231,13 +236,13 @@ describe('sessionless tool calls, end to end', () => {
       expect(result.isError).toBe(true);
       const [fields] = toolLog.mock.calls.at(-1)!;
       expect(fields).toMatchObject({
-        tool: 'locations_list',
-        alias: 'list_locations',
+        tool: 'appointments_list',
+        alias: 'get_appointments',
         outcome: 'error',
         error_class: 'upstream_5xx',
         upstream_status: 502,
       });
-      expect(JSON.stringify(fields)).not.toContain('page_size');
+      expect(JSON.stringify(fields)).not.toContain('2026-10-01');
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve()))
@@ -366,7 +371,7 @@ describe('sessionless tool calls, end to end', () => {
     });
     const { result, fields } = await callOnce(
       '/mcp/readonly',
-      'services_list',
+      'appointments_list',
       {
         location_id: LOCATION,
         page_size: 300,
@@ -377,7 +382,7 @@ describe('sessionless tool calls, end to end', () => {
       "page_size 300 is above this tool's maximum of 100"
     );
     expect(fields).toMatchObject({
-      tool: 'services_list',
+      tool: 'appointments_list',
       outcome: 'success',
       page_size_capped: true,
     });
@@ -393,7 +398,7 @@ describe('sessionless tool calls, end to end', () => {
   it('refuses an oversized later page on the read-only view with what to do', async () => {
     const { result, fields } = await callOnce(
       '/mcp/readonly',
-      'services_list',
+      'appointments_list',
       {
         location_id: LOCATION,
         page: 2,
@@ -405,7 +410,7 @@ describe('sessionless tool calls, end to end', () => {
       'page_size: at most 100. Pass page_size 100 or less, then follow pagination.next_page with pagination.page_size'
     );
     expect(fields).toMatchObject({
-      tool: 'services_list',
+      tool: 'appointments_list',
       route: '/mcp/readonly',
       error_class: 'validation',
       validation_issues: [{ code: 'too_big', path: 'page_size' }],

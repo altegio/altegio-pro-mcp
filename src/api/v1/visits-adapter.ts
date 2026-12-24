@@ -424,7 +424,17 @@ export class VisitsV1Adapter implements VisitPaymentsApi {
         ...(request.hints ? { hints: request.hints } : {}),
       }
     );
-    return visitFromWire(asRow(data), doc.record);
+    const sale = asRow(data);
+    // The sale read describes the same visit as its payment ledger. The
+    // appointment can still show the status from before a payment, and the
+    // write response can carry a sale state assembled before the transition.
+    const status =
+      request.method === undefined ? num(sale.attendance_status) : null;
+    const attendance =
+      status === null
+        ? doc.record.attendance
+        : (ATTENDANCE_FROM_WIRE[status] ?? doc.record.attendance);
+    return visitFromWire(sale, { ...doc.record, attendance });
   }
 
   async getVisit(locationId: number, appointmentId: number): Promise<Visit> {

@@ -1,9 +1,9 @@
 # Curation overlay for the Clients domain (ADR-001 D4).
 #
-# These three operations are exposed by hand-written tools in the `clients_*`
+# These operations are exposed by hand-written tools in the `clients_*`
 # pack (src/tools/definitions/clients.tools.ts). The overlay records the tool
 # name and tier so the catalog and the universal executor point at the curated
-# tool instead of trying to call the raw POST endpoint themselves.
+# tool instead of trying to call the raw POST or PUT endpoint themselves.
 #
 # See catalog/overlay/_schema.yaml for the field reference.
 
@@ -23,6 +23,16 @@ operations:
       Hand-written tool; the generated pack must not claim this name. POST search
       with a rich typed filter model, so it is not reachable through the
       read-only executor. Filter reference: altegio://docs/clients-segmentation.
+
+  listClients:
+    domain: clients
+    tier: core
+    facets: [ops]
+    tool_name: clients_lookup
+    write_allowed: false
+    notes: >
+      Hand-written tool. It searches by name, surname and patronymic and
+      withholds the phone unless the call asks for contacts.
 
   search_client_visits:
     domain: clients
@@ -45,3 +55,19 @@ operations:
       lifetime spend, client-account balance, visit count, tags and custom
       fields.
     notes: Hand-written tool.
+
+  update_client:
+    domain: clients
+    tier: core
+    facets: [ops]
+    tool_name: clients_update
+    write_allowed: false
+    description: >
+      Edit one client card: name, surname, patronymic, phone, email, gender,
+      loyalty importance, personal discount, loyalty card, birthday, card note,
+      SMS flags, tags and custom fields. Only the fields passed change.
+    notes: >
+      Hand-written tool. The V1 edit requires name and phone, answers success
+      for changes it drops (rights it does not check up front, foreign tag
+      ids, any invalid custom field), and replaces the whole tag set, so the
+      tool reads the card before and after the edit and reports each field.

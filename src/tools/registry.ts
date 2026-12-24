@@ -5,6 +5,8 @@ import { Server, type ServerContext } from '@modelcontextprotocol/server';
 import {
   ProtocolError as McpError,
   ProtocolErrorCode as ErrorCode,
+  SdkError,
+  SdkErrorCode,
 } from '@modelcontextprotocol/server';
 import { AltegioClient } from '../providers/altegio-client.js';
 import { OnboardingHandlers } from './onboarding-handlers.js';
@@ -28,12 +30,23 @@ import {
   type FacetIndex,
 } from './facets.js';
 import { addressesServing, listView } from './listing.js';
-import type { ToolResult } from './tool-result.js';
 import {
+  splitRetired,
+  withErrorHandling,
+  withNextStep,
+  type ToolResult,
+} from './tool-result.js';
+import { isV3Tool } from './v3-tools.js';
+import { legacySignIn } from '../api/http-failure.js';
+import {
+  ELICITATION_TIMEOUT_MS,
+  ElicitationTimeout,
+  ElicitationUndeliverable,
   requireConfirmation,
   type ConfirmationAnswer,
   type ConfirmationRuntime,
   type ConfirmedCall,
+  type GateStop,
   type PreparedConfirmation,
 } from './confirmation.js';
 import {
@@ -41,6 +54,9 @@ import {
   onboardingTools,
 } from './onboarding-registry.js';
 import {
+  assertChainAllowed,
+  assertCompanyAllowed,
+  getRequestGrants,
   getRequestScopes,
   requestContextFromHeaders,
   requestPrincipalKey,
@@ -54,7 +70,11 @@ import {
   requiredScopesForCall,
   type ToolScope,
 } from './scopes.js';
-import { runOnView, type ServingView } from './serving-view.js';
+import {
+  callToolInstruction,
+  runOnView,
+  type ServingView,
+} from './serving-view.js';
 import {
   legacyAliasTargets,
   translateLegacyArguments,
@@ -69,6 +89,7 @@ import {
   AuthenticationError,
   ExecutorRefusalError,
   InvalidParamsError,
+  LegacySignInError,
 } from '../utils/errors.js';
 import {
   createToolCallObservation,
@@ -104,6 +125,12 @@ export interface RegisterToolsOptions {
    * endpoint (`MCP_PUBLIC_BASE_URL`).
    */
   readonly publicBaseUrl?: string;
+  /**
+   * How long a confirmation prompt may wait for the host's answer before the
+   * gate falls back to the token path. Defaults to `ELICITATION_TIMEOUT_MS`;
+   * tests shorten it.
+   */
+  readonly elicitationTimeoutMs?: number;
 }
 
 /**
@@ -139,19 +166,68 @@ function outOfFacetError(
   );
 }
 
+/** The id an argument names as the schema reads it: a positive integer or its digits. */
+function idArgument(args: unknown, key: string): number | undefined {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return undefined;
+  }
+  const value = (args as Record<string, unknown>)[key];
+  const id =
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0
+    ? id
+    : undefined;
+}
+
+/**
+ * The refusal the API client would give the location or chain a call names,
+ * checked against the scopes this call needs. The scope gate knows only the
+ * union across the consent, so a deletion in a location granted without the
+ * write would otherwise prompt a person and then fail.
+ */
+function reachRefusal(
+  args: unknown,
+  required: readonly ToolScope[]
+): AltegioApiError | undefined {
+  const location = idArgument(args, 'location_id');
+  const chain = idArgument(args, 'chain_id');
+  try {
+    runWithRequiredScopes(required, () => {
+      if (location !== undefined) assertCompanyAllowed(location);
+      if (chain !== undefined) assertChainAllowed(chain);
+    });
+  } catch (error) {
+    if (error instanceof AltegioApiError && error.statusCode === 403) {
+      return error;
+    }
+    throw error;
+  }
+  return undefined;
+}
+
 /**
  * Bind the confirmation gate to one MCP request.
  *
- * The SDK context binds legacy elicitation to the tool call that triggered
- * it. Modern calls use the same confirmation-token fallback as old hosts.
+ * The prompt is related to the tool call that triggered it
+ * (`relatedRequestId`), so Streamable HTTP sends it on that call's own
+ * response stream, which the host is reading. `context.mcpReq.elicitInput`
+ * does not relate it by itself: until 2026-11-23 the prompt went to the
+ * standalone GET stream, which many hosts behind the proxy never open, and
+ * the transport dropped it there silently. Modern calls use the same
+ * confirmation-token fallback as old hosts.
  *
  * The capability check is the point of this function: `elicitInput` throws
  * synchronously on a client that never declared elicitation, and a host that
  * silently ignores the request would otherwise leave the tool call hanging.
+ * The timeout bounds the host that declared it and still ignores it, before
+ * the host's own tool timeout ends the call. `prompts` is per connection:
+ * whether this host has answered a prompt (`ConfirmationRuntime.hasAnswered`).
  */
 function confirmationRuntime(
   server: Server,
-  context: ServerContext
+  context: ServerContext,
+  timeoutMs: number,
+  prompts: { answered: boolean }
 ): ConfirmationRuntime {
   return {
     supportsElicitation: () =>
@@ -160,19 +236,77 @@ function confirmationRuntime(
       !context.mcpReq.envelope &&
       Boolean(server.getClientCapabilities()?.elicitation?.form),
 
+    hasAnswered: () => prompts.answered,
+
     elicit: async (message): Promise<ConfirmationAnswer> => {
-      const result = await context.mcpReq.elicitInput({
-        mode: 'form',
-        message,
-        // This is a confirmation, with no data to collect. MCP's action
-        // already expresses consent; a second decision field makes hosts
-        // reject an otherwise explicit accept or display two choices.
-        requestedSchema: { type: 'object', properties: {} },
-      });
-      return result.action;
+      try {
+        const result = await context.mcpReq.elicitInput(
+          {
+            mode: 'form',
+            message,
+            // This is a confirmation, with no data to collect. MCP's action
+            // already expresses consent; a second decision field makes hosts
+            // reject an otherwise explicit accept or display two choices.
+            requestedSchema: { type: 'object', properties: {} },
+          },
+          {
+            timeout: timeoutMs,
+            relatedRequestId: context.mcpReq.id,
+            signal: context.mcpReq.signal,
+          }
+        );
+        prompts.answered = true;
+        return result.action;
+      } catch (error) {
+        // A cancelled tool call: the SDK reports the abort as a timeout.
+        if (context.mcpReq.signal.aborted) throw error;
+        if (error instanceof SdkError) {
+          if (error.code === SdkErrorCode.RequestTimeout) {
+            throw new ElicitationTimeout(timeoutMs);
+          }
+          if (UNDELIVERABLE.has(error.code)) {
+            throw new ElicitationUndeliverable(error.message);
+          }
+        }
+        // Declared the capability, has no handler for it.
+        if (
+          error instanceof McpError &&
+          error.code === ErrorCode.MethodNotFound
+        ) {
+          throw new ElicitationUndeliverable(error.message);
+        }
+        throw error;
+      }
     },
   };
 }
+
+/** SDK failures that mean the prompt never reached the host. */
+const UNDELIVERABLE: ReadonlySet<SdkErrorCode> = new Set([
+  SdkErrorCode.NotConnected,
+  SdkErrorCode.ConnectionClosed,
+  SdkErrorCode.SendFailed,
+  SdkErrorCode.CapabilityNotSupported,
+]);
+
+/**
+ * How a gate stop is classified in the `tool_call` log. A token issued to a
+ * host without elicitation is `confirmation_required`, the call waiting for a
+ * person; every other stop is an error, so a prompt that never reached anyone
+ * shows in the error rate instead of passing for a confirmation request.
+ */
+const GATE_STOP_ERROR_CLASS: Readonly<
+  Record<Exclude<GateStop, 'confirmation_required'>, ToolErrorClass>
+> = {
+  elicitation_timeout: 'confirmation_failed',
+  elicitation_undeliverable: 'confirmation_failed',
+  elicitation_unanswered: 'confirmation_failed',
+  elicitation_failed: 'confirmation_failed',
+  invalid_token: 'confirmation_failed',
+  declined: 'confirmation_declined',
+  cancelled: 'confirmation_declined',
+  refused: 'validation',
+};
 
 /** Why a tool call did not succeed, as the `tool_call` log reports it. */
 export type ToolErrorClass =
@@ -180,9 +314,15 @@ export type ToolErrorClass =
   | 'upstream_4xx'
   | 'upstream_5xx'
   | 'auth'
+  /** A tool of API v3 called with the old Altegio sign-in. */
+  | 'legacy_sign_in'
   | 'scope_denied'
   | 'out_of_view'
   | 'confirmation_required'
+  /** The prompt was not answered or not delivered, or the token is invalid. */
+  | 'confirmation_failed'
+  /** The host answered the prompt with a decline or a cancel. */
+  | 'confirmation_declined'
   | 'unknown_tool'
   | 'timeout'
   | 'cancelled'
@@ -217,25 +357,37 @@ function unknownToolResult(
       `This server has no tool${name}. Refresh the tool list with ` +
       'tools/list and call one of the tools it returns.';
   }
-  return { content: [{ type: 'text', text }], isError: true };
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: { next_step: text },
+    isError: true,
+  };
 }
 
 /**
  * The answer to a former tool name whose arguments, translated to its
  * replacement's names, still do not fit: what to change, in the replacement's
  * argument names only. An argument the replacement does not take is counted,
- * never named — it is caller text, not one of our fixed strings.
+ * never named — it is caller text, not one of our fixed strings — unless the
+ * replacement retired it: then its hint says what to pass instead.
  */
 function legacyArgumentsResult(
   requested: string,
   target: string,
-  issues: ZodError['issues']
+  issues: ZodError['issues'],
+  retired?: Readonly<Record<string, string>>
 ): ToolResult {
+  const hints: string[] = [];
   const problems: string[] = [];
   let unknown = 0;
   for (const issue of issues) {
     if (issue.code === 'unrecognized_keys') {
-      unknown += issue.keys.length;
+      const keys = splitRetired(
+        issue.keys,
+        issue.path.length === 0 ? retired : undefined
+      );
+      hints.push(...keys.hints);
+      unknown += keys.unknown.length;
     } else if (
       issue.code === 'too_big' &&
       issue.path.length === 1 &&
@@ -259,12 +411,20 @@ function legacyArgumentsResult(
       `${unknown} argument${unknown === 1 ? '' : 's'} it does not take`
     );
   }
+  // Every hint is ours and says what replaced an argument; none is cut.
+  const listed = [...hints, ...problems.slice(0, 5)].join('; ');
   const text =
     `\`${requested}\` is a former tool name for \`${target}\`, and its ` +
-    `arguments do not fit \`${target}\`: ${problems.slice(0, 5).join('; ')}. ` +
+    `arguments do not fit \`${target}\`: ${listed}. ` +
     `Call \`${target}\` with the arguments its current input schema defines ` +
     '(refresh the tool list with tools/list).';
-  return { content: [{ type: 'text', text }], isError: true };
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: {
+      next_step: `Correct the arguments (${listed}). ${callToolInstruction(target, 'with the arguments in its current input schema')}`,
+    },
+    isError: true,
+  };
 }
 
 /**
@@ -344,6 +504,9 @@ function classifyFailure(
     return { error_class: 'cancelled' };
   const cause = thrown ?? observation.lastError;
   const status = observation.upstreamErrorStatus;
+  if (cause instanceof LegacySignInError) {
+    return { error_class: 'legacy_sign_in' };
+  }
   if (observation.upstreamFailure === 'timeout' || isTimeout(cause)) {
     return { error_class: 'timeout' };
   }
@@ -442,6 +605,10 @@ export function registerTools(
     factoryTools.map((tool) => [tool.meta.name, tool.inputIssues])
   );
 
+  const retiredOf = new Map(
+    factoryTools.map((tool) => [tool.meta.name, tool.meta.retired])
+  );
+
   // Destructive tools that require a human confirmation before they run. The
   // gate is enforced here and nowhere else: this is the only code path that
   // has both the MCP `Server` (to send `elicitation/create`) and the id of the
@@ -509,6 +676,10 @@ export function registerTools(
       dispatcherFor(entry.spec),
     ])
   );
+  const replyView: ServingView = {
+    ...servingView,
+    dispatcherFor: (name) => (visible.has(name) ? undefined : tiers.get(name)),
+  };
   const dispatchTargets: DispatchTargets = {
     lists: (name) => visible.has(name),
     reaches: (name) => reachable.has(name),
@@ -533,6 +704,10 @@ export function registerTools(
 
   // call handler
   const activity = options.activity ?? new RequestActivity();
+  // Whether this connection's host has answered a confirmation prompt. One
+  // `Server` serves one HTTP session (or the stdio process), so this is per
+  // connection; the gate reads it before falling back to the token.
+  const prompts = { answered: false };
   server.setRequestHandler('tools/call', async (request, extra) => {
     const { name: requested, arguments: args } = request.params;
     // What the tool_call log reports about this call, filled in as it runs.
@@ -543,7 +718,8 @@ export function registerTools(
       via?: string;
       errorClass?: ToolErrorClass;
       validation?: ValidationIssue[];
-      confirmation?: boolean;
+      /** Why the confirmation gate stopped the call, if it did. */
+      confirmation?: GateStop;
       /** Named directly by a name this view does not list. */
       unlisted?: boolean;
     } = { tool: 'unknown' };
@@ -599,7 +775,12 @@ export function registerTools(
       if (aliasIssues) {
         call.errorClass = 'validation';
         call.validation = summarizeIssues(aliasIssues);
-        return legacyArgumentsResult(requested, name, aliasIssues);
+        return legacyArgumentsResult(
+          requested,
+          name,
+          aliasIssues,
+          retiredOf.get(name)
+        );
       }
 
       // Scope check before anything else the call does. It precedes the
@@ -615,30 +796,64 @@ export function registerTools(
         toolName: name,
         required,
         granted: getRequestScopes(),
+        consentHasNoLocation: getRequestGrants()?.locationIds.size === 0,
       });
       if (denial) {
         call.errorClass = 'scope_denied';
         return denial;
       }
 
+      // API v3 takes only an Altegio OAuth sign-in. Said before the
+      // confirmation and before any request, and only for arguments that fit:
+      // a wrong argument is the caller's to correct either way.
+      if (
+        isV3Tool(name) &&
+        client.userTokenKind() === 'legacy' &&
+        inputIssuesOf.get(name)?.(callArgs) === undefined
+      ) {
+        call.errorClass = 'legacy_sign_in';
+        return withErrorHandling(name, () =>
+          Promise.reject(legacySignIn(name))
+        );
+      }
+
       // Destructive operations stop here until a human says yes. `stop` is
-      // the result the caller gets instead of the operation being performed —
-      // logged as `confirmation_required` whatever shape that result takes;
-      // `proceed` carries the confirmation into the handler (the version the
-      // person was shown, the idempotency key).
+      // the result the caller gets instead of the operation being performed,
+      // logged by its reason (`GATE_STOP_ERROR_CLASS`); `proceed` carries the
+      // confirmation into the handler (the version the person was shown, the
+      // idempotency key).
       const prepared = confirmations.get(name)?.(callArgs);
       let confirmed: ConfirmedCall | undefined;
       if (prepared) {
+        // Nobody is asked to confirm what the consent refuses at the target.
+        // The parsed arguments, as the gate binds them: an argument the tool
+        // drops names nothing the call reaches.
+        const unreachable = reachRefusal(
+          'binding' in prepared ? prepared.binding : callArgs,
+          required
+        );
+        if (unreachable) {
+          call.errorClass = 'scope_denied';
+          return withErrorHandling(name, () => Promise.reject(unreachable));
+        }
         const gate = await requireConfirmation({
           toolName: name,
           args: callArgs,
           prepared,
           client,
-          runtime: confirmationRuntime(server, extra),
+          runtime: confirmationRuntime(
+            server,
+            extra,
+            options.elicitationTimeoutMs ?? ELICITATION_TIMEOUT_MS,
+            prompts
+          ),
           ...(call.via ? { dispatcher: call.via } : {}),
         });
         if ('stop' in gate) {
-          call.confirmation = true;
+          call.confirmation = gate.reason;
+          if (gate.reason !== 'confirmation_required') {
+            call.errorClass = GATE_STOP_ERROR_CLASS[gate.reason];
+          }
           return gate.stop;
         }
         confirmed = gate.proceed;
@@ -680,6 +895,8 @@ export function registerTools(
         ...(extra.sessionId ? { session: sessionLogId(extra.sessionId) } : {}),
         client_name: logSafeToken(clientInfo?.name) ?? agent.name,
         client_version: logSafeToken(clientInfo?.version) ?? agent.version,
+        // The Altegio agent plugin the connection belongs to, when it names one.
+        plugin: logSafeToken(headers?.['x-altegio-plugin']),
       };
       // Counts, classes and validated names only: never arguments or text.
       const fields = () => {
@@ -757,20 +974,25 @@ export function registerTools(
       const log = createLogger('tool-calls');
       try {
         const completed = await runObservingToolCall(observation, () =>
-          runOnView(servingView, execute)
+          runOnView(replyView, async () =>
+            withNextStep(await execute(), call.tool)
+          )
         );
-        const outcome = call.confirmation
-          ? 'confirmation_required'
-          : completed.isError
-            ? 'error'
-            : 'success';
+        // A gate stop other than a plain token request is an error even when
+        // its result is a token: the prompt failed, and the call reports it.
+        const outcome =
+          call.confirmation === 'confirmation_required'
+            ? 'confirmation_required'
+            : call.confirmation !== undefined || completed.isError
+              ? 'error'
+              : 'success';
         const failed = outcome === 'error' ? failure() : undefined;
         const feedbackNudge =
           failed !== undefined &&
           invitesFeedback(call.tool, observation, failed);
         const staleListNudged =
           call.unlisted === true &&
-          outcome !== 'confirmation_required' &&
+          call.confirmation === undefined &&
           staleListQuota.admit(quotaCaller(observation.correlation.session));
         const result =
           feedbackNudge || staleListNudged
@@ -799,7 +1021,18 @@ export function registerTools(
             ...(outcome === 'confirmation_required'
               ? { error_class: 'confirmation_required' }
               : {}),
-            ...(failed ? { error_type: 'tool_result', ...failed } : {}),
+            ...(failed
+              ? {
+                  error_type: call.confirmation
+                    ? 'confirmation'
+                    : 'tool_result',
+                  ...failed,
+                }
+              : {}),
+            ...(call.confirmation &&
+            call.confirmation !== 'confirmation_required'
+              ? { confirmation: call.confirmation }
+              : {}),
             ...(feedbackNudge ? { feedback_nudge: true } : {}),
             ...(staleListNudged ? { stale_list_nudge: true } : {}),
             response_bytes: resultBytes(result),

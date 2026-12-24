@@ -3,6 +3,7 @@
  * transport so the wire contract is asserted exactly — which endpoint each
  * call reaches, the wire names it sends, and what comes back to the model.
  */
+import { failureOf } from '../../../utils/errors.js';
 import { clearCurrencyCache } from '../../../api/v1/location-currency.js';
 import { clearTimezoneCache } from '../../analytics/location-timezone.js';
 import { ConfirmationRefusal } from '../../../tools/confirmation.js';
@@ -174,6 +175,63 @@ describe('searchProducts', () => {
       items: [{ id: 5, stock: null, stock_total: null }],
       pagination: { total: null, has_more: true, next_page: 2 },
     });
+  });
+
+  it('reads stock for at most 20 products a page (regression: 50 reads timed out)', async () => {
+    const { client, calls } = setup([
+      [
+        'GET',
+        /\/v2\/locations\/1\/products\/autocomplete$/,
+        200,
+        { data: [productResource()] },
+      ],
+      productRoute(),
+      unitsRoute,
+      inventoriesRoute,
+      currencyRoute,
+    ]);
+    const result = await searchProducts(client, {
+      location_id: 1,
+      query: 'sham',
+      include_stock: true,
+      page: 2,
+      page_size: 50,
+    });
+    // Page 2 of 50 starts at product 51: page 3 of 20 starts at 41, so
+    // nothing is skipped.
+    const search = calls.find((c) => c.path.endsWith('/autocomplete'))!;
+    expect(search.query.get('limit')).toBe('20');
+    expect(search.query.get('page')).toBe('3');
+    expect(result.structuredContent).toMatchObject({
+      pagination: { page: 3, page_size: 20 },
+    });
+    expect(result.text).toContain(
+      'this is page 3 of 20 (it holds where page 2 of 50 starts)'
+    );
+
+    // Without stock the requested size stands.
+    const plain = setup([
+      [
+        'GET',
+        /\/v2\/locations\/1\/products\/autocomplete$/,
+        200,
+        { data: [productResource()] },
+      ],
+      unitsRoute,
+      currencyRoute,
+    ]);
+    await searchProducts(plain.client, {
+      location_id: 1,
+      query: 'sham',
+      include_stock: false,
+      page: 1,
+      page_size: 50,
+    });
+    expect(
+      plain.calls
+        .find((c) => c.path.endsWith('/autocomplete'))!
+        .query.get('limit')
+    ).toBe('50');
   });
 
   it('refuses a one-character query and a query combined with ids', async () => {
@@ -799,6 +857,17 @@ describe('createOperation: money', () => {
     ],
   };
 
+  it('says a receipt keeps no team member, which Altegio stores on sales only (regression)', async () => {
+    const { client } = setup(operationRoutes([createdRoute()]));
+    const result = await createOperation(client, RECEIPT);
+    expect(summary(result.text)).toContain(
+      'Team member 7 is not stored on product receipt lines'
+    );
+    expect(result.structuredContent).toMatchObject({
+      team_member_stored: false,
+    });
+  });
+
   it('computes the line total in integers, not floats', async () => {
     const { client, calls } = setup(operationRoutes([createdRoute()]));
     await createOperation(client, RECEIPT);
@@ -927,6 +996,45 @@ describe('deleteDocument', () => {
     await expect(
       deleteDocument(client, { location_id: 1, document_id: 99 })
     ).rejects.toThrow(InventoryNotFoundError);
+  });
+
+  it('explains a document the read does not find while the listing still shows its lines (regression)', async () => {
+    const { client, calls } = setup([
+      [
+        'GET',
+        /^\/storage_operations\/documents\/1\/99$/,
+        404,
+        { success: false, meta: { message: 'Not found' } },
+      ],
+      [
+        'GET',
+        /^\/storages\/transactions\/1$/,
+        200,
+        ok([movementRow({ id: 651486614, document_id: 99, type_id: 3 })]),
+      ],
+      currencyRoute,
+    ]);
+    const refusal = await describeDocumentLines(client, {
+      location_id: 1,
+      document_id: 99,
+    }).catch((e) => e);
+    expect(refusal).toBeInstanceOf(ConfirmationRefusal);
+    expect(refusal.message).toContain(
+      'inventory_list_operations still lists 1 line(s) for it (651486614)'
+    );
+    expect(refusal.message).toContain('stocktaking');
+    const error = await deleteDocument(client, {
+      location_id: 1,
+      document_id: 99,
+    }).catch((e) => e);
+    expect(error).toBeInstanceOf(InventoryNotFoundError);
+    expect(error.message).toMatch(/^Nothing was deleted/);
+    for (const stopped of [refusal, error])
+      expect(failureOf(stopped)).toMatchObject({
+        http_status: 404,
+        detail: 'Not found',
+      });
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 });
 

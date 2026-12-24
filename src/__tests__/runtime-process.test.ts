@@ -135,7 +135,12 @@ describe('compiled runtime lifecycle and cancellation', () => {
     );
     expect(runtime.ready.address).toBe('127.0.0.1');
     const response = runtime
-      .post(rpc('tools/call', 1, { name: 'locations_list', arguments: {} }))
+      .post(
+        rpc('tools/call', 1, {
+          name: 'settings_get_appointment_calendar',
+          arguments: { location_id: 101 },
+        })
+      )
       .then((res) => res.text());
     await arrival;
     runtime.child.kill('SIGTERM');
@@ -156,7 +161,12 @@ describe('compiled runtime lifecycle and cancellation', () => {
       120
     );
     const response = runtime
-      .post(rpc('tools/call', 1, { name: 'locations_list', arguments: {} }))
+      .post(
+        rpc('tools/call', 1, {
+          name: 'settings_get_appointment_calendar',
+          arguments: { location_id: 101 },
+        })
+      )
       .then((res) => res.text())
       .catch(() => 'closed');
     await arrival;
@@ -198,7 +208,10 @@ describe('compiled runtime lifecycle and cancellation', () => {
     req.on('error', () => undefined);
     req.end(
       JSON.stringify(
-        rpc('tools/call', 1, { name: 'locations_list', arguments: {} })
+        rpc('tools/call', 1, {
+          name: 'settings_get_appointment_calendar',
+          arguments: { location_id: 101 },
+        })
       )
     );
     await arrival;
@@ -242,7 +255,10 @@ describe('compiled runtime lifecycle and cancellation', () => {
     ).text();
     const response = runtime
       .post(
-        rpc('tools/call', 2, { name: 'locations_list', arguments: {} }),
+        rpc('tools/call', 2, {
+          name: 'settings_get_appointment_calendar',
+          arguments: { location_id: 101 },
+        }),
         session
       )
       .then((res) => res.text())

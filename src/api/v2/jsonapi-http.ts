@@ -9,6 +9,7 @@
  * error mapper, so each capability keeps its own next-action wording.
  */
 import { requireUserToken, v2Path, type AltegioHttp } from '../altegio-http.js';
+import { failureOfResponse, withFailure } from '../failure.js';
 import type { AltegioApiError } from '../../utils/errors.js';
 
 export type JsonApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -25,6 +26,8 @@ export interface JsonApiDocument {
   data: JsonApiResource | JsonApiResource[] | null;
   included: JsonApiResource[];
   meta: Record<string, unknown>;
+  /** The HTTP status Altegio answered with. */
+  status: number;
 }
 
 /** A query value; arrays are sent as repeated keys. */
@@ -40,6 +43,8 @@ export interface JsonApiCall {
   /** Extra request headers, e.g. `Accept-Language` for messages to recognize. */
   headers?: Record<string, string>;
   mapError: (status: number, body: unknown, context: string) => AltegioApiError;
+  /** The caller cannot go on without a primary resource: none is an error. */
+  needsResource?: boolean;
 }
 
 /** Render a query with repeated keys and bracketed names, skipping empty values. */
@@ -113,16 +118,19 @@ export async function callJsonApi(
     { method, headers, ...(body !== undefined ? { body } : {}) }
   );
   const payload = await readJson(response);
-  if (!response.ok) {
-    throw call.mapError(response.status, payload, call.context);
+  const refused = (status: number) =>
+    withFailure(
+      call.mapError(status, payload, call.context),
+      failureOfResponse(response, payload)
+    );
+  if (!response.ok) throw refused(response.status);
+  if (payload === undefined) {
+    if (call.needsResource) throw refused(502);
+    return null;
   }
-  if (payload === undefined) return null;
-  if (!isRecord(payload) || !('data' in payload)) {
-    throw call.mapError(502, payload, call.context);
-  }
-  if (payload.success === false) {
-    throw call.mapError(422, payload, call.context);
-  }
+  // An explicit refusal first: it may carry no `data` at all.
+  if (isRecord(payload) && payload.success === false) throw refused(422);
+  if (!isRecord(payload) || !('data' in payload)) throw refused(502);
 
   const data = Array.isArray(payload.data)
     ? payload.data
@@ -136,7 +144,9 @@ export async function callJsonApi(
     : [];
   // An empty `meta` arrives as `[]`; it carries nothing.
   const meta = isRecord(payload.meta) ? payload.meta : {};
-  return { data, included, meta };
+  const doc = { data, included, meta, status: response.status };
+  if (call.needsResource && !primaryOne(doc)) throw refused(502);
+  return doc;
 }
 
 /** Side-loaded resources, looked up by type and id. */

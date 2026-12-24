@@ -17,6 +17,7 @@
 import Ajv from 'ajv';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { orderedToolEntries } from '../registry.js';
+import { countingRulesFor } from '../counting-rules.js';
 
 /** Canonical URI of the meta-schema Ajv2020 registers for the 2020-12 dialect. */
 const META_2020_12 = 'https://json-schema.org/draft/2020-12/schema';
@@ -75,6 +76,8 @@ describe('analytics_get_daily_series output schema (the dailyPoints regression)'
     const validate = ajv.compile(spec!.outputSchema!);
 
     const result = {
+      next_step: null,
+      counting_rules: countingRulesFor('analytics_get_daily_series'),
       period: {},
       previous_period: {},
       metric: 'revenue',
@@ -99,11 +102,13 @@ describe('analytics_get_daily_series output schema (the dailyPoints regression)'
     const validate = ajv.compile(spec!.outputSchema!);
 
     const withThreeElementPoint = {
+      next_step: null,
       series: [
         { key: 'total', label: 'Total', points: [['2026-09-01', 1, 2]] },
       ],
     };
     const withWrongTypes = {
+      next_step: null,
       series: [{ key: 'total', label: 'Total', points: [['date', {}]] }],
     };
 
@@ -138,6 +143,7 @@ describe('analytics_get_daily_series output schema (the dailyPoints regression)'
     );
     expect(
       validate({
+        next_step: null,
         team_members: [
           {
             team_member_id: 7,

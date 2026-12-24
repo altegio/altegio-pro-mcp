@@ -192,7 +192,7 @@ function gateCodes(gates: readonly SurfaceGate[]): string {
 }
 
 function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|');
+  return text.replace(/[\\|]/g, '\\$&');
 }
 
 function row(cells: readonly string[]): string {

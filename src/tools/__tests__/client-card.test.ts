@@ -68,6 +68,7 @@ describe('client comments', () => {
     expect(good.isError).toBeUndefined();
     expect(content(good)).toEqual({
       location_id: 7,
+      next_step: null,
       client_id: 8,
       comment_id: 9,
       created_at: '2026-09-24',

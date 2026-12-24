@@ -202,7 +202,7 @@ export const analyticsGetOverviewTool = defineTool({
   name: 'analytics_get_overview',
   category: 'Analytics',
   description:
-    'Key metrics of one location for a period, each beside the previous period of equal length: revenue (services and products), average check, occupancy, appointments by outcome, new, returning, active and lost clients. Start here for "how did we do last month". Filter to one team member, position or receptionist. Day by day: analytics_get_daily_series. Needs the Analytics right.',
+    'Key metrics of one location for a period, each beside the previous period of equal length: revenue (services, products, top-ups), average check, occupancy, appointments by outcome, new, returning, active and lost clients. Start here for "how did we do last month". Filter to one team member, position or receptionist. Day by day: analytics_get_daily_series. Needs the Analytics right.',
   annotations: { title: 'Analytics: key metrics', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -252,14 +252,14 @@ export const analyticsGetDailySeriesTool = defineTool({
   name: 'analytics_get_daily_series',
   category: 'Analytics',
   description:
-    'One metric family as a day-by-day series: revenue (total, services, products), appointments (total, online bookings, from new clients), occupancy (booked share and the no-show share of working time), or clients (total, new, returning). Use it for trends, charts, "which day was busiest", "how did sales move through the month", "how much of our time do no-shows burn". Values come back as compact [date, value] pairs in the location’s timezone. For period totals use analytics_get_overview instead.',
+    'One metric family as a day-by-day series: revenue (total, services, products), appointments (total, online bookings, from new clients), occupancy (arrived share and the no-show share of working time), or clients (total, new, returning). Use it for trends, charts, "which day was busiest", "how did sales move through the month", "how much of our time do no-shows burn". Values come back as compact [date, value] pairs in the location’s timezone. For period totals use analytics_get_overview instead.',
   annotations: { title: 'Analytics: daily series', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
     metric: z
       .enum(analytics.DAILY_METRICS)
       .describe(
-        'Which family to return: revenue (money per day), appointments (counts including online bookings), occupancy (percent of scheduled time booked, plus the no-show share), clients (total, new, returning).'
+        'Which family to return: revenue (money per day), appointments (counts including online bookings), occupancy (arrived time as percent of scheduled time, plus the no-show share), clients (total, new, returning).'
       ),
     ...periodFields,
     ...segmentFields,
@@ -294,14 +294,14 @@ export const analyticsGetAppointmentsBreakdownTool = defineTool({
   name: 'analytics_get_appointments_breakdown',
   category: 'Analytics',
   description:
-    'Appointments of a period split either by source — online booking, the client app, a receptionist, the API — or by visit status: waiting, confirmed, arrived, no_show, cancelled. Answers "how many bookings came from the website", "what is our no-show rate", "how many appointments were cancelled", "is online booking growing". Each slice carries a count and its share of the total. There is no online-booking funnel anywhere in the product; this split by source is the closest thing to one.',
+    'Appointments of a period split either by source — online booking, the client app, a receptionist, the API — or by visit status: waiting, confirmed, arrived, no_show. Answers "how many bookings came from the website", "what is our no-show rate", "is online booking growing". Each slice carries a count and its share of the total. Deleted (cancelled) appointments are left out. There is no online-booking funnel anywhere in the product; this split by source is the closest thing to one.',
   annotations: { title: 'Analytics: appointment breakdown', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
     group_by: z
       .enum(['source', 'visit_status'])
       .describe(
-        'source — where the appointment came from (online booking, client app, receptionist, API); visit_status — waiting, confirmed, arrived, no_show or cancelled.'
+        'source — where the appointment came from (online booking, client app, receptionist, API); visit_status — waiting, confirmed, arrived or no_show.'
       ),
     ...periodFields,
     ...segmentFields,
@@ -331,7 +331,7 @@ export const analyticsGetReceptionistPerformanceTool = defineTool({
   name: 'analytics_get_receptionist_performance',
   category: 'Analytics',
   description:
-    'How the front desk performed in a period: how many clients the receptionists booked, how many appointments they closed and settled, how much revenue is attributed to them, and their rebooking rate — the share of clients who left with a new appointment after a visit, and the share won back after a no-show. Answers "who at the front desk books the most", "do we rebook clients before they leave", "how good is our follow-up on no-shows". Pass created_by_user_id to see one location user only; a receptionist without the Analytics access right can still read their own numbers that way.',
+    'How the front desk performed in a period: how many clients the receptionists booked, how many arrived appointments they created, how much revenue is attributed to them, and their rebooking rate — the share of clients who left with a new appointment after a visit, and the share won back after a no-show. Answers "who at the front desk books the most", "do we rebook clients before they leave", "how good is our follow-up on no-shows". Pass created_by_user_id to see one location user only; a receptionist without the Analytics access right can still read their own numbers that way.',
   annotations: { title: 'Analytics: front-desk performance', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -369,6 +369,11 @@ export const analyticsGetReceptionistPerformanceTool = defineTool({
       rebooked_count: int,
       rate_percent: num,
     }),
+    cohort_status: {
+      type: 'string' as const,
+      enum: ['reported', 'unavailable'],
+    },
+    cohort_unavailable_reason: { type: 'string' as const },
     daily: objectSchema({
       clients_booked: dailyPoints,
       appointments_closed: dailyPoints,
@@ -385,7 +390,7 @@ export const analyticsGetLoyaltyProgramResultsTool = defineTool({
   name: 'analytics_get_loyalty_program_results',
   category: 'Analytics',
   description:
-    'Results of one loyalty program in a period: how many clients it touched split into new and already-known, how many came back, how many were lost, the revenue it produced in total and from returning clients, day-by-day client and revenue series, and the same client counts per team member. Answers "is the loyalty program bringing people back", "how much revenue does the bonus program generate", "which team members sell the program". Requires loyalty_program_id — the location’s programs are listed by the loyalty tools of the product, not by this pack.',
+    'Results of one loyalty program in a period: how many clients it touched split into new and already-known, how many came back, how many were lost, the revenue it produced in total and from returning clients, day-by-day visit and revenue series, and the same client counts per team member. Answers "is the loyalty program bringing people back", "how much revenue does the bonus program generate", "which team members sell the program". Requires loyalty_program_id — the location’s programs are listed by the loyalty tools of the product, not by this pack.',
   annotations: { title: 'Analytics: loyalty program results', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -457,7 +462,7 @@ export const analyticsGetDayEndReportTool = defineTool({
   name: 'analytics_get_day_end_report',
   category: 'Analytics',
   description:
-    'Day-end report for one day or a short range: clients served, appointments, services and products sold with their revenue, memberships and gift cards sold, money actually taken per account (the cash-versus-card split), and everything written off as discounts, loyalty bonuses, memberships or gift cards. This is the report a receptionist closes the day with. Answers "what did we take today", "how much cash is in the till", "how much did we discount". Per-client detail is off by default because it is large; include_details=true adds it with ids and amounts only, never names or phone numbers. Needs the finance reporting right. Historical values are withheld when the source cannot prove its effective period, so silently clamped data is never labelled as the requested range.',
+    'Day-end report for one day or a short range: clients served, appointments, services and products sold, payments received per stream, memberships and gift cards sold, money taken per account (the cash-versus-card split), and discounts, loyalty points and gift cards written off. This is the report a receptionist closes the day with. Answers "what did we take today", "how much cash is in the till", "how much did we discount". Per-client detail is off by default because it is large; include_details=true adds it with ids and amounts only, never names or phone numbers. Needs the finance reporting right. Historical values are withheld when the source cannot prove its effective period, so silently clamped data is never labelled as the requested range.',
   annotations: { title: 'Analytics: day-end report', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -514,7 +519,7 @@ export const analyticsGetTeamMemberOccupancyTool = defineTool({
   name: 'analytics_get_team_member_occupancy',
   category: 'Analytics',
   description:
-    'Day-by-day occupancy for up to ten named team members: booked time divided by scheduled working time, expressed as a percentage. Values can exceed 100% when appointments extend beyond the schedule. Answers "who has free capacity this week", "is anyone overloaded", "how full is a given stylist". A team member with no work schedule shows no occupancy at all, because occupancy is measured against scheduled time. For the whole location at once use analytics_get_daily_series with metric=occupancy; for scheduled, booked and idle hours and the period occupancy of every team member use analytics_get_team_member_capacity. Needs access to the work schedule of the location.',
+    'Day-by-day occupancy for up to ten named team members: booked time divided by scheduled working time, expressed as a percentage. Values can exceed 100% when appointments extend beyond the schedule. Answers "who has free capacity this week", "is anyone overloaded", "how full is a given stylist". A team member with no work schedule shows no occupancy at all, because occupancy is measured against scheduled time. For location-wide arrived-time occupancy use analytics_get_daily_series with metric=occupancy; for scheduled, booked and idle hours and the period occupancy of every team member use analytics_get_team_member_capacity. Needs access to the work schedule of the location.',
   annotations: { title: 'Analytics: team member occupancy', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -548,7 +553,7 @@ export const analyticsGetClientVisitStatsTool = defineTool({
   name: 'analytics_get_client_visit_stats',
   category: 'Analytics',
   description:
-    'Visit history figures for one client in this location: visits attended, visits missed, total spent, total paid, the balance on their client account, and the date of their last attended visit. Answers "is this client reliable", "how much has this client spent with us", "does this client have money on account" while looking at a client card. For many clients at once use analytics_get_client_sales (revenue and visits in a period) or clients_get_segment_report (lifetime values). Needs access to client cards in this location.',
+    'Visit history figures for one client in this location: visits not missed, missed appointments, total spent, total paid, the balance between them, and the date of their last visit not missed. Answers "is this client reliable", "how much has this client spent with us" while looking at a client card. For many clients at once use analytics_get_client_sales (revenue and visits in a period) or clients_get_segment_report (lifetime values). Needs access to client cards in this location.',
   annotations: { title: 'Analytics: client visit history', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -603,7 +608,7 @@ export const analyticsGetClientSalesTool = defineTool({
   name: 'analytics_get_client_sales',
   category: 'Analytics',
   description:
-    'Revenue and visit totals by client from the stable sales-by-client report: client id, revenue (services and products), share of location revenue, average check and visits (days with an arrived visit); totals.revenue also counts sales without a client. Use it for “top clients this month” and per-client sales analysis; use clients_search for lifetime segmentation instead. Results are source-paginated. Client phone and email are withheld unless include_contacts=true. Read from a temporary report source; it never creates a saved report. Needs the Sales by clients report permission.',
+    'Revenue and visit totals by client from the stable sales-by-client report: client id, revenue (services, products, top-ups), share of location revenue, average check and visits (days with an arrived visit); totals.revenue also counts sales without a client. Use it for “top clients this month” and per-client sales analysis; use clients_search for lifetime segmentation instead. Results are source-paginated. Client phone and email are withheld unless include_contacts=true. Read from a temporary report source; it never creates a saved report. Needs the Sales by clients report permission.',
   annotations: { title: 'Analytics: sales by client', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -653,7 +658,7 @@ export const analyticsGetClientRetentionTool = defineTool({
   name: 'analytics_get_client_retention',
   category: 'Analytics',
   description:
-    'Client retention by team member for a period: unique, new and returning clients, the clients considered lost before the period, how many returned, and the retention percentage. Optionally restrict to one service. Legacy rows are matched to a current team-member id only when name and position identify exactly one member; stale or ambiguous identities return a null id and explicit status. Use it for “which team members bring clients back”; use analytics_get_client_sales for revenue by client. Read from a temporary report source; it never creates a saved report. Needs the Client retention report permission.',
+    'Client retention by team member for a period: unique, new and returning clients, the clients active in the threshold days before the period, how many returned, and the retention percentage. Optionally restrict to one service. Legacy rows are matched to a current team-member id only when name and position identify exactly one member; stale or ambiguous identities return a null id and explicit status. Use it for “which team members bring clients back”; use analytics_get_client_sales for revenue by client. Read from a temporary report source; it never creates a saved report. Needs the Client retention report permission.',
   annotations: { title: 'Analytics: client retention', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -756,7 +761,7 @@ export const analyticsGetServiceProfitabilityTool = defineTool({
   name: 'analytics_get_service_profitability',
   category: 'Analytics',
   description:
-    'Service contribution by service or service category: rendered-service count, discounts and loyalty write-offs, client-account and cash/card revenue, consumables cost, team-member compensation, contribution result and share of revenue. Filter by one team member or service category and paginate at source. Read from a temporary report source; it never creates a saved report. Needs the Sales by services report permission.',
+    'Service contribution by service or service category: rendered-service count, discounts and loyalty write-offs, client-account payments, accrued (not cash) revenue, consumables cost, team-member compensation, contribution result and share of revenue. Filter by one team member or service category and paginate at source. Read from a temporary report source; it never creates a saved report. Needs the Sales by services report permission.',
   annotations: { title: 'Analytics: service profitability', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -820,7 +825,7 @@ export const analyticsGetServiceMixTrendTool = defineTool({
   name: 'analytics_get_service_mix_trend',
   category: 'Analytics',
   description:
-    'Monthly delivered service value from attended appointment service lines, grouped by service, current category, team member, assigned resource, or assigned device versus current category with service drilldown. Scans every appointment page of the period (at most 30,000 appointments) or refuses the call. Delivered service value is the recorded service-line total before loyalty deductions, not cash received or accounting revenue; charge_after_loyalty is the line charge after them. All lines on a visit with one known resource type are attributed to it. When several resource types are assigned, their ids are reported but line value remains unattributed; it is never duplicated across devices. Product sales and client-account top-ups are excluded; for cash use analytics_get_client_cash_receipts.',
+    'Monthly delivered service value from attended appointment service lines, grouped by service, current category, team member, assigned resource, or assigned device versus current category with service drilldown. Scans every appointment page of the period (at most 30,000 appointments) or refuses the call. Delivered service value is the service-line total after discount, before loyalty and client-account deductions, not cash received or accounting revenue; charge_after_loyalty is the line charge after them. All lines on a visit with one known resource type are attributed to it. When several resource types are assigned, their ids are reported but line value remains unattributed; it is never duplicated across devices. Product sales and client-account top-ups are excluded; for cash use analytics_get_client_cash_receipts.',
   annotations: { title: 'Analytics: service mix trend', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -1210,6 +1215,8 @@ const inventoryRiskRowOutput = closedObjectSchema({
   risk: { type: 'string' as const, enum: decisionAnalytics.INVENTORY_RISKS },
   recommended_reorder_quantity: num,
   negative_stock: bool,
+  consumable_units_per_sale_unit: num,
+  withheld_reason: str,
   source_metrics: closedObjectSchema({
     units_received: num,
     opening_stock: num,
@@ -1299,7 +1306,7 @@ export const analyticsGetProfitAndLossStatementTool = defineTool({
   name: 'analytics_get_profit_and_loss_statement',
   category: 'Analytics',
   description:
-    'Explain how much this location earned during a period without overstating accounting completeness. Returns sales streams, posted finance income and expense categories, service consumables, attributed team-member compensation, a service contribution result, and a tracked operating result. It never labels the result net profit when taxes, rent, external payroll, product cost or unposted expenses cannot be proven complete. Use analytics_get_day_end_report for one day’s till reconciliation and analytics_get_service_profitability for service-level detail.',
+    'Explain how much this location earned during a period without overstating accounting completeness. Returns stream takings, posted finance income and expense categories, service consumables, attributed team-member compensation, a service contribution result, and a tracked operating result. It never labels the result net profit when taxes, rent, external payroll, product cost or unposted expenses cannot be proven complete. Use analytics_get_day_end_report for one day’s till reconciliation and analytics_get_service_profitability for service-level detail.',
   annotations: {
     title: 'Analytics: profit and loss statement',
     ...READ_ONLY,
@@ -1311,7 +1318,7 @@ export const analyticsGetProfitAndLossStatementTool = defineTool({
       .boolean()
       .optional()
       .describe(
-        'Include a comparison. With no explicit comparison dates, uses the immediately preceding period of equal length.'
+        'Include a comparison: by default the preceding equal period, or the preceding whole months.'
       ),
     comparison_date_from: z
       .string()
@@ -1377,6 +1384,14 @@ export const analyticsGetProfitAndLossStatementTool = defineTool({
           limit: requiredInteger,
           complete: bool,
         }),
+        source: {
+          type: 'string' as const,
+          enum: ['whole_month_finance_report', 'exact_day_cash_flow_report'],
+        },
+        comparison_source: {
+          type: 'string' as const,
+          enum: ['whole_month_finance_report', 'exact_day_cash_flow_report'],
+        },
         formula: requiredString,
       }),
       service_contribution: closedObjectSchema({
@@ -1565,7 +1580,7 @@ export const analyticsGetRevenueLeakageTool = defineTool({
   name: 'analytics_get_revenue_leakage',
   category: 'Analytics',
   description:
-    'Identify revenue reductions and opportunity risk without combining unlike concepts. Reports no-show and cancelled appointments, completed visits not marked paid, observed service discounts, and scheduled-but-unbooked capacity. Actual reductions stay separate from estimated opportunity; every category carries its own formula, denominator, source coverage and quality flag. Use analytics_get_appointments_breakdown for simple outcome shares and analytics_get_capacity_heatmap for detailed time buckets.',
+    'Identify revenue reductions and opportunity risk without combining unlike concepts. Reports no-show and cancelled appointments, completed visits not marked paid, service list-price reductions, and scheduled-but-unbooked capacity. Actual reductions stay separate from estimated opportunity; every category carries its own formula, denominator, source coverage and quality flag. Use analytics_get_appointments_breakdown for simple outcome shares and analytics_get_capacity_heatmap for detailed time buckets.',
   annotations: { title: 'Analytics: revenue leakage', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -1760,7 +1775,7 @@ export const analyticsGetInventoryReorderRisksTool = defineTool({
   name: 'analytics_get_inventory_reorder_risks',
   category: 'Analytics',
   description:
-    'Show products likely to run out, need reordering, move slowly or be overstocked from the authenticated inventory-turnover report. Uses current stock and period sales velocity with bounded lead-time and safety-stock assumptions. Recommendations are analytical guidance only and never create purchase orders or change inventory. Zero sales, negative stock, fractional units and an all-inventories aggregate are handled explicitly; unavailable codes, reservations, costs and last-sale dates stay null with reasons.',
+    'Show products likely to run out, need reordering, move slowly or be overstocked from the authenticated inventory-turnover report. Uses period-end stock and period sales velocity with bounded lead-time and safety-stock assumptions. Recommendations are analytical guidance only and never create purchase orders or change inventory. Zero sales, negative stock, fractional units and an all-inventories aggregate are handled explicitly; unavailable codes, reservations, costs and last-sale dates stay null with reasons.',
   annotations: { title: 'Analytics: inventory reorder risks', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -1845,6 +1860,8 @@ export const analyticsGetInventoryReorderRisksTool = defineTool({
     }),
     coverage: closedObjectSchema({
       complete: bool,
+      consumable_unit_products: requiredInteger,
+      unit_checks_unavailable: requiredInteger,
       filters_supported_by_source: {
         type: 'array' as const,
         items: {
@@ -1867,11 +1884,11 @@ export const analyticsGetInventoryReorderRisksTool = defineTool({
       items: closedObjectSchema({
         source_id: {
           type: 'string' as const,
-          const: 'inventory_turnover_report',
+          enum: ['inventory_turnover_report', 'product_card'],
         },
         format: {
           type: 'string' as const,
-          const: 'JSON envelope with HTML table',
+          enum: ['JSON envelope with HTML table', 'JSON'],
         },
         permission: requiredString,
       }),
@@ -2179,12 +2196,13 @@ const capacityMetricsOutput = {
   idle_hours: num,
   occupancy_percent: num,
   upcoming_appointments_count: int,
+  appointments_count: int,
 };
 export const analyticsGetTeamMemberCapacityTool = defineTool({
   name: 'analytics_get_team_member_capacity',
   category: 'Analytics',
   description:
-    'Working days and hours, booked hours, idle hours, occupancy percentage and upcoming appointments by team member, with source totals. Use for capacity planning; analytics_get_team_member_occupancy gives daily occupancy. Read from a temporary report source. Requires team occupancy report permission. Narrow the period if the result is too large.',
+    'Working days and hours, booked hours, idle hours, occupancy percentage and upcoming appointments by team member, with source totals. Booked hours: arrived appointments if the period ended, else all non-cancelled ones. Use for capacity planning; analytics_get_team_member_occupancy gives daily occupancy. Read from a temporary report source. Requires team occupancy report permission.',
   annotations: { title: 'Analytics: team-member capacity', ...READ_ONLY },
   input: z.object({ location_id: locationId, ...periodFields }),
   outputSchema: objectSchema({
@@ -2199,6 +2217,11 @@ export const analyticsGetTeamMemberCapacityTool = defineTool({
       }),
     },
     totals: objectSchema(capacityMetricsOutput),
+    booked_hours_basis: {
+      type: 'string' as const,
+      enum: ['arrived_appointments', 'scheduled_appointments'],
+    },
+    coverage: objectSchema({ complete: bool }),
   }),
   handler: async ({ input, client }) =>
     standardizeCollection(
@@ -2229,7 +2252,7 @@ export const analyticsGetClientReactivationCandidatesTool = defineTool({
       .max(100000)
       .optional()
       .describe(
-        'Minimum arrived visits on or before the cutoff. Default 1, which excludes clients who never visited.'
+        'Minimum arrived appointments on or before the cutoff. Default 1, which excludes clients who never visited.'
       ),
     minimum_total_spent: z
       .number()
@@ -2368,7 +2391,7 @@ export const analyticsGetProductSalesTool = defineTool({
   name: 'analytics_get_product_sales',
   category: 'Analytics',
   description:
-    'Product sales by product or product category with quantity, SKU, barcode, unit, total cost, total markup, markup percentage and revenue including client-account payments. Total cost is for the sold quantity, not unit cost; missing cost permission produces nulls. Category costs are always withheld because the source category report does not enforce that permission. Category rows include hierarchy and must not be summed; use totals. Product pages come from source; category pagination is local. Requires inventory sales-report access, not export access. Read from a temporary report source.',
+    'Product sales by product or product category with quantity, SKU, barcode, unit, total cost, total markup, markup percentage and revenue including client-account payments. Memberships and gift cards sold are rows. Total cost is for the sold quantity, not unit cost; missing cost permission produces nulls. Category costs are always withheld because the source category report does not enforce that permission. Category rows include hierarchy and must not be summed; use totals. Product pages come from source; category pagination is local. Requires inventory sales-report access, not export access. Read from a temporary report source.',
   annotations: { title: 'Analytics: product sales', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -2421,7 +2444,7 @@ export const analyticsGetCashFlowBreakdownTool = defineTool({
   name: 'analytics_get_cash_flow_breakdown',
   category: 'Analytics',
   description:
-    'Period cash movement by payment item, day, cash-account type and returned account columns, with signed inflow/outflow and net movement totals. Net movement is not an opening or closing account balance. Amount arrays align with columns; account and type views overlap and must not be summed. Source account ids are unavailable. Supports account, team-member, supplier, payment-item, service and product filters. Requires finance period-report access, not export access. Read from a temporary report source; narrow the period or filters for large tables.',
+    'Period cash movement by payment item, cash-account type and returned account columns, with signed inflow/outflow and net movement totals. Columns are days, or weeks or months when days do not fit (see granularity). Net movement is not an opening or closing account balance. Amount arrays align with columns; account and type views overlap and must not be summed. Supports account, team-member, supplier, payment-item, service and product filters. Requires finance period-report access, not export access. Read from a temporary report source.',
   annotations: { title: 'Analytics: cash-flow breakdown', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
@@ -2482,14 +2505,24 @@ export const analyticsGetCashFlowBreakdownTool = defineTool({
       },
       include_zero_movement_rows: { type: 'boolean' as const },
     }),
+    granularity: {
+      type: 'string' as const,
+      enum: ['day', 'week', 'month', 'period'],
+    },
+    account_columns: {
+      type: 'string' as const,
+      enum: ['per_period', 'period_total_only', 'none'],
+    },
     columns: {
       type: 'array' as const,
       items: objectSchema({
         period_label: str,
         period_kind: {
           type: 'string' as const,
-          enum: ['day', 'period_total'],
+          enum: ['day', 'week', 'month', 'period_total'],
         },
+        date_from: date,
+        date_to: date,
         dimension: {
           type: 'string' as const,
           enum: ['cash_account_type', 'cash_account', 'total'],

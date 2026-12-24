@@ -202,6 +202,7 @@ describe('onboarding results through an SDK client', () => {
         isError: result.isError ?? false,
         text: text(result),
       }).toMatchObject({ name, isError: false });
+      expect(result.structuredContent).toHaveProperty('next_step');
       const schema = session.tools.get(name)?.outputSchema;
       if (schema) {
         expect({
@@ -228,6 +229,7 @@ describe('onboarding results through an SDK client', () => {
         completed: false,
         checkpoints: [],
         total_entities: 0,
+        next_step: expect.stringContaining('onboarding_add_positions'),
       });
 
       await call('onboarding_status', { location_id: LOCATION });
@@ -240,6 +242,7 @@ describe('onboarding results through an SDK client', () => {
       expect(structured(preview)).toEqual({
         total: 2,
         fields: ['name', 'phone'],
+        next_step: expect.stringContaining('onboarding_add_team_members_batch'),
         preview: [
           { name: 'Alice', phone: '+10000000001' },
           { name: 'Bob', phone: '+10000000002' },
@@ -260,7 +263,12 @@ describe('onboarding results through an SDK client', () => {
         data_type: 'staff',
         raw_input: '',
       });
-      expect(structured(empty)).toEqual({ total: 0, fields: [], preview: [] });
+      expect(structured(empty)).toEqual({
+        total: 0,
+        fields: [],
+        preview: [],
+        next_step: expect.stringMatching(/onboarding_preview_data.*raw_input/),
+      });
 
       const positions = await call('onboarding_add_positions', {
         location_id: LOCATION,

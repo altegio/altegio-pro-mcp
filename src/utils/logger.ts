@@ -163,11 +163,12 @@ export const sessionLogId = (
  */
 export const logSafeToken = (value: unknown): string | undefined => {
   if (typeof value !== 'string') return undefined;
-  const token = value
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 64);
-  return token || undefined;
+  const normalized = value.replace(/[^A-Za-z0-9._-]+/g, '_');
+  let start = 0;
+  while (normalized[start] === '_') start++;
+  let end = normalized.length;
+  while (end > start && normalized[end - 1] === '_') end--;
+  return normalized.slice(start, Math.min(start + 64, end)) || undefined;
 };
 
 // Default logger instance
