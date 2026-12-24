@@ -69,14 +69,13 @@ import type { AltegioHttp } from '../altegio-http.js';
 import { httpFromClient } from '../altegio-http.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type { AltegioApiError } from '../../utils/errors.js';
-import { apiMessage } from '../http-failure.js';
+import { apiMessage, failureFromBody, failureText } from '../failure.js';
 import {
   FinanceAccessError,
   FinanceInputError,
   FinanceNotFoundError,
   mapFinanceHttpError,
 } from '../../capabilities/finance/errors.js';
-import { upstreamDetail } from '../../tools/tool-result.js';
 import { V1_SERVER_TIMEZONE, wallTime } from '../v1/server-time.js';
 import { asPositiveId, asRecord, asText } from '../v1/wire-values.js';
 import { sameMajor } from '../money.js';
@@ -906,6 +905,7 @@ const COMMON_CAUSES =
 
 /** A 400 or 422 from the save, named by its cause when it is a known one. */
 function saveRefusal(
+  status: number,
   body: unknown,
   customFieldsRead: boolean
 ): FinanceInputError {
@@ -913,11 +913,12 @@ function saveRefusal(
   const known = message
     ? KNOWN_REFUSALS.find((r) => r.pattern.test(message))
     : undefined;
-  const detail = upstreamDetail(message);
   const lead = known
     ? `Nothing was changed: ${known.cause(customFieldsRead)}`
     : `Nothing was changed: Altegio refused the save; the Altegio message quoted at the end names the cause. ${COMMON_CAUSES}`;
-  return new FinanceInputError(detail ? `${lead} ${detail}` : lead);
+  return new FinanceInputError(
+    failureText(lead, failureFromBody(status, body))
+  );
 }
 
 /**
@@ -932,7 +933,10 @@ function saveErrorFor(kind: 'add' | 'reduce', customFieldsRead: boolean) {
   return (status: number, body: unknown, context: string): AltegioApiError => {
     if (status === 406 && kind === 'add') {
       return new FinanceInputError(
-        `Nothing was changed: the location forbids negative stock, and the inventory holds less of the product than this sale takes (${context}). Pick another inventory_id (products_search shows stock per inventory) or record a product receipt first.`
+        failureText(
+          `Nothing was changed: the location forbids negative stock, and the inventory holds less of the product than this sale takes (${context}). Pick another inventory_id (products_search shows stock per inventory) or record a product receipt first.`,
+          failureFromBody(status, body)
+        )
       );
     }
     if (status === 409) {
@@ -941,7 +945,7 @@ function saveErrorFor(kind: 'add' | 'reduce', customFieldsRead: boolean) {
       });
     }
     if (status === 400 || status === 422) {
-      return saveRefusal(body, customFieldsRead);
+      return saveRefusal(status, body, customFieldsRead);
     }
     return mapFinanceHttpError(status, body, context, {
       forbidden: FORBIDDEN[kind],

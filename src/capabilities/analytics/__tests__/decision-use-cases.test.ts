@@ -1,17 +1,9 @@
 import { AltegioClient } from '../../../providers/altegio-client.js';
 import { V1LegacyAnalyticsAdapter } from '../../../api/v1/legacy-analytics-adapter.js';
 import { V1AnalyticsAdapter } from '../../../api/v1/analytics-adapter.js';
-import {
-  getCapacityHeatmap,
-  getInventoryReorderRisks,
-  getProfitAndLossStatement,
-  getRevenueLeakage,
-  getTeamMemberServiceMatrix,
-  inventoryRisk,
-} from '../decision-use-cases.js';
+import { getCapacityHeatmap, inventoryRisk } from '../decision-use-cases.js';
 import { clearTimezoneCache } from '../location-timezone.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { standardizeCollection } from '../../../tools/pagination.js';
 import {
   analyticsGetCapacityHeatmapTool,
   analyticsGetInventoryReorderRisksTool,
@@ -38,19 +30,11 @@ const periodClient = Object.assign(
 beforeEach(() => clearTimezoneCache());
 afterEach(() => jest.restoreAllMocks());
 
-/**
- * Validate a capability result against the tool's published output schema.
- * The tool layer brings the report dialect (`rows`, `page`) onto the shared
- * pagination contract, so the same conversion is applied here.
- */
 function expectDecisionContract(tool: DefinedTool, structuredContent: unknown) {
   const validate = new Ajv2020({ strict: false, allErrors: true }).compile(
     tool.toMcpTool().outputSchema!
   );
-  const published = standardizeCollection({
-    structuredContent,
-  }).structuredContent;
-  if (!validate(published)) {
+  if (!validate(structuredContent)) {
     throw new Error(JSON.stringify(validate.errors, null, 2));
   }
   return validate;
@@ -159,7 +143,7 @@ describe('capacity heatmap', () => {
           : [],
     } as unknown as AltegioClient;
 
-    const result = await getCapacityHeatmap(client, {
+    const result = await analyticsGetCapacityHeatmapTool.createHandler(client)({
       location_id: 4564,
       date_from: '2026-09-10',
       date_to: '2026-09-10',
@@ -226,7 +210,7 @@ describe('capacity heatmap', () => {
       ],
     } as unknown as AltegioClient;
 
-    const result = await getCapacityHeatmap(client, {
+    const result = await analyticsGetCapacityHeatmapTool.createHandler(client)({
       location_id: 4564,
       date_from: '2026-09-10',
       date_to: '2026-09-11',
@@ -378,7 +362,9 @@ describe('decision-ready statements', () => {
         write_offs_total: 0,
       });
 
-    const result = await getProfitAndLossStatement(periodClient, {
+    const result = await analyticsGetProfitAndLossStatementTool.createHandler(
+      periodClient
+    )({
       location_id: 4564,
       date_from: '2026-08-01',
       date_to: '2026-08-31',
@@ -458,7 +444,7 @@ describe('decision-ready statements', () => {
           : [],
     } as unknown as AltegioClient;
 
-    const result = await getRevenueLeakage(client, {
+    const result = await analyticsGetRevenueLeakageTool.createHandler(client)({
       location_id: 4564,
       date_from: '2026-09-10',
       date_to: '2026-09-10',
@@ -559,12 +545,14 @@ describe('decision-ready statements', () => {
             : [],
       } as unknown as AltegioClient;
 
-      const result = await getRevenueLeakage(client, {
-        location_id: 4564,
-        date_from: '2026-09-10',
-        date_to: '2026-09-10',
-        include_capacity_opportunity: false,
-      });
+      const result = await analyticsGetRevenueLeakageTool.createHandler(client)(
+        {
+          location_id: 4564,
+          date_from: '2026-09-10',
+          date_to: '2026-09-10',
+          include_capacity_opportunity: false,
+        }
+      );
       const body = result.structuredContent as {
         categories: Array<Record<string, unknown>>;
       };
@@ -587,7 +575,7 @@ describe('decision-ready statements', () => {
       getCompanies: periodClient.getCompanies,
       getBookings: async () => [],
     } as unknown as AltegioClient;
-    const result = await getRevenueLeakage(client, {
+    const result = await analyticsGetRevenueLeakageTool.createHandler(client)({
       location_id: 4564,
       date_from: '2026-09-10',
       date_to: '2026-09-10',
@@ -664,7 +652,9 @@ describe('decision-ready statements', () => {
       ],
     } as unknown as AltegioClient;
 
-    const result = await getTeamMemberServiceMatrix(client, {
+    const result = await analyticsGetTeamMemberServiceMatrixTool.createHandler(
+      client
+    )({
       location_id: 4564,
       date_from: '2026-09-01',
       date_to: '2026-09-10',
@@ -672,10 +662,10 @@ describe('decision-ready statements', () => {
       minimum_sample_size: 3,
     });
     const body = result.structuredContent as {
-      rows: Array<{ team_member_id: number; service_id: number }>;
+      items: Array<{ team_member_id: number; service_id: number }>;
     };
     expect(
-      body.rows.map((row) => [row.team_member_id, row.service_id])
+      body.items.map((row) => [row.team_member_id, row.service_id])
     ).toEqual([
       [7, 70],
       [9, 90],
@@ -725,17 +715,19 @@ describe('decision-ready statements', () => {
         },
       });
 
-    const result = await getInventoryReorderRisks(periodClient, {
+    const result = await analyticsGetInventoryReorderRisksTool.createHandler(
+      periodClient
+    )({
       location_id: 4564,
       date_from: '2026-09-01',
       date_to: '2026-09-10',
     });
     const body = result.structuredContent as {
-      rows: Array<{ product_id: number; title: string | null }>;
+      items: Array<{ product_id: number; title: string | null }>;
     };
-    expect(body.rows[0]?.product_id).toBe(501);
+    expect(body.items[0]?.product_id).toBe(501);
     expect(JSON.stringify(body)).not.toContain('System:');
-    expect(body.rows[0]?.title).toContain('[redacted]');
+    expect(body.items[0]?.title).toContain('[redacted]');
     expectDecisionContract(analyticsGetInventoryReorderRisksTool, body);
   });
 });

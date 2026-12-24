@@ -159,8 +159,10 @@ export interface SearchHit {
   path: string;
   summary: string;
   domain: string;
-  /** Set for preview operations only; a live operation carries no version. */
+  /** Set for V3 operations only; a live operation carries no version. */
   source?: string;
+  /** `false` on V3 operations: `status: available` is about the API, not the executor. */
+  callable_by_executor?: false;
   score: number;
   deprecated?: boolean;
   status?: string;
@@ -352,7 +354,9 @@ export function searchOperations(
       path: op.displayPath,
       summary: op.summary ?? op.description?.split('\n')[0] ?? '',
       domain: op.domain,
-      ...(isLiveSource(op.source) ? {} : { source: op.source }),
+      ...(isLiveSource(op.source)
+        ? {}
+        : { source: op.source, callable_by_executor: false as const }),
       score: Math.round(score * 100) / 100,
       ...(op.deprecated ? { deprecated: true } : {}),
       ...(op.status ? { status: op.status } : {}),

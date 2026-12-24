@@ -80,6 +80,9 @@ export const LEGACY_TOOL_ALIASES: Readonly<Record<string, readonly string[]>> =
       'settings_get_online_booking',
       'settings_get_appointment_calendar',
     ],
+    // The spec's operationId, called through tools_call_write (support
+    // report, 2026-12-14) before the card edit had a curated tool.
+    update_client: ['clients_update'],
   });
 
 /** A former argument name, its canonical name, and how its value changed. */
@@ -109,10 +112,6 @@ const PERIOD: readonly ArgumentRename[] = [
 const APPOINTMENT: readonly ArgumentRename[] = [
   ['record_id', 'appointment_id'],
 ];
-const LOCATIONS_LIST: readonly ArgumentRename[] = [
-  ['my', 'managed_only', flag],
-  ...PAGE,
-];
 
 /**
  * Per former name: the argument names its cached schema used, mapped to the
@@ -124,29 +123,16 @@ const LOCATIONS_LIST: readonly ArgumentRename[] = [
 export const LEGACY_ARGUMENT_RENAMES: Readonly<
   Record<string, readonly ArgumentRename[]>
 > = Object.freeze({
-  list_locations: LOCATIONS_LIST,
-  companies_list: LOCATIONS_LIST,
-  update_location: [
-    ...LOCATION,
-    ['zip', 'postal_code'],
-    ['site', 'website'],
-    ['short_descr', 'short_description'],
-  ],
+  list_locations: PAGE,
+  companies_list: PAGE,
+  update_location: LOCATION,
   diagnose_location_access: LOCATION,
   get_positions: [...LOCATION, ...PAGE],
   create_position: LOCATION,
   get_services: [...LOCATION, ...PAGE],
   services_get: [...LOCATION, ...PAGE],
-  create_service: [
-    ...LOCATION,
-    ['duration', 'duration_seconds'],
-    ['active', 'active', flag],
-  ],
-  update_service: [
-    ...LOCATION,
-    ['duration', 'duration_seconds'],
-    ['active', 'active', flag],
-  ],
+  create_service: [...LOCATION, ['duration', 'duration_seconds']],
+  update_service: [...LOCATION, ['duration', 'duration_seconds']],
   delete_service: LOCATION,
   link_service_team_member: [...LOCATION, ...TEAM_MEMBER],
   update_service_team_member: [...LOCATION, ...TEAM_MEMBER],

@@ -13,7 +13,7 @@ export const ONBOARDING_WALKTHROUGH_PROMPT = 'onboarding_walkthrough';
 function walkthrough(locationId?: string): string {
   const target = locationId
     ? `Set up location ${locationId}.`
-    : 'Ask which location to set up: call locations_list and let me pick one, then use that location_id everywhere below.';
+    : 'Ask which location to set up: call locations_list and let me pick one, then use that location_id everywhere below. After auth_login that list is refused: ask me for the location_id instead.';
 
   return [
     'Walk me through setting up my location in Altegio for the first time.',

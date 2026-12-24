@@ -1,8 +1,13 @@
+import { openWriteStep } from '../utils/tool-call-observation.js';
 import { AltegioClient } from '../providers/altegio-client.js';
 import { OnboardingStateManager } from '../providers/onboarding-state-manager.js';
 import { z } from 'zod';
 import { randomInt } from 'node:crypto';
-import { AltegioApiError, ExecutorRefusalError } from '../utils/errors.js';
+import {
+  AltegioApiError,
+  ExecutorRefusalError,
+  failureOf,
+} from '../utils/errors.js';
 import { parseCSV, parseBooleanCell } from '../utils/csv-parser.js';
 import { logger } from '../utils/logger.js';
 import {
@@ -10,9 +15,12 @@ import {
   sanitizeUntrustedDeep,
   withErrorHandling,
   withUntrustedBlock,
+  type NextStep,
+  type PendingToolResult,
   type ToolResult,
   type UntrustedField,
 } from './tool-result.js';
+import { callToolInstruction } from './serving-view.js';
 import { notSignedIn } from '../api/http-failure.js';
 import { assertOauthTokenLive } from '../auth/oauth-door.js';
 import { assertCompanyAllowed } from '../request-context.js';
@@ -75,6 +83,29 @@ function failedRow(row: unknown, error: unknown): FailedRow {
   return { row, reason: error instanceof Error ? error.message : error };
 }
 
+/** What a log may carry of an API error: its text can quote client data. */
+function errorForLog(error: unknown): {
+  error_class: string;
+  http_status: number | null;
+} {
+  return {
+    error_class: error instanceof Error ? error.name : typeof error,
+    http_status:
+      failureOf(error)?.http_status ??
+      (error instanceof AltegioApiError ? (error.statusCode ?? null) : null),
+  };
+}
+
+/**
+ * The wizard says itself what an unconfirmed write means for its batch: stop
+ * and reconcile, or roll back again. The general advice does not replace that.
+ */
+const handled = (
+  toolName: string,
+  fn: () => Promise<PendingToolResult>
+): Promise<ToolResult> =>
+  withErrorHandling(toolName, fn, { wordsUnconfirmed: true });
+
 /** Only an explicit client-error response proves a row was refused. */
 function requireDefinitiveWriteRejection(error: unknown): void {
   if (
@@ -85,6 +116,7 @@ function requireDefinitiveWriteRejection(error: unknown): void {
     error.statusCode !== 408
   )
     return;
+  // `withErrorHandling` adds the status and Altegio's words from the cause.
   throw new Error(
     'An upstream write could not be confirmed. The batch remains interrupted; stop and reconcile upstream state before retrying or importing more rows.',
     { cause: error }
@@ -98,6 +130,51 @@ function interruptedHistoryNote(state: OnboardingState): string {
   return phases.length
     ? `\nInterrupted batches: ${phases.map(toAgentPhase).join(', ')}. Reconcile unconfirmed upstream writes before importing again.`
     : '';
+}
+
+const positionsStep = [
+  'onboarding_add_positions',
+  'positions with a title for each role',
+] as const;
+const phaseTools = {
+  init: positionsStep,
+  positions: positionsStep,
+  staff: [
+    'onboarding_add_team_members_batch',
+    'team_members, any position_id values already created, and the owner’s has_paid_seat and has_schedule_access answers',
+  ],
+  categories: [
+    'onboarding_add_categories',
+    'categories with a title for each category',
+  ],
+  services: [
+    'onboarding_add_services_batch',
+    'services with their category_id values',
+  ],
+  schedules: [
+    'onboarding_set_schedules',
+    'schedules with team_member_id values and working hours',
+  ],
+  clients: [
+    'onboarding_import_clients',
+    'clients_csv with a phone or email per row',
+  ],
+  test_bookings: [
+    'onboarding_create_test_appointments',
+    'the desired count after staff and services are set up',
+  ],
+  complete: null,
+} satisfies Record<OnboardingPhase, readonly [string, string] | null>;
+
+function onboardingStep(phase: OnboardingPhase, locationId: number): NextStep {
+  const step = phaseTools[phase];
+  return (
+    step &&
+    callToolInstruction(
+      step[0],
+      `with location_id=${locationId} and ${step[1]}`
+    )
+  );
 }
 
 /**
@@ -181,9 +258,14 @@ function batchResult(result: {
   created: readonly number[];
   failures: readonly FailedRow[];
   summary: string;
-}): ToolResult {
+}): ToolResult & { nextStep: NextStep } {
   const errors = result.failures.map(describeFailedRow);
+  const next = onboardingStep(result.phase, result.location_id);
   return {
+    nextStep:
+      errors.length > 0
+        ? `${errors.length} row(s) failed and were not created (see errors). Correct them and submit only those rows again with the tool you just called${next ? `, or move on: ${next}` : '.'}`
+        : next,
     content: [
       {
         type: 'text' as const,
@@ -221,6 +303,9 @@ function statusView(state: OnboardingState) {
   return {
     location_id: state.company_id,
     phase: toAgentPhase(state.phase),
+    next_step: interruptedHistoryNote(state)
+      ? 'Reconcile the interrupted batches and any unconfirmed upstream writes before importing again.'
+      : onboardingStep(state.phase, state.company_id),
     completed:
       state.phase === 'complete' &&
       Object.values(state.checkpoints).every(
@@ -301,7 +386,7 @@ export class OnboardingHandlers {
   }
 
   async start(args: unknown) {
-    return withErrorHandling('onboarding_start', async () => {
+    return handled('onboarding_start', async () => {
       this.requireAuth();
 
       const { location_id } = LocationIdSchema.parse(args);
@@ -346,7 +431,7 @@ export class OnboardingHandlers {
   }
 
   async resume(args: unknown) {
-    return withErrorHandling('onboarding_resume', async () => {
+    return handled('onboarding_resume', async () => {
       this.requireAuth();
 
       const { location_id } = LocationIdSchema.parse(args);
@@ -388,7 +473,7 @@ export class OnboardingHandlers {
   }
 
   async status(args: unknown) {
-    return withErrorHandling('onboarding_status', async () => {
+    return handled('onboarding_status', async () => {
       this.requireAuth();
 
       const { location_id } = LocationIdSchema.parse(args);
@@ -421,7 +506,7 @@ export class OnboardingHandlers {
   }
 
   async addPositions(args: unknown) {
-    return withErrorHandling('onboarding_add_positions', async () => {
+    return handled('onboarding_add_positions', async () => {
       this.requireAuth();
 
       const { location_id, positions } = PositionBatchArgsSchema.parse(args);
@@ -478,7 +563,7 @@ export class OnboardingHandlers {
   }
 
   async addStaffBatch(args: unknown) {
-    return withErrorHandling('onboarding_add_team_members_batch', async () => {
+    return handled('onboarding_add_team_members_batch', async () => {
       this.requireAuth();
 
       const {
@@ -515,13 +600,15 @@ export class OnboardingHandlers {
         missing.push({ row: index + 1, fields });
       });
       if (missing.length > 0) {
+        const text = seatChoiceRefusal(missing, staffArray.length);
         return {
           content: [
             {
               type: 'text' as const,
-              text: seatChoiceRefusal(missing, staffArray.length),
+              text,
             },
           ],
+          nextStep: `Ask the location owner for has_paid_seat and has_schedule_access for rows ${missing.map(({ row }) => row).join(', ')}; never choose them yourself. ${callToolInstruction('onboarding_add_team_members_batch', 'again with those answers per team member, or once for the whole list with the batch-level has_paid_seat and has_schedule_access')}`,
           isError: true,
         };
       }
@@ -591,7 +678,7 @@ export class OnboardingHandlers {
   }
 
   async addCategories(args: unknown) {
-    return withErrorHandling('onboarding_add_categories', async () => {
+    return handled('onboarding_add_categories', async () => {
       this.requireAuth();
 
       const { location_id, categories } = CategoryArgsSchema.parse(args);
@@ -648,7 +735,7 @@ export class OnboardingHandlers {
   }
 
   async addServicesBatch(args: unknown) {
-    return withErrorHandling('onboarding_add_services_batch', async () => {
+    return handled('onboarding_add_services_batch', async () => {
       this.requireAuth();
 
       const { location_id, services } = ServiceBatchArgsSchema.parse(args);
@@ -713,7 +800,7 @@ export class OnboardingHandlers {
   }
 
   async setSchedules(args: unknown) {
-    return withErrorHandling('onboarding_set_schedules', async () => {
+    return handled('onboarding_set_schedules', async () => {
       this.requireAuth();
 
       const { location_id, schedules } = ScheduleBatchArgsSchema.parse(args);
@@ -842,7 +929,7 @@ export class OnboardingHandlers {
   }
 
   async importClients(args: unknown) {
-    return withErrorHandling('onboarding_import_clients', async () => {
+    return handled('onboarding_import_clients', async () => {
       this.requireAuth();
 
       const { location_id, clients_csv } = ClientImportArgsSchema.parse(args);
@@ -907,124 +994,124 @@ export class OnboardingHandlers {
   }
 
   async createTestBookings(args: unknown) {
-    return withErrorHandling(
-      'onboarding_create_test_appointments',
-      async () => {
-        this.requireAuth();
+    return handled('onboarding_create_test_appointments', async () => {
+      this.requireAuth();
 
-        const { location_id, count } = TestBookingsArgsSchema.parse(args);
-        await this.requireLocalStateAccess(location_id);
-        return this.stateManager.withSession(location_id, async (session) => {
-          const state = session.state;
+      const { location_id, count } = TestBookingsArgsSchema.parse(args);
+      await this.requireLocalStateAccess(location_id);
+      return this.stateManager.withSession(location_id, async (session) => {
+        const state = session.state;
 
-          const staffIds = state.checkpoints['staff']?.entity_ids || [];
-          const serviceIds = state.checkpoints['services']?.entity_ids || [];
+        const staffIds = state.checkpoints['staff']?.entity_ids || [];
+        const serviceIds = state.checkpoints['services']?.entity_ids || [];
 
-          if (staffIds.length === 0 || serviceIds.length === 0) {
-            throw new Error(
-              'No staff or services found. Complete previous steps first.'
-            );
-          }
-
-          const clientBatch = await session.beginBatch('clients', {
-            source: 'test_appointments',
-          });
-          const batch = await session.beginBatch('test_bookings');
-          const created: number[] = [];
-          const failures: FailedRow[] = [];
-          let failedClients = 0;
-
-          for (let i = 0; i < count; i++) {
-            const staffId = staffIds[i % staffIds.length]!;
-            const serviceId = serviceIds[i % serviceIds.length]!;
-
-            // Generate appointment 1-7 days in future
-            const daysAhead = 1 + (i % 7);
-            const date = new Date();
-            date.setDate(date.getDate() + daysAhead);
-            const datetime = date.toISOString().split('T')[0] + ' 10:00:00';
-
-            const client = {
-              name: `Test Client ${i + 1}`,
-              phone: `+1000${randomInt(1000000, 10000000)}`,
-            };
-            let clientId: number;
-            try {
-              // The create endpoint must create a new client. A conflict is a
-              // failed row; never look up or substitute an existing customer ID.
-              const createdClient = await this.client.createClient(
-                location_id,
-                client
-              );
-              clientId = createdClient.id;
-            } catch (error) {
-              requireDefinitiveWriteRejection(error);
-              failedClients++;
-              failures.push(failedRow(`test client ${i + 1}`, error));
-              continue;
-            }
-            await session.recordCreated('clients', clientBatch, clientId);
-            let createdId: number;
-            try {
-              const appointment = await this.client.createBooking(location_id, {
-                staff_id: staffId,
-                services: [{ id: serviceId }],
-                datetime,
-                // seance_length is required by the API; save_if_busy lets the
-                // sample bookings land even if the test staff has no schedule.
-                seance_length: 3600,
-                save_if_busy: true,
-                client: { ...client, id: clientId },
-                send_sms: 0,
-              });
-              createdId = appointment.id;
-            } catch (error) {
-              requireDefinitiveWriteRejection(error);
-              logger.warn({ error }, 'Failed to create test appointment');
-              failures.push(
-                failedRow(`test appointment ${i + 1} at ${datetime}`, error)
-              );
-              continue;
-            }
-            await session.recordCreated('test_bookings', batch, createdId);
-            created.push(createdId);
-          }
-
-          await session.finishBatch(
-            'clients',
-            clientBatch,
-            state.phase,
-            failedClients
+        if (staffIds.length === 0 || serviceIds.length === 0) {
+          throw new Error(
+            'No staff or services found. Complete previous steps first.'
           );
-          await session.finishBatch(
-            'test_bookings',
-            batch,
-            'complete',
-            failures.length
-          );
+        }
 
-          return batchResult({
-            location_id,
-            phase: session.state.phase,
-            created,
-            failures,
-            summary:
-              `Test appointments created: ${created.length}\n` +
-              `Test clients created: ${clientBatch.entity_ids.length}; roll back test appointments before clients.\n\n` +
-              `Onboarding complete! ✓\n\n` +
-              `Summary:\n` +
-              `  - Staff: ${staffIds.length}\n` +
-              `  - Services: ${serviceIds.length}\n` +
-              `  - Test appointments: ${created.length}\n\n` +
-              `Your platform is ready to use!`,
-          });
+        const clientBatch = await session.beginBatch('clients', {
+          source: 'test_appointments',
         });
-      }
-    );
+        const batch = await session.beginBatch('test_bookings');
+        const created: number[] = [];
+        const failures: FailedRow[] = [];
+        let failedClients = 0;
+
+        for (let i = 0; i < count; i++) {
+          const staffId = staffIds[i % staffIds.length]!;
+          const serviceId = serviceIds[i % serviceIds.length]!;
+
+          // Generate appointment 1-7 days in future
+          const daysAhead = 1 + (i % 7);
+          const date = new Date();
+          date.setDate(date.getDate() + daysAhead);
+          const datetime = date.toISOString().split('T')[0] + ' 10:00:00';
+
+          const client = {
+            name: `Test Client ${i + 1}`,
+            phone: `+1000${randomInt(1000000, 10000000)}`,
+          };
+          let clientId: number;
+          try {
+            // The create endpoint must create a new client. A conflict is a
+            // failed row; never look up or substitute an existing customer ID.
+            const createdClient = await this.client.createClient(
+              location_id,
+              client
+            );
+            clientId = createdClient.id;
+          } catch (error) {
+            requireDefinitiveWriteRejection(error);
+            failedClients++;
+            failures.push(failedRow(`test client ${i + 1}`, error));
+            continue;
+          }
+          await session.recordCreated('clients', clientBatch, clientId);
+          let createdId: number;
+          try {
+            const appointment = await this.client.createBooking(location_id, {
+              staff_id: staffId,
+              services: [{ id: serviceId }],
+              datetime,
+              // seance_length is required by the API; save_if_busy lets the
+              // sample bookings land even if the test staff has no schedule.
+              seance_length: 3600,
+              save_if_busy: true,
+              client: { ...client, id: clientId },
+              send_sms: 0,
+            });
+            createdId = appointment.id;
+          } catch (error) {
+            requireDefinitiveWriteRejection(error);
+            logger.warn(
+              errorForLog(error),
+              'Failed to create test appointment'
+            );
+            failures.push(
+              failedRow(`test appointment ${i + 1} at ${datetime}`, error)
+            );
+            continue;
+          }
+          await session.recordCreated('test_bookings', batch, createdId);
+          created.push(createdId);
+        }
+
+        await session.finishBatch(
+          'clients',
+          clientBatch,
+          state.phase,
+          failedClients
+        );
+        await session.finishBatch(
+          'test_bookings',
+          batch,
+          'complete',
+          failures.length
+        );
+
+        return batchResult({
+          location_id,
+          phase: session.state.phase,
+          created,
+          failures,
+          summary:
+            `Test appointments created: ${created.length}\n` +
+            `Test clients created: ${clientBatch.entity_ids.length}; roll back test appointments before clients.\n\n` +
+            `Onboarding complete! ✓\n\n` +
+            `Summary:\n` +
+            `  - Staff: ${staffIds.length}\n` +
+            `  - Services: ${serviceIds.length}\n` +
+            `  - Test appointments: ${created.length}\n\n` +
+            `Your platform is ready to use!`,
+        });
+      });
+    });
   }
 
   async previewData(args: unknown) {
-    return withErrorHandling('onboarding_preview_data', async () => {
+    return handled('onboarding_preview_data', async () => {
       const { data_type, raw_input } = PreviewArgsSchema.parse(args);
 
       // Try to parse as JSON first, fall back to CSV
@@ -1050,6 +1137,10 @@ export class OnboardingHandlers {
             },
           ],
           structuredContent: { total: 0, fields: [], preview: [] },
+          nextStep: callToolInstruction(
+            'onboarding_preview_data',
+            'with the same data_type and raw_input containing CSV with a header row or a JSON array of objects'
+          ),
         };
       }
 
@@ -1079,6 +1170,12 @@ export class OnboardingHandlers {
         clients: 'onboarding_import_clients',
         categories: 'onboarding_add_categories',
       }[data_type];
+      const importArgument = {
+        staff: 'team_members',
+        services: 'services',
+        clients: 'clients_csv in CSV format with a phone or email per row',
+        categories: 'categories',
+      }[data_type];
 
       return {
         content: [
@@ -1106,12 +1203,18 @@ export class OnboardingHandlers {
           { total: parsed.length, fields, preview: rows },
           { maxChars: PREVIEW_MAX_CHARS }
         ),
+        nextStep:
+          (seatNote ? seatNote.trim() + ' ' : '') +
+          callToolInstruction(
+            importTool,
+            `with location_id and the reviewed rows as ${importArgument} after onboarding_start`
+          ),
       };
     });
   }
 
   async rollbackPhase(args: unknown) {
-    return withErrorHandling('onboarding_rollback_phase', async () => {
+    return handled('onboarding_rollback_phase', async () => {
       this.requireAuth();
 
       const { location_id, phase_name: requestedPhase } =
@@ -1153,7 +1256,9 @@ export class OnboardingHandlers {
               ]
             : checkpoint.entity_ids.map((id) => ({ id, date: undefined }));
         const deletedCount = { success: 0, failed: 0 };
+        const unconfirmed = new Set<number>();
         for (const { id, date } of targets) {
+          const mayBeDeleted = openWriteStep();
           try {
             switch (phase_name) {
               case 'staff':
@@ -1188,10 +1293,11 @@ export class OnboardingHandlers {
               error instanceof AltegioApiError && error.statusCode === 404
             )) {
               logger.warn(
-                { error, id, phase_name },
+                { ...errorForLog(error), id, phase_name },
                 'Failed to delete onboarding entity'
               );
               deletedCount.failed++;
+              if (mayBeDeleted()) unconfirmed.add(id);
               continue;
             }
           }
@@ -1206,6 +1312,12 @@ export class OnboardingHandlers {
         const interrupted =
           session.state.checkpoints[phase_name]?.completed === false;
         return {
+          nextStep: interrupted
+            ? 'Reconcile any unconfirmed upstream writes before importing again.'
+            : callToolInstruction(
+                'onboarding_status',
+                `with location_id=${location_id} to see the current checkpoint and next phase`
+              ),
           content: [
             {
               type: 'text' as const,
@@ -1214,6 +1326,9 @@ export class OnboardingHandlers {
                 `✓ Successfully handled: ${deletedCount.success}\n` +
                 (deletedCount.failed > 0
                   ? `✗ Failed: ${deletedCount.failed}; checkpoint retained for IDs [${failedIds.join(', ')}]\n`
+                  : '') +
+                (unconfirmed.size > 0
+                  ? `Not confirmed: the deletion of IDs [${[...unconfirmed].join(', ')}] may have gone through. Rolling back again is safe: an ID that is already gone counts as deleted.\n`
                   : '') +
                 (interrupted
                   ? 'Interrupted batch history retained. Reconcile any unconfirmed upstream writes before importing again.\n'

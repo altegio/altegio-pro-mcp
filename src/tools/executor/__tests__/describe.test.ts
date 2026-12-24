@@ -1,4 +1,5 @@
 import { describeOperation, terminologyNotes } from '../describe.js';
+import { catalog } from '../catalog.js';
 import { acceptedNames, canonicalName, getOperation } from '../catalog.js';
 
 describe('api_describe_operation', () => {
@@ -120,14 +121,28 @@ describe('api_describe_operation', () => {
     expect(text).toContain('appointments_update');
   });
 
-  it('marks a V3 preview operation as not callable yet', () => {
-    const preview = describeOperation('registerOAuthClient');
-    expect(preview.found).toBe(true);
-    expect(preview.structuredContent).toMatchObject({
+  it('marks a V3 operation as not callable and says whether the API serves it', () => {
+    const served = describeOperation('listServices');
+    expect(served.found).toBe(true);
+    expect(served.structuredContent).toMatchObject({
       source: 'v3',
+      status: 'available',
+      callable_by_executor: false,
+    });
+    expect(served.text).toContain('the API serves it, but the executor');
+    expect(served.text).not.toContain('does not serve it yet');
+
+    const preview = catalog.operations.find(
+      (op) =>
+        op.source === 'v3' && op.method === 'GET' && op.status === 'preview'
+    );
+    expect(preview).toBeDefined();
+    const described = describeOperation(preview!.operationId);
+    expect(described.structuredContent).toMatchObject({
       status: 'preview',
       callable_by_executor: false,
     });
+    expect(described.text).toContain('the API does not serve it yet');
   });
 
   it('describes a canonical read with a clean id and no version', () => {

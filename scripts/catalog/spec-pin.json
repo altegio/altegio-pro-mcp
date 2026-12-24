@@ -1,7 +1,7 @@
 {
-  "revision": "57c5e3c36942150c232992a5ec44075a0334edac",
+  "revision": "164a7b3e13b4021f3b5cb1ac4f9d215b5bf52b34",
   "root": "docs/en",
   "algorithm": "sha256 of sorted relative paths + NUL + SHA256(file bytes) + NUL, recursive directory order",
-  "sha256": "4215171680573f1173fef535bccb22175d6633691dc526d444a3c74f19e22e23",
-  "archive_sha256": "211533ff6f4207ce3992818d266cf78c3d699b4d6863b442d21b3eed4e87f36c"
+  "sha256": "ebab62a1e2a686466d8ab9dcb176ab42a99bc9145e6e0e18766b2213cae7eba5",
+  "archive_sha256": "3b51baac3cbd9443998f4a0c8432507c9ffdbbd712973b99a7f724592dd9395a"
 }

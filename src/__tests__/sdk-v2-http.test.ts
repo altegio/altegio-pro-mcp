@@ -70,6 +70,12 @@ function signedFetch(
   };
 }
 
+/** A read of the older API, which the synthetic tokens may call. */
+const calendar = (location_id: number) => ({
+  name: 'settings_get_appointment_calendar',
+  arguments: { location_id },
+});
+
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return (server.address() as AddressInfo).port;
@@ -89,7 +95,7 @@ beforeEach(async () => {
     if (req.method === 'DELETE') mutations.push(req.url!);
     const data = req.url?.includes('/staff/')
       ? [{ id: 7, name: 'Synthetic member' }]
-      : { id, title: req.headers.authorization ?? 'unknown' };
+      : { id, record_type: req.headers.authorization ?? 'unknown' };
     const respond = () => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, data }));
@@ -217,14 +223,21 @@ it('binds interleaved modern callers to their own token and company', async () =
       )
     );
     const results = await Promise.all(
-      clients.map((client) =>
-        client.callTool({ name: 'locations_list', arguments: {} })
-      )
+      clients.map((client, i) => client.callTool(calendar(i ? 202 : 101)))
     );
     expect(JSON.stringify(results[0])).toContain('synthetic-a');
     expect(JSON.stringify(results[0])).not.toContain('synthetic-b');
     expect(JSON.stringify(results[1])).toContain('synthetic-b');
     expect(JSON.stringify(results[1])).not.toContain('synthetic-a');
+
+    // The company of the header confines the caller: the other one is refused
+    // here, not upstream.
+    const before = upstreamRequests;
+    const crossed = await Promise.all(
+      clients.map((client, i) => client.callTool(calendar(i ? 101 : 202)))
+    );
+    expect(crossed.every(({ isError }) => isError)).toBe(true);
+    expect(upstreamRequests).toBe(before);
   } finally {
     await Promise.all(clients.map((client) => client.close()));
   }
@@ -305,10 +318,9 @@ it('cancels modern upstream work and reclaims request admission', async () => {
       })
     );
     const controller = new AbortController();
-    const pending = client.callTool(
-      { name: 'locations_list', arguments: {} },
-      { signal: controller.signal }
-    );
+    const pending = client.callTool(calendar(303), {
+      signal: controller.signal,
+    });
     const rejected = expect(pending).rejects.toThrow();
     await until(() => upstreamStarted === 1);
     controller.abort();
@@ -331,9 +343,7 @@ it('bounds concurrent dual requests and drains accepted calls', async () => {
         fetch: signedFetch('synthetic-a', 404),
       })
     );
-    const calls = [0, 1].map(() =>
-      client.callTool({ name: 'locations_list', arguments: {} })
-    );
+    const calls = [0, 1].map(() => client.callTool(calendar(404)));
     await until(() => upstreamStarted === 2);
     await expect(client.listTools()).rejects.toThrow(/503|capacity/i);
     runtime.beginDrain();
@@ -362,7 +372,7 @@ it('runtime shutdown finishes an accepted modern request before closing the SDK'
         { fetch: signedFetch('synthetic-a', 404) }
       )
     );
-    const pending = client.callTool({ name: 'locations_list', arguments: {} });
+    const pending = client.callTool(calendar(404));
     await until(() => upstreamStarted === 1);
     const closing = running.shutdown();
     expect((await pending).isError).not.toBe(true);
@@ -406,19 +416,10 @@ it('preserves each caller rate window across fresh SDK request instances', async
         )
       )
     );
-    expect(
-      (await clients[0]!.callTool({ name: 'locations_list', arguments: {} }))
-        .isError
-    ).not.toBe(true);
-    const limited = await clients[0]!.callTool({
-      name: 'locations_list',
-      arguments: {},
-    });
+    expect((await clients[0]!.callTool(calendar(101))).isError).not.toBe(true);
+    const limited = await clients[0]!.callTool(calendar(101));
     expect(limited.isError).toBe(true);
-    expect(
-      (await clients[1]!.callTool({ name: 'locations_list', arguments: {} }))
-        .isError
-    ).not.toBe(true);
+    expect((await clients[1]!.callTool(calendar(202))).isError).not.toBe(true);
     expect(upstreamRequests).toBe(2);
   } finally {
     await Promise.all(clients.map((client) => client.close()));

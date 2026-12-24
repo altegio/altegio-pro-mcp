@@ -79,11 +79,32 @@ describe('the map follows the Altegio scope catalog', () => {
       'online_booking:configure',
     ]);
     expect(requiredScopesFor('appointments_find_free_slots')).toEqual([
-      'availability:read',
+      'appointments:read',
     ]);
     expect(requiredScopesFor('analytics_get_overview')).toEqual([
       'analytics:read',
     ]);
+  });
+
+  it('needs no scope Altegio does not issue yet', () => {
+    // The backend's `Scope::UNAVAILABLE`: no consent, key or installation is
+    // granted these, so a tool that needs one is refused on every call.
+    const notIssued = ['availability:read', 'locations:create'];
+    const blocked = allToolNames.filter((name) =>
+      requiredScopesFor(name).some((scope) => notIssued.includes(scope))
+    );
+    expect(blocked).toEqual([]);
+  });
+
+  it('lets a connection that reads the journal find free slots', () => {
+    const toolName = 'appointments_find_free_slots';
+    expect(
+      checkToolScopes({
+        toolName,
+        required: requiredScopesFor(toolName),
+        granted: grants('appointments:read'),
+      })
+    ).toBeUndefined();
   });
 
   it('gates the executor per operation, not with an invented service scope', () => {
@@ -338,6 +359,33 @@ describe('checkToolScopes', () => {
     expect(text).toContain('clients:write');
     expect(text).toContain('appointments:write');
     expect(text).not.toContain('Missing permissions: services:write');
+  });
+});
+
+describe('a consent without a location', () => {
+  const refusal = (toolName: string, consentHasNoLocation?: boolean) =>
+    JSON.stringify(
+      checkToolScopes({
+        toolName,
+        required: requiredScopesFor(toolName),
+        granted: parseScopes('chain_clients:read')!,
+        consentHasNoLocation,
+      })
+    );
+
+  it('is named as the reason a location scope is missing', () => {
+    expect(refusal('locations_list', true)).toContain('covers no location');
+  });
+
+  it('is not the reason a chain scope is missing', () => {
+    expect(refusal('memberships_list_types', true)).not.toContain(
+      'covers no location'
+    );
+  });
+
+  it('is not claimed of a consent with locations, or of no consent', () => {
+    expect(refusal('locations_list', false)).not.toContain('no location');
+    expect(refusal('locations_list')).not.toContain('no location');
   });
 });
 

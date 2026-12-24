@@ -4,6 +4,8 @@
 
 export interface AltegioConfig {
   apiBase?: string;
+  /** API v3 address; the host of `apiBase` plus `/api/v3` when absent. */
+  apiV3Base?: string;
   /** Temporary authenticated ERP web origin used by legacy analytics reports. */
   legacyWebBase?: string;
   partnerToken: string;
@@ -368,21 +370,6 @@ export interface CreateServiceRequest {
   active?: number;
 }
 
-export interface UpdateServiceRequest {
-  title?: string;
-  category_id?: number;
-  price_min?: number;
-  price_max?: number;
-  discount?: number;
-  comment?: string;
-  duration?: number;
-  technical_break_duration?: number | null;
-  weight?: number;
-  api_id?: string;
-  prepaid?: string;
-  active?: number;
-}
-
 // Service ↔ team member links (which team members provide a service)
 export interface AssignServiceStaffRequest {
   /** Team member ID that will provide the service. */
@@ -493,24 +480,6 @@ export interface CreateCategoryRequest {
   title: string;
   api_id?: string;
   weight?: number;
-}
-
-// Locations
-export interface UpdateLocationRequest {
-  title?: string;
-  country_id?: number;
-  country?: string;
-  city_id?: number;
-  city?: string;
-  address?: string;
-  zip?: string;
-  phones?: string[];
-  site?: string;
-  coordinate_lat?: number;
-  coordinate_lon?: number;
-  description?: string;
-  business_type_id?: number;
-  short_descr?: string;
 }
 
 // Positions

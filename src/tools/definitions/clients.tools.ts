@@ -12,13 +12,18 @@
  * resource.
  */
 import { z } from 'zod';
+import { deleteClient, getClient } from '../../api/v3/clients.js';
 import { defineTool } from '../factory.js';
+import { callToolInstruction } from '../serving-view.js';
 import { includeContactsArg } from '../contacts.js';
 import * as clients from '../../capabilities/clients/use-cases.js';
+import { updateClientCard } from '../../capabilities/clients/card-update.js';
 import { clientFiltersSchema } from './client-filters.schema.js';
 import {
   pageArg,
   pageSizeArg,
+  cursorInput,
+  cursorPaginationOutput,
   paginationOutput,
   windowPaginationOutput,
 } from '../pagination.js';
@@ -103,7 +108,21 @@ export const clientsSearchTool = defineTool({
     pagination: paginationOutput,
     filters_applied: { type: 'object' as const },
   }),
-  handler: async ({ input, client }) => clients.searchClients(client, input),
+  handler: async ({ input, client }) => {
+    const result = await clients.searchClients(client, input);
+    return {
+      ...result,
+      nextStep: result.structuredContent.items.length
+        ? callToolInstruction(
+            'clients_get_card',
+            `with location_id=${input.location_id} and client_id from the chosen items[].id for their full profile`
+          )
+        : callToolInstruction(
+            'clients_search',
+            'with broader filters or page=1'
+          ),
+    };
+  },
 });
 
 // ========== clients_get_segment_report ==========
@@ -304,6 +323,163 @@ export const clientsGetCardTool = defineTool({
   handler: async ({ input, client }) => clients.getClientCard(client, input),
 });
 
+// ========== clients_update ==========
+
+/** A real calendar date, at most a day ahead of UTC (time zones). */
+function isPastCalendarDate(value: string): boolean {
+  const day = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(day.getTime()) &&
+    day.toISOString().slice(0, 10) === value &&
+    day.getTime() <= Date.now() + 86_400_000
+  );
+}
+
+const tagIds = z.array(z.number().int().positive()).max(100);
+const customFieldScalar = z.union([z.string().max(2000), z.number()]);
+
+export const clientsUpdateTool = defineTool({
+  name: 'clients_update',
+  category: 'Clients',
+  description:
+    'Edit one client card: name, surname, patronymic, phone, email, gender, loyalty importance, personal discount, loyalty card, birthday, card note, SMS flags, tags, custom fields. Pass only what changes; the rest is kept. The card is read back and each field reported confirmed or not: the API answers success for some changes it drops.',
+  annotations: {
+    title: 'Clients: edit the client card',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true,
+  },
+  input: z.object({
+    location_id: locationId,
+    client_id: z
+      .number()
+      .int()
+      .positive()
+      .describe('From clients_search or clients_lookup.'),
+    name: z.string().trim().min(1).max(255).optional().describe('First name.'),
+    surname: z.string().trim().max(255).optional().describe('"" clears it.'),
+    patronymic: z.string().trim().max(255).optional().describe('"" clears it.'),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+?[\d\s()-]{5,30}$/, 'Digits with the country code.')
+      .optional()
+      .describe('With country code; not another client’s phone.'),
+    email: z
+      .union([z.string().trim().email(), z.literal('')])
+      .optional()
+      .describe('"" clears it.'),
+    gender: z.enum(['unknown', 'male', 'female']).optional(),
+    importance: z
+      .enum(['none', 'bronze', 'silver', 'gold'])
+      .optional()
+      .describe('Loyalty importance class.'),
+    discount: z
+      .number()
+      .min(0)
+      .max(100)
+      .optional()
+      .describe('Personal discount, percent.'),
+    loyalty_card_number: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe('"" clears it.'),
+    birth_date: z
+      .union([
+        z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .refine(isPastCalendarDate, 'A real past date, YYYY-MM-DD.'),
+        z.literal(''),
+      ])
+      .optional()
+      .describe('YYYY-MM-DD, not in the future; "" clears it.'),
+    comment: z
+      .string()
+      .max(1000)
+      .optional()
+      .describe(
+        'The card’s note, replaced; "" clears it. To add a comment entry use clients_add_comment.'
+      ),
+    sms_birthday_greeting: z.boolean().optional(),
+    sms_excluded_from_campaigns: z.boolean().optional(),
+    tag_ids: tagIds
+      .optional()
+      .describe('The whole tag set after the edit; [] removes every tag.'),
+    add_tag_ids: tagIds
+      .min(1)
+      .optional()
+      .describe('Tags to add, keeping the rest.'),
+    remove_tag_ids: tagIds
+      .min(1)
+      .optional()
+      .describe('Tags to remove, keeping the rest.'),
+    custom_fields: z
+      .record(
+        z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/, 'A custom field API key.'),
+        z.union([
+          customFieldScalar,
+          z.array(customFieldScalar).max(50),
+          z.null(),
+        ])
+      )
+      .optional()
+      .describe(
+        'By API key, e.g. {"test-field": "value"}; null or "" clears one, a list fills a multiple field. Others are kept.'
+      ),
+  }),
+  outputSchema: objectSchema(
+    {
+      location_id: { type: 'integer' as const },
+      client_id: { type: 'integer' as const },
+      verified_by: { type: 'string' as const, enum: ['read_back', 'none'] },
+      confirmed_fields: {
+        type: 'array' as const,
+        items: { type: 'string' as const },
+      },
+      unconfirmed_fields: {
+        type: 'array' as const,
+        items: objectSchema(
+          {
+            field: { type: 'string' as const },
+            reason: { type: 'string' as const },
+          },
+          ['field', 'reason']
+        ),
+      },
+    },
+    [
+      'location_id',
+      'client_id',
+      'verified_by',
+      'confirmed_fields',
+      'unconfirmed_fields',
+    ]
+  ),
+  handler: async ({ input, client }) => {
+    const result = await updateClientCard(client, input);
+    const where = `with location_id=${input.location_id} and client_id=${input.client_id}`;
+    return {
+      text: result.text,
+      structuredContent: result.structuredContent,
+      ...(result.nothingConfirmed ? { isError: true } : {}),
+      ...(result.failure ? { failure: result.failure } : {}),
+      nextStep: result.customFieldsUnconfirmed
+        ? callToolInstruction(
+            'api_call_operation',
+            `with operation_id="list_custom_fields" and params {"location_id": ${input.location_id}, "filter[entity_slug]": "client"} to check each custom field’s API key (slug), type and options, then call clients_update again with corrected custom_fields`
+          )
+        : callToolInstruction(
+            'clients_get_card',
+            `${where} to see the card as stored`
+          ),
+    };
+  },
+});
+
 // ========== clients_get_visit_history ==========
 
 export const clientsGetVisitHistoryTool = defineTool({
@@ -380,11 +556,17 @@ export const clientsLookupTool = defineTool({
   name: 'clients_lookup',
   category: 'Clients',
   description:
-    'Typeahead: client ids and names for a name fragment (walk-ins included); phone needs include_contacts. For counted segments use clients_search.',
+    'Typeahead: client ids and names for a fragment of the name, surname or patronymic; phone needs include_contacts. For counted segments use clients_search.',
   annotations: { title: 'Clients: quick lookup', ...READ_ONLY },
   input: z.object({
     location_id: locationId,
-    query: z.string().min(1).describe('A name fragment to search for.'),
+    query: z
+      .string()
+      .min(1)
+      .max(255)
+      .describe(
+        'Part of the first name or of the surname; each is matched on its own.'
+      ),
     limit: z
       .number()
       .int()
@@ -392,6 +574,7 @@ export const clientsLookupTool = defineTool({
       .max(25)
       .optional()
       .describe('Maximum matches, 1–25 (default 7).'),
+    cursor: cursorInput.cursor,
     include_contacts: includeContactsArg,
   }),
   outputSchema: objectSchema({
@@ -403,12 +586,37 @@ export const clientsLookupTool = defineTool({
       items: objectSchema({
         id: { type: 'integer' as const },
         name: str,
+        surname: str,
+        patronymic: str,
         phone: str,
+        redacted_fields: {
+          type: 'array' as const,
+          items: { type: 'string' as const },
+        },
       }),
     },
-    pagination: paginationOutput,
+    pagination: cursorPaginationOutput,
   }),
-  handler: async ({ input, client }) => clients.lookupClients(client, input),
+  handler: async ({ input, client }) => {
+    const result = await clients.lookupClients(client, input);
+    const { items, pagination } = result.structuredContent;
+    // An empty page in the middle or at the end of a search is not a miss.
+    if (items.length === 0 && (pagination.has_more || input.cursor)) {
+      return result;
+    }
+    return {
+      ...result,
+      nextStep: items.length
+        ? callToolInstruction(
+            'clients_get_card',
+            `with location_id=${input.location_id} and client_id from the chosen items[].id`
+          )
+        : callToolInstruction(
+            'clients_lookup',
+            'with the same location_id and, as query, only the first name or a shorter part of it'
+          ),
+    };
+  },
 });
 
 // ========== clients_delete ==========
@@ -417,13 +625,14 @@ export const clientsDeleteTool = defineTool({
   name: 'clients_delete',
   category: 'Clients',
   description:
-    'Permanently delete one specifically identified client from one location. Resolve and verify the exact client ID with clients_lookup or clients_get_card first; this is not a bulk cleanup operation.',
+    'Delete one client card from one location. Verify the exact client id with clients_lookup or clients_get_card first; not for bulk cleanup.',
   annotations: {
     title: 'Clients: Delete One Client',
     destructiveHint: true,
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'clients_lookup',
   input: z.object({
     location_id: locationId,
     client_id: z
@@ -437,20 +646,23 @@ export const clientsDeleteTool = defineTool({
     target: (input) =>
       `client ${input.client_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const { data } = await client.request<{
-        id?: number;
-        name?: string;
-        phone?: string;
-      }>('GET', `/client/${input.location_id}/${input.client_id}`);
-      if (!data?.id) return undefined;
-      const phone = data.phone ? `, ${data.phone}` : '';
-      return `client ${data.name ?? 'without a name'}${phone}, id ${data.id}, at location ${input.location_id}`;
+      const card = await getClient(client, input.location_id, input.client_id);
+      const name = [card.name, card.surname].filter(Boolean).join(' ');
+      // Two clients of one first name differ by what the user cannot see.
+      const withheld = card.redacted_fields.includes('surname')
+        ? ' (Altegio withheld the surname)'
+        : '';
+      return (
+        `client ${input.client_id} at location ${input.location_id}` +
+        (name ? `: "${name}"` : ', without a name') +
+        withheld
+      );
     },
     consequence:
-      'The whole client card leaves the base: contact details, tags, comments, consent record and loyalty balances go with it, and the visit history rows lose the client they pointed at. This cannot be undone.',
+      'The client card leaves the client base of this location. Altegio keeps the stored contacts, comments, appointments, visits and files: this does not erase personal data. Loyalty cards, memberships, gift cards and client accounts stay linked to the phone number: a new card with the same phone can use them.',
   },
   handler: async ({ input, client }) => {
-    await client.deleteClient(input.location_id, input.client_id);
+    await deleteClient(client, input.location_id, input.client_id);
     return {
       text: `Deleted client ${input.client_id} from location ${input.location_id}`,
     };

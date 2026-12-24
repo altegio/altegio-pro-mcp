@@ -106,5 +106,10 @@ describe('api_call_operation tool', () => {
       'missing required: appointment_id'
     );
     expect(result.content[0]?.text).toContain('Put them in `params`');
+    expect(result.structuredContent).toMatchObject({
+      next_step: expect.stringMatching(
+        /missing required: appointment_id[\s\S]*Put them in `params`[\s\S]*api_describe_operation/
+      ),
+    });
   });
 });

@@ -235,7 +235,7 @@ describe('the curated-tool dispatcher, end to end', () => {
   it('runs a read through tools_call_read, and refuses a change there without calling out', async () => {
     const session = await openSession('/mcp', FULL_GRANT);
     const read = await session.call('tools_call_read', {
-      tool: 'positions_list',
+      tool: 'booking_forms_list',
       arguments: { location_id: 4564 },
     });
     expect(read.result?.isError).not.toBe(true);
@@ -255,7 +255,7 @@ describe('the curated-tool dispatcher, end to end', () => {
     const toolLog = jest.spyOn(createLogger('tool-calls'), 'info');
     const session = await openSession('/mcp', FULL_GRANT);
     await session.call('tools_call_read', {
-      tool: 'positions_list',
+      tool: 'booking_forms_list',
       arguments: { location_id: 4564 },
     });
     const lines = toolLog.mock.calls.map(
@@ -264,7 +264,7 @@ describe('the curated-tool dispatcher, end to end', () => {
     expect(lines).toContainEqual(
       expect.objectContaining({
         event: 'tool_call',
-        tool: 'positions_list',
+        tool: 'booking_forms_list',
         via: 'tools_call_read',
         route: '/mcp',
         outcome: 'success',
@@ -275,7 +275,7 @@ describe('the curated-tool dispatcher, end to end', () => {
   it('answers a dispatched call with the tool’s own validation', async () => {
     const session = await openSession('/mcp', FULL_GRANT);
     const invalid = await session.call('tools_call_read', {
-      tool: 'positions_list',
+      tool: 'booking_forms_list',
       arguments: { location_id: 'not a number' },
     });
     expect(invalid.result?.isError).toBe(true);
@@ -309,24 +309,24 @@ describe('the curated-tool dispatcher, end to end', () => {
 
   it('asks for the tool’s own confirmation through the dispatcher, and runs on the repeat', async () => {
     const session = await openSession('/mcp', FULL_GRANT);
-    const args = { location_id: 4564, service_id: 7 };
+    const args = { location_id: 4564, form_id: 7 };
     const asked = await session.call('tools_call_destructive', {
-      tool: 'services_delete',
+      tool: 'booking_forms_delete',
       arguments: args,
     });
     expect(asked.result?.structuredContent).toMatchObject({
       status: 'confirmation_required',
       changed: false,
-      tool: 'services_delete',
+      tool: 'booking_forms_delete',
     });
     expect(textOf(asked)).toContain(
-      'call tools_call_destructive again with tool "services_delete" and the same arguments, adding confirmation_token'
+      'call tools_call_destructive again with tool "booking_forms_delete" and the same arguments, adding confirmation_token'
     );
     expect(upstreamCalls.some((call) => call.startsWith('DELETE'))).toBe(false);
 
     const token = asked.result!.structuredContent!.confirmation_token as string;
     const done = await session.call('tools_call_destructive', {
-      tool: 'services_delete',
+      tool: 'booking_forms_delete',
       arguments: { ...args, confirmation_token: token },
     });
     expect(done.result?.isError).not.toBe(true);
@@ -334,10 +334,10 @@ describe('the curated-tool dispatcher, end to end', () => {
       upstreamCalls.filter((call) => call.startsWith('DELETE'))
     ).toHaveLength(1);
 
-    // The same token does not fit another service.
+    // The same token does not fit another form.
     const other = await session.call('tools_call_destructive', {
-      tool: 'services_delete',
-      arguments: { ...args, service_id: 8, confirmation_token: token },
+      tool: 'booking_forms_delete',
+      arguments: { ...args, form_id: 8, confirmation_token: token },
     });
     expect(other.result?.isError).toBe(true);
     expect(textOf(other)).toContain('not valid for these arguments');
@@ -345,7 +345,7 @@ describe('the curated-tool dispatcher, end to end', () => {
 
   it('runs a tool it does not list when named directly, past the same gates', async () => {
     const session = await openSession('/mcp', READ_GRANT);
-    const read = await session.call('positions_list', {
+    const read = await session.call('booking_forms_list', {
       location_id: 4564,
     });
     expect(read.result?.isError).not.toBe(true);
@@ -361,9 +361,9 @@ describe('the curated-tool dispatcher, end to end', () => {
     const session = await openSession('/mcp/full', FULL_GRANT);
     const names = (await session.list()).result.tools.map((tool) => tool.name);
     expect(names).not.toContain('tools_call_read');
-    expect(names).toContain('positions_list');
+    expect(names).toContain('booking_forms_list');
     const refused = await session.call('tools_call_read', {
-      tool: 'positions_list',
+      tool: 'booking_forms_list',
       arguments: { location_id: 4564 },
     });
     expect(refused.error?.message).toContain(

@@ -7,12 +7,12 @@
  */
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { AltegioApiError, AuthenticationError } from '../../utils/errors.js';
-import { upstreamDetail } from '../../tools/tool-result.js';
 import {
   httpFromClient,
   requireUserToken,
   type AltegioHttp,
 } from '../altegio-http.js';
+import { failureOfResponse, failureText, withFailure } from '../failure.js';
 import type { AvailabilityApi, CalendarCell } from '../availability-api.js';
 
 const TIME = /^\d{2}:\d{2}$/;
@@ -23,11 +23,6 @@ async function safeJson(response: Response): Promise<unknown> {
   } catch {
     return undefined;
   }
-}
-
-function upstreamMessage(payload: unknown): string | null {
-  const meta = (payload as { meta?: { message?: unknown } } | undefined)?.meta;
-  return upstreamDetail(meta?.message);
 }
 
 export class AvailabilityAdapter implements AvailabilityApi {
@@ -48,17 +43,22 @@ export class AvailabilityAdapter implements AvailabilityApi {
       `/timetable/seances/${locationId}/${teamMemberId}/${date}`
     );
     const payload = await safeJson(response);
-    if (response.status === 401) {
-      throw new AuthenticationError(
-        `Session expired while trying to ${context}.`
-      );
-    }
     if (!response.ok) {
-      const detail = upstreamMessage(payload);
-      throw new AltegioApiError(
-        `Failed to ${context} (HTTP ${response.status}).${detail ? ` ${detail}` : ''}`,
-        response.status,
-        payload
+      const failure = failureOfResponse(response, payload);
+      throw withFailure(
+        response.status === 401
+          ? new AuthenticationError(
+              `Session expired while trying to ${context}.`
+            )
+          : new AltegioApiError(
+              failureText(
+                `Failed to ${context} (HTTP ${response.status}).`,
+                failure
+              ),
+              response.status,
+              payload
+            ),
+        failure
       );
     }
     const data = (payload as { data?: unknown } | undefined)?.data;

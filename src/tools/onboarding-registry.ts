@@ -1,4 +1,5 @@
 import type { McpToolSpec } from './factory.js';
+import { withNextStepSchema } from './tool-result.js';
 import * as output from './output-schemas.js';
 import {
   prepareConfirmation,
@@ -8,7 +9,7 @@ import {
   type PreparedConfirmation,
 } from './confirmation.js';
 
-export const onboardingTools: McpToolSpec[] = [
+const onboardingSpecs: McpToolSpec[] = [
   {
     name: 'onboarding_start',
     description:
@@ -400,6 +401,11 @@ export const onboardingTools: McpToolSpec[] = [
     },
   },
 ];
+
+export const onboardingTools = onboardingSpecs.map((spec) => ({
+  ...spec,
+  outputSchema: withNextStepSchema(spec.outputSchema),
+}));
 
 // ========== destructive-operation confirmation ==========
 

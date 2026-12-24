@@ -1,57 +1,6 @@
 import { AltegioClient } from '../altegio-client.js';
 import { AltegioApiError } from '../../utils/errors.js';
-import type { AltegioConfig } from '../../types/altegio.types.js';
 import { runWithContext } from '../../request-context.js';
-
-describe('AltegioClient - updateLocation', () => {
-  let client: AltegioClient;
-  const mockConfig: AltegioConfig = {
-    partnerToken: 'test-token',
-    userToken: 'test-user-token',
-  };
-
-  beforeEach(() => {
-    client = new AltegioClient(mockConfig, '/tmp/test-credentials');
-    global.fetch = jest.fn();
-  });
-
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  it('should PUT /locations/{id} with the update body', async () => {
-    (global.fetch as jest.Mock).mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        success: true,
-        data: { id: 4564, title: 'Renamed Salon' },
-        meta: {},
-      }),
-    });
-
-    const result = await client.updateLocation(4564, {
-      title: 'Renamed Salon',
-      city: 'Berlin',
-    });
-
-    expect(result.title).toBe('Renamed Salon');
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/locations/4564'),
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({ title: 'Renamed Salon', city: 'Berlin' }),
-      })
-    );
-  });
-
-  it('should throw when not authenticated', async () => {
-    const unauth = new AltegioClient({ partnerToken: 'test' }, '/tmp/test');
-    await expect(unauth.updateLocation(4564, { title: 'x' })).rejects.toThrow(
-      'Not authenticated'
-    );
-  });
-});
 
 describe('AltegioClient - company-scoped location listing', () => {
   beforeEach(() => {

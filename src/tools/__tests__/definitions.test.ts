@@ -1,5 +1,6 @@
 import * as defs from '../definitions/index.js';
 import type { DefinedTool } from '../factory.js';
+import { allToolEntries } from '../inventory.js';
 
 const tools = (Object.values(defs) as unknown[]).filter(
   (t): t is DefinedTool =>
@@ -11,7 +12,7 @@ describe('factory tool definitions', () => {
   // the nine inventory tools, visits_add_product and visits_remove_product,
   // and the four tools of the curated-tool dispatcher.
   it('exposes all factory-defined tools', () => {
-    expect(tools.length).toBe(175);
+    expect(tools.length).toBe(176);
   });
 
   it('every tool produces a valid MCP spec', () => {
@@ -62,5 +63,18 @@ describe('factory tool definitions', () => {
   it('tool names are unique', () => {
     const names = tools.map((t) => t.meta.name);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('requires a string-or-null next_step in every tool output contract', () => {
+    for (const { spec } of allToolEntries()) {
+      expect({ name: spec.name, schema: spec.outputSchema }).toMatchObject({
+        name: spec.name,
+        schema: {
+          type: 'object',
+          properties: { next_step: { type: ['string', 'null'] } },
+          required: expect.arrayContaining(['next_step']),
+        },
+      });
+    }
   });
 });

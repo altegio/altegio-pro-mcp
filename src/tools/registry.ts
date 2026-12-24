@@ -30,7 +30,14 @@ import {
   type FacetIndex,
 } from './facets.js';
 import { addressesServing, listView } from './listing.js';
-import type { ToolResult } from './tool-result.js';
+import {
+  splitRetired,
+  withErrorHandling,
+  withNextStep,
+  type ToolResult,
+} from './tool-result.js';
+import { isV3Tool } from './v3-tools.js';
+import { legacySignIn } from '../api/http-failure.js';
 import {
   ELICITATION_TIMEOUT_MS,
   ElicitationTimeout,
@@ -47,6 +54,9 @@ import {
   onboardingTools,
 } from './onboarding-registry.js';
 import {
+  assertChainAllowed,
+  assertCompanyAllowed,
+  getRequestGrants,
   getRequestScopes,
   requestContextFromHeaders,
   requestPrincipalKey,
@@ -60,7 +70,11 @@ import {
   requiredScopesForCall,
   type ToolScope,
 } from './scopes.js';
-import { runOnView, type ServingView } from './serving-view.js';
+import {
+  callToolInstruction,
+  runOnView,
+  type ServingView,
+} from './serving-view.js';
 import {
   legacyAliasTargets,
   translateLegacyArguments,
@@ -75,6 +89,7 @@ import {
   AuthenticationError,
   ExecutorRefusalError,
   InvalidParamsError,
+  LegacySignInError,
 } from '../utils/errors.js';
 import {
   createToolCallObservation,
@@ -149,6 +164,45 @@ function outOfFacetError(
     ErrorCode.MethodNotFound,
     `Tool "${name}" is not served by the "${facet}" view of this endpoint.${where}`
   );
+}
+
+/** The id an argument names as the schema reads it: a positive integer or its digits. */
+function idArgument(args: unknown, key: string): number | undefined {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return undefined;
+  }
+  const value = (args as Record<string, unknown>)[key];
+  const id =
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0
+    ? id
+    : undefined;
+}
+
+/**
+ * The refusal the API client would give the location or chain a call names,
+ * checked against the scopes this call needs. The scope gate knows only the
+ * union across the consent, so a deletion in a location granted without the
+ * write would otherwise prompt a person and then fail.
+ */
+function reachRefusal(
+  args: unknown,
+  required: readonly ToolScope[]
+): AltegioApiError | undefined {
+  const location = idArgument(args, 'location_id');
+  const chain = idArgument(args, 'chain_id');
+  try {
+    runWithRequiredScopes(required, () => {
+      if (location !== undefined) assertCompanyAllowed(location);
+      if (chain !== undefined) assertChainAllowed(chain);
+    });
+  } catch (error) {
+    if (error instanceof AltegioApiError && error.statusCode === 403) {
+      return error;
+    }
+    throw error;
+  }
+  return undefined;
 }
 
 /**
@@ -260,6 +314,8 @@ export type ToolErrorClass =
   | 'upstream_4xx'
   | 'upstream_5xx'
   | 'auth'
+  /** A tool of API v3 called with the old Altegio sign-in. */
+  | 'legacy_sign_in'
   | 'scope_denied'
   | 'out_of_view'
   | 'confirmation_required'
@@ -301,25 +357,37 @@ function unknownToolResult(
       `This server has no tool${name}. Refresh the tool list with ` +
       'tools/list and call one of the tools it returns.';
   }
-  return { content: [{ type: 'text', text }], isError: true };
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: { next_step: text },
+    isError: true,
+  };
 }
 
 /**
  * The answer to a former tool name whose arguments, translated to its
  * replacement's names, still do not fit: what to change, in the replacement's
  * argument names only. An argument the replacement does not take is counted,
- * never named — it is caller text, not one of our fixed strings.
+ * never named — it is caller text, not one of our fixed strings — unless the
+ * replacement retired it: then its hint says what to pass instead.
  */
 function legacyArgumentsResult(
   requested: string,
   target: string,
-  issues: ZodError['issues']
+  issues: ZodError['issues'],
+  retired?: Readonly<Record<string, string>>
 ): ToolResult {
+  const hints: string[] = [];
   const problems: string[] = [];
   let unknown = 0;
   for (const issue of issues) {
     if (issue.code === 'unrecognized_keys') {
-      unknown += issue.keys.length;
+      const keys = splitRetired(
+        issue.keys,
+        issue.path.length === 0 ? retired : undefined
+      );
+      hints.push(...keys.hints);
+      unknown += keys.unknown.length;
     } else if (
       issue.code === 'too_big' &&
       issue.path.length === 1 &&
@@ -343,12 +411,20 @@ function legacyArgumentsResult(
       `${unknown} argument${unknown === 1 ? '' : 's'} it does not take`
     );
   }
+  // Every hint is ours and says what replaced an argument; none is cut.
+  const listed = [...hints, ...problems.slice(0, 5)].join('; ');
   const text =
     `\`${requested}\` is a former tool name for \`${target}\`, and its ` +
-    `arguments do not fit \`${target}\`: ${problems.slice(0, 5).join('; ')}. ` +
+    `arguments do not fit \`${target}\`: ${listed}. ` +
     `Call \`${target}\` with the arguments its current input schema defines ` +
     '(refresh the tool list with tools/list).';
-  return { content: [{ type: 'text', text }], isError: true };
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: {
+      next_step: `Correct the arguments (${listed}). ${callToolInstruction(target, 'with the arguments in its current input schema')}`,
+    },
+    isError: true,
+  };
 }
 
 /**
@@ -428,6 +504,9 @@ function classifyFailure(
     return { error_class: 'cancelled' };
   const cause = thrown ?? observation.lastError;
   const status = observation.upstreamErrorStatus;
+  if (cause instanceof LegacySignInError) {
+    return { error_class: 'legacy_sign_in' };
+  }
   if (observation.upstreamFailure === 'timeout' || isTimeout(cause)) {
     return { error_class: 'timeout' };
   }
@@ -526,6 +605,10 @@ export function registerTools(
     factoryTools.map((tool) => [tool.meta.name, tool.inputIssues])
   );
 
+  const retiredOf = new Map(
+    factoryTools.map((tool) => [tool.meta.name, tool.meta.retired])
+  );
+
   // Destructive tools that require a human confirmation before they run. The
   // gate is enforced here and nowhere else: this is the only code path that
   // has both the MCP `Server` (to send `elicitation/create`) and the id of the
@@ -593,6 +676,10 @@ export function registerTools(
       dispatcherFor(entry.spec),
     ])
   );
+  const replyView: ServingView = {
+    ...servingView,
+    dispatcherFor: (name) => (visible.has(name) ? undefined : tiers.get(name)),
+  };
   const dispatchTargets: DispatchTargets = {
     lists: (name) => visible.has(name),
     reaches: (name) => reachable.has(name),
@@ -688,7 +775,12 @@ export function registerTools(
       if (aliasIssues) {
         call.errorClass = 'validation';
         call.validation = summarizeIssues(aliasIssues);
-        return legacyArgumentsResult(requested, name, aliasIssues);
+        return legacyArgumentsResult(
+          requested,
+          name,
+          aliasIssues,
+          retiredOf.get(name)
+        );
       }
 
       // Scope check before anything else the call does. It precedes the
@@ -704,10 +796,25 @@ export function registerTools(
         toolName: name,
         required,
         granted: getRequestScopes(),
+        consentHasNoLocation: getRequestGrants()?.locationIds.size === 0,
       });
       if (denial) {
         call.errorClass = 'scope_denied';
         return denial;
+      }
+
+      // API v3 takes only an Altegio OAuth sign-in. Said before the
+      // confirmation and before any request, and only for arguments that fit:
+      // a wrong argument is the caller's to correct either way.
+      if (
+        isV3Tool(name) &&
+        client.userTokenKind() === 'legacy' &&
+        inputIssuesOf.get(name)?.(callArgs) === undefined
+      ) {
+        call.errorClass = 'legacy_sign_in';
+        return withErrorHandling(name, () =>
+          Promise.reject(legacySignIn(name))
+        );
       }
 
       // Destructive operations stop here until a human says yes. `stop` is
@@ -718,6 +825,17 @@ export function registerTools(
       const prepared = confirmations.get(name)?.(callArgs);
       let confirmed: ConfirmedCall | undefined;
       if (prepared) {
+        // Nobody is asked to confirm what the consent refuses at the target.
+        // The parsed arguments, as the gate binds them: an argument the tool
+        // drops names nothing the call reaches.
+        const unreachable = reachRefusal(
+          'binding' in prepared ? prepared.binding : callArgs,
+          required
+        );
+        if (unreachable) {
+          call.errorClass = 'scope_denied';
+          return withErrorHandling(name, () => Promise.reject(unreachable));
+        }
         const gate = await requireConfirmation({
           toolName: name,
           args: callArgs,
@@ -777,6 +895,8 @@ export function registerTools(
         ...(extra.sessionId ? { session: sessionLogId(extra.sessionId) } : {}),
         client_name: logSafeToken(clientInfo?.name) ?? agent.name,
         client_version: logSafeToken(clientInfo?.version) ?? agent.version,
+        // The Altegio agent plugin the connection belongs to, when it names one.
+        plugin: logSafeToken(headers?.['x-altegio-plugin']),
       };
       // Counts, classes and validated names only: never arguments or text.
       const fields = () => {
@@ -854,7 +974,9 @@ export function registerTools(
       const log = createLogger('tool-calls');
       try {
         const completed = await runObservingToolCall(observation, () =>
-          runOnView(servingView, execute)
+          runOnView(replyView, async () =>
+            withNextStep(await execute(), call.tool)
+          )
         );
         // A gate stop other than a plain token request is an error even when
         // its result is a token: the prompt failed, and the call reports it.

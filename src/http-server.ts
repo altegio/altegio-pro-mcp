@@ -587,6 +587,10 @@ export function createApp(
                 ),
               }
             : {}),
+          // The Altegio agent plugin that opens the session, when it names one.
+          ...(method === 'initialize'
+            ? { plugin: logSafeToken(req.headers['x-altegio-plugin']) }
+            : {}),
           http_status: res.statusCode,
           ...(res.locals.limitedBy
             ? { limited_by: res.locals.limitedBy, error_type: 'admission' }

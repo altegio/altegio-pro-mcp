@@ -132,7 +132,7 @@ export interface SupersededOperation {
 
 export const catalog = catalogJson as unknown as Catalog;
 
-/** Specs served by the live API; anything else (`v3`) is a preview contract. */
+/** Specs the executor calls; it only describes operations of any other (`v3`). */
 const LIVE_SOURCES = new Set(['v1', 'v2']);
 
 /** Whether an operation's spec is served by the live API today. */
@@ -272,6 +272,19 @@ export function fallbacksFor(
 /** Whether an operation is only a preview of a future contract. */
 export function isPreview(op: Pick<CatalogOperation, 'source'>): boolean {
   return !isLiveSource(op.source);
+}
+
+/**
+ * Why the executor does not call an operation outside the live sources. A
+ * contract marks an operation `available` once the API serves it; the executor
+ * still calls V1 and V2 only.
+ */
+export function notExecutableReason(
+  op: Pick<CatalogOperation, 'source' | 'status'>
+): string {
+  return op.status === 'available'
+    ? `the API serves it, but the executor does not call ${op.source} operations`
+    : `the API does not serve it yet (${op.source}, status: ${op.status ?? 'preview'})`;
 }
 
 /** The curated tool that already covers this operation, if any. */

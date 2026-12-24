@@ -1,8 +1,8 @@
 # V1 API contract notes
 
-This document records API behavior that materially affects safe location
-management. Curated MCP tools use public B2B V1 only; internal V2 endpoints are
-not used.
+This document records V1 behavior that materially affects safe location
+management. It covers what still calls V1: the tools that work through V2 or V3
+are named in `src/tools/api-mapping.ts`, and the V3 ones also in the README.
 
 ## Canonical URLs
 
@@ -26,24 +26,21 @@ the path from the developers specification.
 
 - All V1 location list and single-location reads enforce `my=1`, including
   calls through the universal executor and legacy URL aliases. The filter is
-  server policy, not a caller-controlled option. `locations_list` still accepts
-  the deprecated `managed_only` flag for compatibility, but neither value can
-  disable the filter; its advertised default is now `true`.
-- `locations_list` with a declared `X-Altegio-Company-Id` scope resolves those
-  exact location IDs. It does not depend on `GET /locations?my=1`, which may be
-  empty for per-request application credentials. Pagination is one-based.
-- Service creation defaults `active` to `1`. Service output uses the API's
-  canonical price fields and exposes activation, duration and team-member links.
-- `services_update` reads the current service, merges only the requested fields,
-  preserves the full `staff` link array, and sends the documented
-  `PUT /services/{location_id}/{service_id}` request. It refuses an unsafe update
-  when the read response does not include `staff`.
+  server policy, not a caller-controlled option. `locations_list` no longer
+  reads V1: it lists the locations of the Altegio consent through API v3.
+- The V1 location list, which still resolves time zones for analytics, reads
+  the exact location IDs of a declared `X-Altegio-Company-Id` scope. It does not
+  depend on `GET /locations?my=1`, which may be empty for per-request
+  application credentials. Pagination is one-based.
+- Service creation through V1, which only the onboarding wizard still uses,
+  defaults `active` to `1`. `services_list`, `services_create`,
+  `services_update`, `services_delete` and `services_unlink_team_member` work
+  through API v3.
 - Appointment output preserves staff, client, service lines, totals and raw
   attendance/confirmation fields while also projecting a canonical visit status.
-- `locations_update` performs a read-back and reports fields as verified or
-  unconfirmed; it never claims success from the PUT response alone.
 - Public V1 destructive tools use the exact documented entity endpoint for
-  clients, service categories, booking forms, and location users. User removal
+  booking forms and location users; clients and service categories are deleted
+  through V1 only by the onboarding rollback. User removal
   requires the same user ID in `user_id` and `confirm_user_id`.
 - Positions use `GET /locations/{location_id}/team_members/positions` and
   `POST /locations/{location_id}/positions/quick`. Public V1 has no position
@@ -51,9 +48,6 @@ the path from the developers specification.
 
 ## Upstream documentation or API follow-ups
 
-- The location update request documents `phones`, but the documented response
-  omits it and live persistence can disagree. The MCP therefore reports phone
-  changes as unconfirmed unless read-back proves them.
 - The modern staff-schedule controller expects wire key `staff_id`, while the
   public specification says `team_member_id`. The MCP keeps the canonical name
   at its boundary and translates it on the wire; the OpenAPI specification needs

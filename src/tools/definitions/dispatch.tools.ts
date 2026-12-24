@@ -79,7 +79,18 @@ export const toolsSearchTool = defineTool({
   outputSchema: searchOutput,
   handler: async ({ input }) => {
     const result = searchTools(input.query, input.limit);
-    return { text: searchText(result), structuredContent: result };
+    const [first] = result.matches;
+    return {
+      text: searchText(result),
+      structuredContent: result,
+      nextStep: !first
+        ? 'Call tools_search with a broader query or the exact tool name.'
+        : result.total_matches === 1
+          ? first.call_with
+            ? `Call ${first.call_with} with tool="${first.name}" and put the inputs described by matches[0].input_schema inside arguments.`
+            : `Call ${first.name} directly with the arguments from its input schema.`
+          : 'Choose the match that fits the task. Call matches[].name directly when listed, or call the exact dispatcher in matches[].call_with with tool set to that name and arguments matching its input_schema.',
+    };
   },
 });
 

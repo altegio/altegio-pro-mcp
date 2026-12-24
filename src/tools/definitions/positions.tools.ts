@@ -1,15 +1,29 @@
-import { paginationInput, paginateCollection } from '../pagination.js';
 import { z } from 'zod';
+import {
+  createPosition,
+  deletePosition,
+  getPosition,
+  listPositions,
+} from '../../api/v3/positions.js';
 import { defineTool } from '../factory.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import type { AltegioPosition } from '../../types/altegio.types.js';
-import { AltegioApiError } from '../../utils/errors.js';
 import {
   ConfirmationRefusal,
   stateVersion,
   type ConfirmedCall,
 } from '../confirmation.js';
-import { positionsOutput, positionEntityOutput } from '../output-schemas.js';
+import {
+  positionCreateOutput,
+  positionEntityOutput,
+  positionsOutput,
+} from '../output-schemas.js';
+import {
+  cursorInput,
+  cursorPagination,
+  emptyPageText,
+  pageHeading,
+} from '../pagination.js';
 import {
   withUntrustedBlock,
   sanitizeUntrusted,
@@ -20,7 +34,7 @@ export const getPositionsTool = defineTool({
   name: 'positions_list',
   category: 'Positions',
   description:
-    'Get the positions that can be assigned to team members in a location, with their descriptions.',
+    'Get the positions that can be assigned to team members in a location: id and title. Paged: follow pagination.next_cursor.',
   annotations: {
     title: 'Get Positions',
     readOnlyHint: true,
@@ -28,41 +42,40 @@ export const getPositionsTool = defineTool({
   },
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
-    ...paginationInput,
+    ...cursorInput,
   }),
   outputSchema: positionsOutput,
   handler: async ({ input, client }) => {
-    const { items: positions, pagination } = paginateCollection(
-      await client.getPositions(input.location_id),
-      input
-    );
-
-    if (!positions || positions.length === 0) {
+    const page = await listPositions(client, input.location_id, input);
+    const items = page.data.map(({ id, title }) => ({ id, title }));
+    const structuredContent = {
+      items,
+      pagination: cursorPagination(input.page_size, page),
+    };
+    if (items.length === 0) {
       return {
-        text: 'No positions found for this location.',
-        structuredContent: { items: [], count: 0, ...pagination },
+        text: emptyPageText(
+          'No positions found for this location.',
+          page,
+          input.cursor
+        ),
+        structuredContent,
       };
     }
 
     // A position title is named by the staff of the location.
     const lines = [
-      `Found ${positions.length} position(s), ids: ${positions.map((p) => p.id).join(', ')}.`,
+      pageHeading('position(s)', page, input.cursor),
+      ...items.map((p) => `- Position ${p.id}`),
     ];
-    const untrusted: UntrustedField[] = positions.flatMap((p) => [
-      { label: `position ${p.id} title`, value: p.title },
-      { label: `position ${p.id} description`, value: p.description ?? null },
-    ]);
+    const untrusted: UntrustedField[] = items.map((p) => ({
+      label: `position ${p.id} title`,
+      value: p.title,
+    }));
 
     return {
       text: withUntrustedBlock(lines.join('\n'), untrusted, { maxChars: 200 }),
-      structuredContent: {
-        items: positions.map((p) => ({
-          id: p.id,
-          title: p.title,
-          description: p.description ?? null,
-        })),
-        pagination,
-      },
+      structuredContent,
     };
   },
 });
@@ -71,36 +84,30 @@ export const createPositionTool = defineTool({
   name: 'positions_create',
   category: 'Positions',
   description:
-    'Create a position (team-member role, e.g. Stylist) with a title and optional description.',
+    'Create a position (team-member role, e.g. Stylist); add a description with positions_update. The location must be in a chain.',
   annotations: {
     title: 'Create Position',
     destructiveHint: false,
     openWorldHint: true,
     idempotentHint: false,
   },
+  verifyWith: 'positions_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
-    title: z.string().min(1).max(100).describe('Position title'),
-    description: z
-      .string()
-      .max(1000)
-      .optional()
-      .describe('What the position does, shown to the team.'),
+    title: z.string().trim().min(1).max(100).describe('Position title'),
   }),
-  outputSchema: positionEntityOutput,
+  retired: { description: 'Set it after creation with positions_update.' },
+  outputSchema: positionCreateOutput,
   handler: async ({ input, client }) => {
-    const { location_id, ...positionData } = input;
-    const position = await client.createPosition(location_id, positionData);
+    const { id, title } = await createPosition(client, input.location_id, {
+      title: input.title,
+    });
     return {
       text: withUntrustedBlock(
-        `Successfully created position ${position.id}.`,
-        [{ label: 'title', value: position.title }]
+        `Created position ${id} at location ${input.location_id}.`,
+        [{ label: 'title', value: title }]
       ),
-      structuredContent: {
-        id: position.id,
-        title: sanitizeUntrusted(position.title) ?? undefined,
-        description: sanitizeUntrusted(position.description ?? null),
-      },
+      structuredContent: { id, title: sanitizeUntrusted(title) ?? '' },
     };
   },
 });
@@ -272,13 +279,14 @@ export const deletePositionTool = defineTool({
   name: 'positions_delete',
   category: 'Positions',
   description:
-    'Delete a position from a location. The confirmation names the team members who hold it; give them another position first with team_members_update if they need one.',
+    'Delete a position from a location. Altegio refuses while working team members hold it: change their position in Altegio first.',
   annotations: {
     title: 'Delete Position',
     destructiveHint: true,
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'positions_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     position_id: z
@@ -292,45 +300,22 @@ export const deletePositionTool = defineTool({
     target: (input) =>
       `position ${input.position_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const position = await client.getPosition(
+      const position = await getPosition(
+        client,
         input.location_id,
         input.position_id
       );
-      return `position "${position.title}", id ${position.id}, at location ${input.location_id}`;
+      return `position ${input.position_id} at location ${input.location_id}: "${position.title}"`;
     },
     consequence:
-      'The position leaves the location’s list for good and cannot be restored; the team members who hold it are listed below.',
-    detail: async (input, client) => {
-      const holders = (await client.getStaff(input.location_id)).filter(
-        (member) => member.position?.id === input.position_id
-      );
-      return holders.length
-        ? `${holders.length} team member(s) hold it: ids ${holders.map((m) => m.id).join(', ')}.`
-        : 'No team member holds it.';
-    },
+      'The position is removed from this location; the chain and its other locations keep it. Altegio refuses while working team members hold it. Dismissed and deleted team members lose it.',
   },
   handler: async ({ input, client }) => {
-    // A repeat finds the position gone: V2 answers 404.
-    const gone = await client
-      .deletePosition(input.location_id, input.position_id)
-      .then(
-        () => false,
-        (error: unknown) => {
-          if (error instanceof AltegioApiError && error.statusCode === 404)
-            return true;
-          throw error;
-        }
-      );
+    const { location_id, position_id } = input;
+    await deletePosition(client, location_id, position_id);
     return {
-      text: gone
-        ? `Position ${input.position_id} is not at location ${input.location_id}: it was deleted already, or the id is wrong (positions_list).`
-        : `Deleted position ${input.position_id} from location ${input.location_id}.`,
-      structuredContent: {
-        location_id: input.location_id,
-        position_id: input.position_id,
-        deleted: !gone,
-        already_deleted: gone,
-      },
+      text: `Deleted position ${position_id} from location ${location_id}.`,
+      structuredContent: { location_id, position_id },
     };
   },
 });

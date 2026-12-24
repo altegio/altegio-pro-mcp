@@ -4,7 +4,6 @@ import { createServer } from '../server.js';
 import { registerTools } from '../tools/registry.js';
 import { ALL_TOOLS_FACET } from '../tools/facets.js';
 import { AltegioClient } from '../providers/altegio-client.js';
-import { ToolHandlers } from '../tools/handlers.js';
 import { Server } from '@modelcontextprotocol/server';
 import { getRequestUserToken } from '../request-context.js';
 
@@ -132,7 +131,7 @@ describe('Tool Registration', () => {
     }
 
     // Total: 84 served factory-defined + 12 onboarding = 96 tools
-    expect(toolNames.length).toBe(177);
+    expect(toolNames.length).toBe(178);
     // stdio lists every tool, so it carries no dispatcher.
     expect(toolNames).not.toContain('tools_search');
   });
@@ -164,9 +163,9 @@ describe('Tool Registration', () => {
     } as unknown as Server;
     let tokenSeenByClient: string | undefined;
     const client = {
-      getCompanies: async () => {
+      getCurrentUser: async () => {
         tokenSeenByClient = getRequestUserToken();
-        return [];
+        return { id: 1, lang: 'en' };
       },
     } as unknown as AltegioClient;
 
@@ -175,8 +174,8 @@ describe('Tool Registration', () => {
     await callHandler!(
       {
         params: {
-          name: 'locations_list',
-          arguments: { managed_only: true, page_size: 1 },
+          name: 'users_get_current',
+          arguments: {},
         },
       },
       {
@@ -191,38 +190,6 @@ describe('Tool Registration', () => {
 
     expect(tokenSeenByClient).toBe('direct-user-token');
     expect(getRequestUserToken()).toBeUndefined();
-  });
-});
-
-describe('schedules_get', () => {
-  it('should format schedule entries', async () => {
-    const mockClient = {
-      getSchedule: jest.fn().mockResolvedValue([
-        {
-          team_member_id: 456,
-          date: '2025-10-27',
-          slots: [{ from: '09:00', to: '13:00' }],
-        },
-        {
-          team_member_id: 456,
-          date: '2025-10-28',
-          slots: [],
-        },
-      ]),
-    } as unknown as jest.Mocked<AltegioClient>;
-
-    const handlers = new ToolHandlers(mockClient);
-    const result = await handlers.getSchedule({
-      location_id: 123,
-      team_member_id: 456,
-      date_from: '2025-10-27',
-      date_to: '2025-10-28',
-    });
-
-    expect(result.content[0]?.text).toContain(
-      '2 schedule days for team member 456'
-    );
-    expect(result.content[0]?.text).toContain('2025-10-27: 09:00-13:00');
   });
 });
 
@@ -246,6 +213,7 @@ describe('users_get_current', () => {
     expect(text).not.toContain('never-shown');
     expect(result.structuredContent).toEqual({
       id: 1884217,
+      next_step: null,
       name: 'Owner',
       email: 'owner@example.test',
       language: 'pt',
@@ -274,6 +242,7 @@ describe('users_get_current', () => {
     expect(fromWeb).toHaveBeenCalledTimes(1);
     expect(result.structuredContent).toEqual({
       id: 5,
+      next_step: null,
       name: null,
       email: null,
       language: 'pl',
@@ -292,6 +261,7 @@ describe('users_get_current', () => {
     const result = await getCurrentUserTool.createHandler(client)({});
     expect(result.structuredContent).toEqual({
       id: 5,
+      next_step: null,
       name: null,
       email: null,
       language: null,
