@@ -199,7 +199,7 @@ function assertServerTokenRead(url: string, method = 'GET'): void {
     location === undefined ||
     !getRequestCompanyIds()?.has(location) ||
     [...searchParams.keys()].some((name) =>
-      /location|company|salon|chain/i.test(name)
+      /location|company|salon|chain|group_id/i.test(name)
     )
   ) {
     throw new AltegioApiError(

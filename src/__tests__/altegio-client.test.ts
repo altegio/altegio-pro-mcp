@@ -1285,6 +1285,11 @@ describe('AltegioClient', () => {
         '/locations/4564/services?chain_id=4564',
         undefined,
       ],
+      [
+        'a chain under the name of the older API',
+        '/locations/4564/services?group_id=777',
+        undefined,
+      ],
     ])(
       'sends nothing that is not one named location: %s',
       async (_case, path, scopedCompany) => {
