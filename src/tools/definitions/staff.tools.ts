@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { getTeamMember, listTeamMembers } from '../../api/v3/team-members.js';
+import {
+  deleteTeamMember,
+  getTeamMember,
+  listTeamMembers,
+} from '../../api/v3/team-members.js';
 import { defineTool } from '../factory.js';
 import {
   withUntrustedBlock,
@@ -305,13 +309,14 @@ export const deleteStaffTool = defineTool({
   name: 'team_members_delete',
   category: 'Team members',
   description:
-    'Remove a team member from the location, with their schedule and service links. Asks for confirmation first.',
+    'Remove a team member from the location. Appointments stay assigned to them. Altegio may refuse one with a login until their access is revoked. Asks for confirmation first.',
   annotations: {
     title: 'Delete Team Member',
     destructiveHint: true,
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'team_members_list',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z
@@ -325,20 +330,18 @@ export const deleteStaffTool = defineTool({
     target: (input) =>
       `team member ${input.team_member_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const member = (await client.getStaff(input.location_id)).find(
-        (candidate) => candidate.id === input.team_member_id
+      const { name, specialization } = await getTeamMember(
+        client,
+        input.location_id,
+        input.team_member_id
       );
-      if (!member) return undefined;
-      const position = member.position?.title
-        ? `, ${member.position.title}`
-        : '';
-      return `team member ${member.name}${position}, id ${member.id}, at location ${input.location_id}`;
+      return `team member ${input.team_member_id} at location ${input.location_id}: "${name}"${specialization ? `, ${specialization}` : ''}`;
     },
     consequence:
-      'They are removed from the location together with their work schedule and every service they were linked to, so they disappear from the booking grid and can no longer be booked. Appointments already in the calendar keep their record of who served the client. This cannot be undone through this server.',
+      'They can no longer be booked, and their seat in the license, if they hold one, is freed. Appointments, future ones too, stay assigned to them: move those first. They can be restored only in Altegio. If they have a login, Altegio may refuse until their access is revoked.',
   },
   handler: async ({ input, client }) => {
-    await client.deleteStaff(input.location_id, input.team_member_id);
+    await deleteTeamMember(client, input.location_id, input.team_member_id);
     return {
       text: `Deleted team member ${input.team_member_id} from location ${input.location_id}.`,
     };

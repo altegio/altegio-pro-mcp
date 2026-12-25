@@ -1,4 +1,5 @@
 /** Team members of a location in API v3. */
+import { DELETE_NOT_FOUND } from './errors.js';
 import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
 
 const NO_TEAM_MEMBER =
@@ -54,6 +55,31 @@ export function getTeamMember(
     { path: { location_id: locationId, team_member_id: teamMemberId } },
     'read the team member',
     { notFound: NO_TEAM_MEMBER, forbidden: READ_FORBIDDEN }
+  );
+}
+
+/**
+ * Delete a team member. When that takes a user's access to the location away,
+ * Altegio asks for `team_members:manage_access`, which this server does not
+ * request: no new consent can grant it.
+ */
+export function deleteTeamMember(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number
+): Promise<void> {
+  return callV3<void>(
+    client,
+    'deleteTeamMember',
+    { path: { location_id: locationId, team_member_id: teamMemberId } },
+    'delete the team member',
+    {
+      notFound: DELETE_NOT_FOUND,
+      missingScope: {
+        'team_members:manage_access':
+          "This team member has a login to Altegio, and deleting them would take that access away, which this connection may not do. Ask the user to revoke the team member's access in Altegio first, then retry. Reconnecting does not help.",
+      },
+    }
   );
 }
 

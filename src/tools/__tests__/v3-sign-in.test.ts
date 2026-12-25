@@ -71,6 +71,7 @@ const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
     team_member_id: 3,
   },
   services_update: { location_id: 1, service_id: 2, price_min: 10 },
+  team_members_delete: { location_id: 1, team_member_id: 2 },
   team_members_list: { location_id: 1 },
 };
 

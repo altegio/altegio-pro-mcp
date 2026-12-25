@@ -24,12 +24,14 @@ import { createLogger } from '../utils/logger.js';
 const LOCATION = 4564;
 const TEAM_MEMBER = 123;
 const SERVICE = 789;
+const TEAM_MEMBER_PATH = `/locations/${LOCATION}/team_members/${TEAM_MEMBER}`;
 
 type ElicitAnswer = 'accept' | 'decline' | 'cancel';
 
 interface Harness {
   client: Client;
-  deleteStaff: jest.Mock;
+  /** The path of every deletion Altegio received. */
+  deleted: jest.Mock;
   /** Every request to API v3: path, method, body. */
   v3: jest.Mock;
   elicitations: Array<{
@@ -40,19 +42,11 @@ interface Harness {
 }
 
 /** Stub the target reads and writes without touching real business data. */
-function altegioStub(deleteStaff: jest.Mock, v3: jest.Mock): AltegioClient {
+function altegioStub(v3: jest.Mock): AltegioClient {
   return {
     isAuthenticated: () => true,
     userTokenKind: () => 'oauth',
     apiV3Request: v3,
-    getStaff: jest.fn(async () => [
-      {
-        id: TEAM_MEMBER,
-        name: 'Ivan Petrov',
-        position: { id: 7, title: 'Stylist' },
-      },
-    ]),
-    deleteStaff,
   } as unknown as AltegioClient;
 }
 
@@ -73,23 +67,32 @@ async function connect(options: {
   noHandler?: boolean;
   elicitationTimeoutMs?: number;
 }): Promise<Harness> {
-  const deleteStaff = jest.fn(async () => undefined);
-  const v3 = jest.fn(async (path: string) =>
-    Response.json(
+  const deleted = jest.fn();
+  const v3 = jest.fn(async (path: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') {
+      deleted(path);
+      return new Response(null, { status: 204 });
+    }
+    return Response.json(
       path.endsWith(`/services/${SERVICE}`)
         ? { object: 'service', id: SERVICE, name: 'Test service' }
         : path.endsWith(`/team_members/${TEAM_MEMBER}`)
-          ? { object: 'team_member', id: TEAM_MEMBER, name: 'Ivan Petrov' }
+          ? {
+              object: 'team_member',
+              id: TEAM_MEMBER,
+              name: 'Ivan Petrov',
+              specialization: 'Stylist',
+            }
           : { object: 'list', data: [], has_more: false, next_cursor: null }
-    )
-  );
+    );
+  });
   const elicitations: Harness['elicitations'] = [];
 
   const server = new Server(
     { name: 'test-server', version: '0.0.0' },
     { capabilities: { tools: {} } }
   );
-  registerTools(server, altegioStub(deleteStaff, v3), {
+  registerTools(server, altegioStub(v3), {
     ...(options.elicitationTimeoutMs !== undefined
       ? { elicitationTimeoutMs: options.elicitationTimeoutMs }
       : {}),
@@ -153,7 +156,7 @@ async function connect(options: {
 
   return {
     client,
-    deleteStaff,
+    deleted,
     v3,
     elicitations,
     close: async () => {
@@ -216,14 +219,16 @@ describe('destructive confirmation — host WITH elicitation', () => {
       // The name comes from the API read, not from the raw ID.
       expect(h.elicitations[0]!.message).toContain('Ivan Petrov');
       expect(h.elicitations[0]!.message).toContain('Stylist');
-      expect(h.elicitations[0]!.message).toContain(`id ${TEAM_MEMBER}`);
+      expect(h.elicitations[0]!.message).toContain(
+        `team member ${TEAM_MEMBER}`
+      );
       expect(h.elicitations[0]!.message).toContain('can no longer be booked');
       expect(h.elicitations[0]!.requestedSchema).toEqual({
         type: 'object',
         properties: {},
       });
 
-      expect(h.deleteStaff).toHaveBeenCalledWith(LOCATION, TEAM_MEMBER);
+      expect(h.deleted).toHaveBeenCalledWith(TEAM_MEMBER_PATH);
       expect(firstText(result)).toContain('Deleted team member');
     } finally {
       await h.close();
@@ -276,7 +281,7 @@ describe('destructive confirmation — host WITH elicitation', () => {
       try {
         const result = await callDeleteStaff(h.client);
         expect(result.isError).not.toBe(true);
-        expect(h.deleteStaff).toHaveBeenCalledTimes(1);
+        expect(h.deleted).toHaveBeenCalledTimes(1);
       } finally {
         await h.close();
       }
@@ -293,7 +298,7 @@ describe('destructive confirmation — host WITH elicitation', () => {
       try {
         const result = await callDeleteStaff(h.client);
         expect(h.elicitations).toHaveLength(1);
-        expect(h.deleteStaff).not.toHaveBeenCalled();
+        expect(h.deleted).not.toHaveBeenCalled();
         expect(result.isError).toBe(true);
         expect(firstText(result)).toContain(message);
       } finally {
@@ -329,7 +334,7 @@ describe('destructive confirmation — host WITH elicitation', () => {
       const lines = await toolCallLines(async () => {
         result = await callDeleteStaff(h.client);
       });
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
       expect(result!.isError).toBe(true);
       expect(firstText(result!)).toContain('could not obtain confirmation');
       expect(firstText(result!)).not.toContain(CONFIRMATION_TOKEN_ARG);
@@ -352,7 +357,7 @@ describe('destructive confirmation — host WITH elicitation', () => {
       const lines = await toolCallLines(async () => {
         result = await callDeleteStaff(h.client);
       });
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
       expect(result!.isError).toBeFalsy();
       expect(result!.structuredContent).toMatchObject({
         status: 'confirmation_required',
@@ -406,7 +411,7 @@ describe('destructive confirmation — host that declares elicitation and never 
       });
 
       expect(h.elicitations).toHaveLength(1);
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
       expect(result!.isError).toBeFalsy();
       expect(result!.structuredContent).toMatchObject({
         status: 'confirmation_required',
@@ -438,14 +443,14 @@ describe('destructive confirmation — host that declares elicitation and never 
     });
     try {
       const first = await callDeleteStaff(h.client);
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
 
       const second = await callDeleteStaff(h.client, {
         [CONFIRMATION_TOKEN_ARG]: tokenOf(first),
       });
       expect(second.isError).toBeFalsy();
-      expect(h.deleteStaff).toHaveBeenCalledTimes(1);
-      expect(h.deleteStaff).toHaveBeenCalledWith(LOCATION, TEAM_MEMBER);
+      expect(h.deleted).toHaveBeenCalledTimes(1);
+      expect(h.deleted).toHaveBeenCalledWith(TEAM_MEMBER_PATH);
       // The repeat does not ask the silent host again.
       expect(h.elicitations).toHaveLength(1);
     } finally {
@@ -468,7 +473,7 @@ describe('destructive confirmation — host that declares elicitation and never 
           [CONFIRMATION_TOKEN_ARG]: tokenOf(first),
         });
       });
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
       expect(result!.isError).toBe(true);
       expect(lines).toEqual([
         expect.objectContaining({
@@ -499,7 +504,7 @@ describe('destructive confirmation — host that declares elicitation and never 
         result = await callDeleteStaff(h.client);
       });
       expect(h.elicitations).toHaveLength(2);
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
       expect(result!.isError).toBe(true);
       expect(firstText(result!)).toContain('was not answered');
       expect(firstText(result!)).not.toContain(CONFIRMATION_TOKEN_ARG);
@@ -530,7 +535,7 @@ describe('destructive confirmation — host WITHOUT form elicitation', () => {
       try {
         const result = await callDeleteStaff(h.client);
 
-        expect(h.deleteStaff).not.toHaveBeenCalled();
+        expect(h.deleted).not.toHaveBeenCalled();
         expect(h.elicitations).toHaveLength(0);
         // Waiting for a person, not a failure; the status says so.
         expect(result.isError).toBeFalsy();
@@ -561,8 +566,8 @@ describe('destructive confirmation — host WITHOUT form elicitation', () => {
         [CONFIRMATION_TOKEN_ARG]: token,
       });
 
-      expect(h.deleteStaff).toHaveBeenCalledTimes(1);
-      expect(h.deleteStaff).toHaveBeenCalledWith(LOCATION, TEAM_MEMBER);
+      expect(h.deleted).toHaveBeenCalledTimes(1);
+      expect(h.deleted).toHaveBeenCalledWith(TEAM_MEMBER_PATH);
       expect(firstText(second)).toContain('Deleted team member');
     } finally {
       await h.close();
@@ -584,7 +589,7 @@ describe('destructive confirmation — host WITHOUT form elicitation', () => {
       });
 
       expect(second.isError).toBeFalsy();
-      expect(h.deleteStaff).toHaveBeenCalledWith(LOCATION, TEAM_MEMBER);
+      expect(h.deleted).toHaveBeenCalledWith(TEAM_MEMBER_PATH);
     } finally {
       await h.close();
     }
@@ -603,7 +608,7 @@ describe('destructive confirmation — host WITHOUT form elicitation', () => {
         [CONFIRMATION_TOKEN_ARG]: token,
       });
 
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
       expect(result.isError).toBe(true);
       expect(firstText(result)).toContain('is not valid for these arguments');
     } finally {
@@ -617,7 +622,7 @@ describe('destructive confirmation — host WITHOUT form elicitation', () => {
       const result = await callDeleteStaff(h.client, {
         [CONFIRMATION_TOKEN_ARG]: 'confirmed',
       });
-      expect(h.deleteStaff).not.toHaveBeenCalled();
+      expect(h.deleted).not.toHaveBeenCalled();
       expect(result.isError).toBe(true);
     } finally {
       await h.close();

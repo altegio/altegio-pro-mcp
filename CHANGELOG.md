@@ -6,6 +6,20 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — `team_members_delete` works through API v3 (breaking)
+
+`team_members_delete` calls API v3 and nothing else, so it needs the same
+sign-in as the tools below: an older user token is refused before anything is
+sent. The arguments are the same.
+
+- **A team member with a login** may be refused. When the deletion would take a
+  user's access to the location away, Altegio asks for a permission this server
+  does not request, and the answer says to revoke the access in Altegio first.
+  Until now the tool deleted such a team member together with the access.
+- The confirmation says what Altegio does: appointments, future ones too, stay
+  assigned to the deleted team member, a seat in the license is freed, and only
+  Altegio can restore them. It names the specialization instead of the position.
+
 ### Fixed — refusals after the move to API v3 say what helps
 
 - A deletion or another confirmed change in a location or chain the consent

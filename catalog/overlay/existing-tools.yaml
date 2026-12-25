@@ -156,6 +156,13 @@ operations:
     param_renames:
       staff_id: team_member_id
     write_allowed: false
+  # The curated tool calls this one.
+  deleteTeamMember:
+    domain: team_members
+    tier: core
+    facets: [catalog]
+    tool_name: team_members_delete
+    write_allowed: false
 
   # --- positions -----------------------------------------------------------
   list_positions:
