@@ -252,7 +252,7 @@ export async function findFreeSlots(
             )
           : callToolInstruction(
               'services_link_team_member',
-              'with location_id, service_id, team_member_id and session_length for each missing link, if the user wants to change assignments'
+              'with location_id, service_id, team_member_id and duration_seconds for each missing link, if the user wants to change assignments'
             )
       );
     }

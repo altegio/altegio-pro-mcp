@@ -23,6 +23,10 @@ export interface V3Hints {
   conflict?: string;
   /** For `permission_denied` only: the other 403s have causes of their own. */
   forbidden?: string;
+  /** For `missing_scope`, by the scope: when a new consent cannot grant it. */
+  missingScope?: Readonly<Record<string, string>>;
+  /** For a 400 or 422 the arguments cannot fix; undefined for any other. */
+  invalid?: (failure: ApiFailure) => string | undefined;
 }
 
 /** `notFound` of a deletion: v3 answers 404 to a repeat too. */
@@ -52,9 +56,25 @@ function invalidFields({ errors }: ApiFailure): string {
     : advice;
 }
 
+/** The hint for a scope the 403 asks for. Only its header names the scope. */
+function missingScopeHint(
+  headers: Headers,
+  hints?: V3Hints
+): string | undefined {
+  const challenge = headers.get('www-authenticate') ?? '';
+  const scopes = /\bscope="([^"]*)"/.exec(challenge)?.[1]?.split(' ') ?? [];
+  return scopes.map((scope) => hints?.missingScope?.[scope]).find(Boolean);
+}
+
 /** A 403 has three causes, and each needs a different person to act. */
-function forbidden(code: string | null, denied?: string): string {
+function forbidden(
+  code: string | null,
+  headers: Headers,
+  hints?: V3Hints
+): string {
   if (code === 'missing_scope') {
+    const hint = missingScopeHint(headers, hints);
+    if (hint) return hint;
     return 'This connection was not granted the access it needs. Reconnect Altegio in the app this connection runs in, approve the requested access, then retry.';
   }
   if (code === 'subscription_inactive') {
@@ -62,16 +82,16 @@ function forbidden(code: string | null, denied?: string): string {
   }
   const general =
     'The signed-in Altegio user has no permission for this. Ask a location owner to grant it in Altegio; reconnecting does not help.';
-  return code === 'permission_denied' ? (denied ?? general) : general;
+  return code === 'permission_denied' ? (hints?.forbidden ?? general) : general;
 }
 
 function guidanceFor(
   failure: ApiFailure,
-  status: number,
+  { status, headers }: { status: number; headers: Headers },
   call: { method: V3Operation['method']; context: string; hints?: V3Hints }
 ): string {
   if (status === 403) {
-    return forbidden(failure.code, call.hints?.forbidden);
+    return forbidden(failure.code, headers, call.hints);
   }
   if (status === 404) {
     return call.hints?.notFound ?? 'Not found. Check the ids.';
@@ -106,10 +126,15 @@ export function v3Error(
       failure
     );
   }
-  const message = failureText(guidanceFor(failure, status, call), failure);
+  const invalid = status === 400 || status === 422;
+  const hint = invalid ? call.hints?.invalid?.(failure) : undefined;
+  const message = failureText(
+    hint ?? guidanceFor(failure, response, call),
+    failure
+  );
   return withFailure(
-    status === 400 || status === 422
-      ? new ToolInputError(message)
+    invalid
+      ? new ToolInputError(message, hint === undefined)
       : new AltegioApiError(message, status),
     failure
   );

@@ -1,5 +1,14 @@
 /** Team members of a location in API v3. */
-import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
+import { AltegioApiError, failureOf } from '../../utils/errors.js';
+import type { ApiFailure } from '../failure.js';
+import { DELETE_NOT_FOUND } from './errors.js';
+import {
+  callV3,
+  listUnpagedV3,
+  listV3,
+  type V3Envelope,
+  type V3Transport,
+} from './http.js';
 
 const NO_TEAM_MEMBER =
   'No such team member at this location: deleted, or the id is wrong.';
@@ -42,6 +51,43 @@ export function listTeamMembers(
   );
 }
 
+export interface TeamMemberFields {
+  name: string;
+  specialization: string;
+  /** In the work schedule, which takes a seat in the license. No default. */
+  is_schedulable: boolean;
+  /** Only with `is_schedulable: true`. */
+  position_id?: number;
+}
+
+/**
+ * A location where everybody is in the work schedule. "Correct the field"
+ * would have the agent send true, a paid seat the owner has just declined.
+ */
+function refusedSchedulable({ errors }: ApiFailure): string | undefined {
+  return errors.some(({ pointer }) => pointer === '/is_schedulable')
+    ? 'Nothing was created: in this location every team member is in the work schedule, which takes a paid seat in the license. Ask the location owner before creating this one with is_schedulable=true.'
+    : undefined;
+}
+
+/**
+ * Create a team member. A 409 has two causes with one code, no free seat and
+ * another creation in progress, so only Altegio's own words name it.
+ */
+export function createTeamMember(
+  client: V3Transport,
+  locationId: number,
+  body: TeamMemberFields
+): Promise<V3TeamMember> {
+  return callV3<V3TeamMember>(
+    client,
+    'createTeamMember',
+    { path: { location_id: locationId }, body: { ...body } },
+    'create the team member',
+    { invalid: refusedSchedulable }
+  );
+}
+
 /** One team member, a dismissed one too. */
 export function getTeamMember(
   client: V3Transport,
@@ -55,6 +101,123 @@ export function getTeamMember(
     'read the team member',
     { notFound: NO_TEAM_MEMBER, forbidden: READ_FORBIDDEN }
   );
+}
+
+/**
+ * Delete a team member. When that takes a user's access to the location away,
+ * Altegio asks for `team_members:manage_access`, which this server does not
+ * request: no new consent can grant it.
+ */
+export function deleteTeamMember(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number
+): Promise<void> {
+  return callV3<void>(
+    client,
+    'deleteTeamMember',
+    { path: { location_id: locationId, team_member_id: teamMemberId } },
+    'delete the team member',
+    {
+      notFound: DELETE_NOT_FOUND,
+      missingScope: {
+        'team_members:manage_access':
+          "This team member has a login to Altegio, and deleting them would take that access away, which this connection may not do. Ask the user to revoke the team member's access in Altegio first, then retry. Reconnecting does not help.",
+      },
+    }
+  );
+}
+
+/** Altegio answers both cases alike and names no position. */
+const LINKS_FORBIDDEN =
+  'Either the position of the team member fixes their services, and then services are changed for the position in Altegio, or the signed-in user may not edit services of team members. Ask the user which it is; reconnecting does not help.';
+
+/** What to set on a link; a flag left out stays, but a new link needs both. */
+export interface ServiceLinkPatch {
+  /** Not for a package: its duration follows from the services in it. */
+  duration_seconds?: number;
+  online_booking_enabled?: boolean;
+  digital_schedule_booking_enabled?: boolean;
+}
+
+export interface V3ServiceLink {
+  service_id: number;
+  /** Null for a package. */
+  duration_seconds: number | null;
+  online_booking_enabled: boolean;
+  digital_schedule_booking_enabled: boolean;
+}
+
+function isServiceLink(row: unknown): row is V3ServiceLink {
+  const link = row as Partial<V3ServiceLink> | null | undefined;
+  return (
+    typeof link?.service_id === 'number' &&
+    (link.duration_seconds === null ||
+      typeof link.duration_seconds === 'number') &&
+    typeof link.online_booking_enabled === 'boolean' &&
+    typeof link.digital_schedule_booking_enabled === 'boolean'
+  );
+}
+
+/**
+ * Altegio refuses the whole request for one link, and names the link itself
+ * or a field its kind does not have: no argument to correct.
+ */
+function refusedLinks({ errors }: ApiFailure): string | undefined {
+  const pointers = errors.map(({ pointer }) => pointer ?? '');
+  if (pointers.some((pointer) => pointer.endsWith('/duration_seconds'))) {
+    return 'Nothing was changed. A package has no duration of its own for a team member: it follows from the services in it.';
+  }
+  return pointers.length > 0 && pointers.every((p) => /^\/\d+$/.test(p))
+    ? 'Nothing was changed: Altegio refused the link for the reason below. A team member who is dismissed or outside the work schedule takes no services until that is changed in Altegio.'
+    : undefined;
+}
+
+/** Whether a change was refused because there is no link to change. */
+export function isMissingLink(error: unknown): boolean {
+  return (
+    failureOf(error)?.errors.some(
+      ({ code, pointer }) =>
+        code === 'missing_field' && pointer?.endsWith('/online_booking_enabled')
+    ) ?? false
+  );
+}
+
+/**
+ * Create or change links of a team member to services, all or none. The answer
+ * is matched by service id: one without a link that was sent does not prove
+ * the change.
+ */
+export async function updateServiceLinks(
+  client: V3Transport,
+  locationId: number,
+  teamMemberId: number,
+  links: ReadonlyMap<number, ServiceLinkPatch>
+): Promise<Map<number, V3ServiceLink>> {
+  const rows = await listUnpagedV3<unknown>(
+    client,
+    'updateTeamMemberServices',
+    {
+      path: { location_id: locationId, team_member_id: teamMemberId },
+      body: Object.fromEntries(links),
+    },
+    'link the team member to services',
+    {
+      notFound: NO_TEAM_MEMBER,
+      forbidden: LINKS_FORBIDDEN,
+      invalid: refusedLinks,
+    }
+  );
+  const saved = new Map(
+    rows.filter(isServiceLink).map((link) => [link.service_id, link])
+  );
+  if ([...links.keys()].some((id) => !saved.has(id))) {
+    throw new AltegioApiError(
+      'Altegio answered without the links that were sent.',
+      200
+    );
+  }
+  return saved;
 }
 
 /** Remove the link to a service; also succeeds when there is none. */
@@ -75,9 +238,7 @@ export async function unlinkServiceFromTeamMember(
     'unlink the team member from the service',
     {
       notFound: NO_TEAM_MEMBER,
-      // Altegio answers both cases alike and names no position.
-      forbidden:
-        'Either the position of the team member fixes their services, and then services are changed for the position in Altegio, or the signed-in user may not edit services of team members. Ask the user which it is; reconnecting does not help.',
+      forbidden: LINKS_FORBIDDEN,
     }
   );
 }

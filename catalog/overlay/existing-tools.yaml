@@ -140,6 +140,16 @@ operations:
     facets: [catalog, onboarding]
     tool_name: team_members_create
     write_allowed: false
+    notes: >
+      The curated tool calls API v3 (`createTeamMember`);
+      onboarding_add_team_members_batch creates through this one.
+  createTeamMember:
+    domain: team_members
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: team_members_create
+    write_allowed: false
+    notes: Links and invites no user; that is done in Altegio.
   update_team_member:
     domain: team_members
     tier: core
@@ -155,6 +165,13 @@ operations:
     tool_name: team_members_delete
     param_renames:
       staff_id: team_member_id
+    write_allowed: false
+  # The curated tool calls this one.
+  deleteTeamMember:
+    domain: team_members
+    tier: core
+    facets: [catalog]
+    tool_name: team_members_delete
     write_allowed: false
 
   # --- positions -----------------------------------------------------------
@@ -297,9 +314,10 @@ operations:
     tool_name: services_delete
     write_allowed: false
     notes: Hand-written tool with a confirmation.
-  # updateTeamMemberServices has no entry: an entry names one tool, and three
+  # updateTeamMemberServices has no entry: an entry names one tool, and four
   # tools change these links (services_link_team_member,
-  # services_update_team_member_link, services_unlink_team_member).
+  # services_update_team_member_link, services_unlink_team_member,
+  # team_members_link_services).
   create_service_category:
     domain: services
     tier: core

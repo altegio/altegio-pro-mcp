@@ -47,9 +47,14 @@ const migrated = [
   'service_categories_update',
   'services_create',
   'services_delete',
+  'services_link_team_member',
   'services_list',
   'services_unlink_team_member',
   'services_update',
+  'services_update_team_member_link',
+  'team_members_create',
+  'team_members_delete',
+  'team_members_link_services',
   'team_members_list',
 ];
 
@@ -132,7 +137,7 @@ it('a tool bound to v3 has no binding to an older API left', () => {
   );
 });
 
-it('the 22 tools of the migration are bound or pending', () => {
+it('the tools moved to v3 are bound or pending', () => {
   expect(
     [
       ...Object.keys(apiMapping).filter(isV3Tool),
@@ -146,5 +151,5 @@ it('every listed tool exists', () => {
   const listed = [...migrated, ...V3_EXCEPTIONS.map((e) => e.tool)];
 
   expect(listed.filter((tool) => !known.has(tool))).toEqual([]);
-  expect(V3_EXCEPTIONS).toHaveLength(11);
+  expect(V3_EXCEPTIONS).toHaveLength(6);
 });

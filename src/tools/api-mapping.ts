@@ -66,6 +66,15 @@ export function v3Mapping(
   };
 }
 
+/** A new link: v3 asks for both flags; a package has no duration. */
+const NEW_SERVICE_LINK = v3Mapping('updateTeamMemberServices', {
+  bodyParams: [
+    'duration_seconds',
+    'online_booking_enabled',
+    'digital_schedule_booking_enabled',
+  ],
+});
+
 /**
  * Maps each MCP tool to its corresponding OpenAPI endpoint.
  *
@@ -350,22 +359,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   team_members_list: v3Mapping('listTeamMembers', {
     queryParams: ['limit', 'cursor'],
   }),
-  team_members_create: {
-    path: '/locations/{location_id}/team_members/quick',
-    method: 'post',
-    operationId: 'create_team_member_quick',
-    pathParams: ['location_id'],
-    bodyParams: [
-      'name',
-      'specialization',
-      'position_id',
-      'user_email',
-      'user_phone',
-      'is_user_invite',
-      'has_timetable_access',
-      'is_paid_staff',
-    ],
-  },
+  team_members_create: v3Mapping('createTeamMember', {
+    bodyParams: ['name', 'specialization', 'is_schedulable', 'position_id'],
+  }),
   team_members_update: {
     path: '/locations/{location_id}/team_members/{team_member_id}',
     method: 'put',
@@ -382,12 +378,7 @@ export const apiMapping: Record<string, ApiMapping> = {
       'user_id',
     ],
   },
-  team_members_delete: {
-    path: '/locations/{location_id}/team_members/{team_member_id}',
-    method: 'delete',
-    operationId: 'delete_team_member',
-    pathParams: ['location_id', 'team_member_id'],
-  },
+  team_members_delete: v3Mapping('deleteTeamMember'),
 
   // ==========================================
   // Services
@@ -428,29 +419,14 @@ export const apiMapping: Record<string, ApiMapping> = {
   // ==========================================
   // Service ↔ Team Member links
   // ==========================================
-  services_link_team_member: {
-    path: '/locations/{location_id}/services/{service_id}/team_members',
-    method: 'post',
-    operationId: 'assign_service_to_team_member',
-    pathParams: ['location_id', 'service_id'],
-    bodyParams: ['master_id', 'seance_length', 'technological_card_id'],
-  },
-  // Bulk variant loops the single-assign operation, so it maps to the same op.
-  team_members_link_services: {
-    path: '/locations/{location_id}/services/{service_id}/team_members',
-    method: 'post',
-    operationId: 'assign_service_to_team_member',
-    pathParams: ['location_id', 'service_id'],
-    bodyParams: ['master_id', 'seance_length', 'technological_card_id'],
-  },
-  services_update_team_member_link: {
-    path: '/locations/{location_id}/services/{service_id}/team_members/{team_member_id}',
-    method: 'put',
-    operationId: 'update_service_team_member_assignment',
-    pathParams: ['location_id', 'service_id', 'team_member_id'],
-    bodyParams: ['seance_length', 'technological_card_id'],
-  },
-  // The body is keyed by service id; null removes the link.
+  // The body is keyed by service id. Both read who is linked first, in
+  // multiApiMapping: the flags of a new link would overwrite one that is there.
+  services_link_team_member: NEW_SERVICE_LINK,
+  team_members_link_services: NEW_SERVICE_LINK,
+  services_update_team_member_link: v3Mapping('updateTeamMemberServices', {
+    bodyParams: ['duration_seconds'],
+  }),
+  // null removes the link.
   services_unlink_team_member: v3Mapping('updateTeamMemberServices'),
 
   // ==========================================
@@ -1012,6 +988,10 @@ export const multiApiMapping: Record<string, ApiMapping[]> = {
   services_list: [v3Mapping('getService', { queryParams: ['include[]'] })],
   services_create: [v3Mapping('getLocation')],
   services_update: [v3Mapping('getService')],
+  services_link_team_member: [v3Mapping('getService')],
+  team_members_link_services: [
+    v3Mapping('listServices', { queryParams: ['limit', 'cursor'] }),
+  ],
   // Both name their target in the confirmation.
   services_delete: [v3Mapping('getService')],
   services_unlink_team_member: [
@@ -1022,6 +1002,7 @@ export const multiApiMapping: Record<string, ApiMapping[]> = {
   locations_list: [v3Mapping('getLocation')],
   positions_delete: [v3Mapping('getPosition')],
   schedules_delete: [v3Mapping('getTeamMember')],
+  team_members_delete: [v3Mapping('getTeamMember')],
   service_categories_create: [ALL_SERVICE_CATEGORIES],
   service_categories_update: [ALL_SERVICE_CATEGORIES],
   service_categories_delete: [ALL_SERVICE_CATEGORIES],

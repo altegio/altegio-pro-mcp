@@ -24,8 +24,6 @@ export interface V3Exception {
 
 const CARD_FIELDS =
   'Client tags, custom fields, SMS consents and balance are not in the answer';
-const BILL_OF_MATERIALS =
-  'The link between a service and a team member has no bill of materials';
 const MANAGE_ACCESS =
   'A team member with system access needs the team_members:manage_access scope, which is not granted to anyone yet';
 
@@ -35,68 +33,38 @@ export const V3_EXCEPTIONS: readonly V3Exception[] = [
     operations: ['listAppointments', 'getAppointment'],
     missing:
       'No amounts per line, service composition, payment state or tags; no filter by author, event or creation date',
-    revisit: 'v3 returns these fields and takes these filters',
+    revisit: 'RND-5992: v3 returns these fields and takes these filters',
   },
   {
     tool: 'appointments_preview_attendance',
     operations: ['getAppointment'],
     missing:
       'Shares the appointment snapshot and the token of appointments_apply_attendance, which v3 has no operation for',
-    revisit: 'v3 gets an attendance operation',
+    revisit: 'RND-5992: v3 gets an attendance operation',
   },
   {
     tool: 'clients_get_card',
     operations: ['getClient'],
     missing: CARD_FIELDS,
-    revisit: 'v3 returns these fields',
+    revisit: 'RND-5992: v3 returns these fields',
   },
   {
     tool: 'clients_list_profiles',
     operations: ['listClients'],
     missing: `${CARD_FIELDS}; no filter by id, payments or change date, and no exact total`,
-    revisit: 'v3 returns these fields and takes these filters',
+    revisit: 'RND-5992: v3 returns these fields and takes these filters',
   },
   {
     tool: 'clients_update',
     operations: ['updateClient'],
     missing: 'Cannot write tags, custom fields or SMS consents',
-    revisit: 'v3 writes these fields',
-  },
-  {
-    tool: 'services_link_team_member',
-    operations: ['updateTeamMemberServices'],
-    missing: BILL_OF_MATERIALS,
-    revisit: 'The link takes a bill of materials',
-  },
-  {
-    tool: 'services_update_team_member_link',
-    operations: ['updateTeamMemberServices'],
-    missing: BILL_OF_MATERIALS,
-    revisit: 'The link takes a bill of materials',
-  },
-  {
-    tool: 'team_members_create',
-    operations: ['createTeamMember'],
-    missing: 'Cannot invite or link a user',
-    revisit: 'v3 links a user to a team member',
-  },
-  {
-    tool: 'team_members_delete',
-    operations: ['deleteTeamMember'],
-    missing: MANAGE_ACCESS,
-    revisit: 'The scope is granted',
-  },
-  {
-    tool: 'team_members_link_services',
-    operations: ['updateTeamMemberServices'],
-    missing: BILL_OF_MATERIALS,
-    revisit: 'The link takes a bill of materials',
+    revisit: 'RND-5992: v3 writes these fields',
   },
   {
     tool: 'team_members_update',
     operations: ['updateTeamMember', 'dismissTeamMember'],
     missing: `${MANAGE_ACCESS}; no sort order, profile text, external id or linked user, and a dismissed team member cannot be returned`,
-    revisit: 'The scope is granted and v3 writes these fields',
+    revisit: 'RND-5992: The scope is granted and v3 writes these fields',
   },
 ];
 

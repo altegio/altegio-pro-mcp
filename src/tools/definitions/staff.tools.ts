@@ -1,12 +1,22 @@
 import { z } from 'zod';
-import { getTeamMember, listTeamMembers } from '../../api/v3/team-members.js';
+import {
+  createTeamMember,
+  deleteTeamMember,
+  getTeamMember,
+  listTeamMembers,
+} from '../../api/v3/team-members.js';
 import { defineTool } from '../factory.js';
 import {
   withUntrustedBlock,
   sanitizeUntrusted,
   type UntrustedField,
 } from '../tool-result.js';
-import { staffListOutput, staffEntityOutput } from '../output-schemas.js';
+import {
+  staffEntityOutput,
+  staffListOutput,
+  teamMemberCreateOutput,
+} from '../output-schemas.js';
+import { ToolInputError } from '../../utils/errors.js';
 import {
   cursorInput,
   cursorPagination,
@@ -15,15 +25,7 @@ import {
   pageHeading,
   refuseCursorWithId,
 } from '../pagination.js';
-import { paidSeatChoice, scheduleAccessChoice } from '../staff-seat-choice.js';
-
-/** A stored 0/1 or boolean flag; null when the response omits it. */
-function readFlag(value: unknown): boolean | null {
-  if (typeof value === 'boolean') return value;
-  if (value === 0 || value === 1) return value === 1;
-  if (value === '0' || value === '1') return value === '1';
-  return null;
-}
+import { schedulableChoice } from '../staff-seat-choice.js';
 
 export const getStaffTool = defineTool({
   name: 'team_members_list',
@@ -113,98 +115,80 @@ export const getStaffTool = defineTool({
   },
 });
 
+const userRemoved = 'Removed: link or invite the user in Altegio.';
+
 export const createStaffTool = defineTool({
   name: 'team_members_create',
   category: 'Team members',
   description:
-    'Create a team member. Ask the owner for has_paid_seat and has_schedule_access, never choose them: a paid seat is billed on per-seat licensing, and only schedule access gives working hours and appointments. user_email/user_phone link an Altegio user (invite_user=true invites a new one); omit both for no account.',
+    'Create a team member. Ask the owner for is_schedulable, never choose it: true puts them in the work schedule, which takes a paid seat in the license and allows working hours, appointments and online booking; false gives none of these. A user account is linked or invited in Altegio.',
   annotations: {
     title: 'Create Team Member',
     destructiveHint: false,
     openWorldHint: true,
     idempotentHint: false,
   },
+  verifyWith: 'team_members_list',
+  retired: {
+    has_schedule_access:
+      'Pass is_schedulable instead. true takes a paid seat in the license, so ask the location owner first.',
+    has_paid_seat:
+      'Removed: a team member in the work schedule takes a seat in the license, any other takes none.',
+    user_email: userRemoved,
+    user_phone: userRemoved,
+    invite_user: userRemoved,
+  },
+  harmless: { user_email: null, user_phone: null, invite_user: false },
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
-    name: z.string().min(1).describe('Team member name'),
-    specialization: z.string().min(1).describe('Specialization, e.g. Stylist'),
-    position_id: z.number().int().positive().nullable().describe('Position ID'),
-    user_email: z
+    name: z.string().trim().min(1).max(255).describe('Team member name'),
+    specialization: z
       .string()
-      .email()
-      .nullable()
-      .optional()
-      .describe('Email of an Altegio user to link or invite.'),
-    user_phone: z
-      .string()
+      .trim()
       .min(1)
+      .max(255)
+      .describe('Specialization, e.g. Stylist'),
+    position_id: z
+      .number()
+      .int()
+      .positive()
       .nullable()
       .optional()
-      .describe(
-        'Phone of an Altegio user to link or invite, digits without +.'
-      ),
-    invite_user: z
-      .boolean()
-      .optional()
-      .describe('Invite user_email/user_phone as a new user (default false).'),
-    has_schedule_access: scheduleAccessChoice.describe(
-      "Owner's answer: in the work schedule, can have hours and appointments (per-seat licensing needs has_paid_seat). Never defaulted."
-    ),
-    has_paid_seat: paidSeatChoice.describe(
-      "Owner's answer: takes a paid seat (billed and counted on per-seat licensing; false e.g. for demo data). Never defaulted."
+      .describe('Position ID; only with is_schedulable=true.'),
+    is_schedulable: schedulableChoice.describe(
+      "Owner's answer: in the work schedule, with a paid seat. Never defaulted."
     ),
   }),
-  outputSchema: staffEntityOutput,
+  outputSchema: teamMemberCreateOutput,
   handler: async ({ input, client }) => {
-    const {
-      location_id,
-      invite_user,
-      has_schedule_access,
-      has_paid_seat,
-      ...staffData
-    } = input;
-    // The API expects both user keys, null when no user is linked or invited.
-    const staff = await client.createStaff(location_id, {
-      ...staffData,
-      user_email: staffData.user_email ?? null,
-      user_phone: staffData.user_phone ?? null,
-      is_user_invite: invite_user ?? false,
-      has_timetable_access: has_schedule_access,
-      is_paid_staff: has_paid_seat,
+    const { location_id, name, specialization, is_schedulable } = input;
+    const position_id = input.position_id ?? undefined;
+    if (position_id !== undefined && !is_schedulable) {
+      throw new ToolInputError(
+        'Nothing was created: a position needs is_schedulable=true. Ask the location owner whether this team member should be in the work schedule, or leave position_id out.'
+      );
+    }
+    const member = await createTeamMember(client, location_id, {
+      name,
+      specialization,
+      is_schedulable,
+      ...(position_id === undefined ? {} : { position_id }),
     });
-    // Altegio applies the paid-seat flag only on per-seat licensing and
-    // ignores it elsewhere, so report what was stored instead of echoing the
-    // request.
-    const paidSeat = readFlag(staff.is_paid_staff);
-    const scheduleAccess = readFlag(staff.has_access_timetable);
-    const notes: string[] = [];
-    if (paidSeat !== null && paidSeat !== has_paid_seat) {
-      notes.push(
-        has_paid_seat
-          ? 'has_paid_seat was not applied: the location is not on per-seat licensing, where Altegio ignores the paid-seat flag and stores false.'
-          : 'Altegio stored a paid seat although has_paid_seat was false.'
-      );
-    }
-    if (scheduleAccess !== null && scheduleAccess !== has_schedule_access) {
-      notes.push(
-        `has_schedule_access is stored as ${scheduleAccess}, not ${has_schedule_access} as requested.`
-      );
-    }
     return {
       text: withUntrustedBlock(
-        [`Created team member ${staff.id}.`, ...notes].join(' '),
+        `Created team member ${member.id}: ${member.is_schedulable ? '' : 'not '}in the work schedule, online booking ${member.online_booking_enabled ? 'on' : 'off'}.`,
         [
-          { label: 'name', value: staff.name },
-          { label: 'specialization', value: staff.specialization },
+          { label: 'name', value: member.name },
+          { label: 'specialization', value: member.specialization },
         ]
       ),
       structuredContent: {
-        id: staff.id,
-        name: sanitizeUntrusted(staff.name) ?? undefined,
-        specialization: sanitizeUntrusted(staff.specialization) ?? undefined,
-        has_paid_seat: paidSeat,
-        has_schedule_access: scheduleAccess,
-        ...(notes.length > 0 ? { notes } : {}),
+        id: member.id,
+        name: sanitizeUntrusted(member.name) ?? '',
+        specialization: sanitizeUntrusted(member.specialization) ?? '',
+        position_id: member.position_id,
+        is_schedulable: member.is_schedulable,
+        online_booking_enabled: member.online_booking_enabled,
       },
     };
   },
@@ -305,13 +289,16 @@ export const deleteStaffTool = defineTool({
   name: 'team_members_delete',
   category: 'Team members',
   description:
-    'Remove a team member from the location, with their schedule and service links. Asks for confirmation first.',
+    'Remove a team member from the location. Appointments stay assigned to them. Altegio may refuse one with a login until their access is revoked. Asks for confirmation first.',
   annotations: {
     title: 'Delete Team Member',
     destructiveHint: true,
     idempotentHint: true,
     openWorldHint: true,
   },
+  verifyWith: 'team_members_list',
+  // The plain list leaves dismissed team members out.
+  verifyArgument: 'team_member_id',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z
@@ -325,20 +312,18 @@ export const deleteStaffTool = defineTool({
     target: (input) =>
       `team member ${input.team_member_id} at location ${input.location_id}`,
     resolve: async (input, client) => {
-      const member = (await client.getStaff(input.location_id)).find(
-        (candidate) => candidate.id === input.team_member_id
+      const { name, specialization } = await getTeamMember(
+        client,
+        input.location_id,
+        input.team_member_id
       );
-      if (!member) return undefined;
-      const position = member.position?.title
-        ? `, ${member.position.title}`
-        : '';
-      return `team member ${member.name}${position}, id ${member.id}, at location ${input.location_id}`;
+      return `team member ${input.team_member_id} at location ${input.location_id}: "${name}"${specialization ? `, ${specialization}` : ''}`;
     },
     consequence:
-      'They are removed from the location together with their work schedule and every service they were linked to, so they disappear from the booking grid and can no longer be booked. Appointments already in the calendar keep their record of who served the client. This cannot be undone through this server.',
+      'They can no longer be booked, and their seat in the license, if they hold one, is freed. Appointments, future ones too, stay assigned to them: move those first. They can be restored only in Altegio, and usually not until 30 days have passed. If they have a login, Altegio may refuse until their access is revoked.',
   },
   handler: async ({ input, client }) => {
-    await client.deleteStaff(input.location_id, input.team_member_id);
+    await deleteTeamMember(client, input.location_id, input.team_member_id);
     return {
       text: `Deleted team member ${input.team_member_id} from location ${input.location_id}.`,
     };

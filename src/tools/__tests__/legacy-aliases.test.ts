@@ -113,8 +113,41 @@ describe('legacy tool aliases', () => {
         (tools.get(targets![0]!)?.toMcpTool().inputSchema.properties ??
           {}) as Record<string, unknown>
       );
-      for (const [, to] of renames) expect(properties).toContain(to);
+      // A retired argument is refused with a hint about what replaced it.
+      const taken = [
+        ...properties,
+        ...Object.keys(tools.get(targets![0]!)?.meta.retired ?? {}),
+      ];
+      for (const [, to] of renames) expect(taken).toContain(to);
     }
+  });
+
+  // The former answer about the work schedule said nothing about a paid seat,
+  // which the new argument takes, so it is not carried over.
+  it('asks again about the work schedule instead of reusing the former answer', () => {
+    const args = {
+      company_id: 4564,
+      name: 'Ann',
+      specialization: 'Stylist',
+      position_id: null,
+      user_email: null,
+      user_phone: null,
+      is_user_invite: false,
+      has_timetable_access: true,
+      is_paid_staff: false,
+    };
+
+    expect(issuesVia('create_staff', args)).toEqual([
+      expect.objectContaining({
+        code: 'invalid_type',
+        path: ['is_schedulable'],
+      }),
+      // Both have a hint; the empty user and invitation are dropped.
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['has_schedule_access', 'has_paid_seat'],
+      }),
+    ]);
   });
 
   it('turns a former 0/1 flag into the boolean the replacement takes', () => {
