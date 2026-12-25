@@ -173,9 +173,16 @@ export function failureOf(error: unknown): ApiFailure | undefined {
   return undefined;
 }
 
-/** A definitive input rejection with a server-authored recovery message. */
+/**
+ * A definitive input rejection with a server-authored recovery message.
+ * `correctable`: false when no other argument would be accepted, so the
+ * caller is not told to repeat the call.
+ */
 export class ToolInputError extends AltegioApiError {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly correctable = true
+  ) {
     super(message, 422);
     this.name = 'ToolInputError';
   }

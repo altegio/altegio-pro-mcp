@@ -464,7 +464,7 @@ const retiredLinkArgs = {
 const harmlessLinkArgs = { technological_card_id: null };
 
 const NO_PACKAGE_DURATION =
-  'A package has no duration of its own for a team member, so none was set.';
+  'A package has no duration of its own for a team member';
 
 /**
  * A new link as Altegio links one by itself: open for online booking and in
@@ -551,13 +551,16 @@ export const linkServiceTeamMemberTool = defineTool({
     const { location_id, service_id, team_member_id, duration_seconds } = input;
     const service = await serviceToLink(client, location_id, service_id);
     if (service?.team_member_ids.includes(team_member_id)) {
+      const isPackage = service.type === 'package';
       return {
-        text: `Nothing was changed: team member ${team_member_id} is already linked to service ${service_id}.`,
+        text: `Nothing was changed: team member ${team_member_id} is already linked to service ${service_id}.${isPackage ? ` ${NO_PACKAGE_DURATION}.` : ''}`,
         isError: true,
-        nextStep: callToolInstruction(
-          'services_update_team_member_link',
-          `with location_id=${location_id}, service_id=${service_id}, team_member_id=${team_member_id} and duration_seconds=${duration_seconds}, if the user wants another duration`
-        ),
+        nextStep: isPackage
+          ? null
+          : callToolInstruction(
+              'services_update_team_member_link',
+              `with location_id=${location_id}, service_id=${service_id}, team_member_id=${team_member_id} and duration_seconds=${duration_seconds}, if the user wants another duration`
+            ),
       };
     }
     const links = await updateServiceLinks(
@@ -570,7 +573,9 @@ export const linkServiceTeamMemberTool = defineTool({
       `Linked team member ${team_member_id} to service ${service_id}`,
       team_member_id,
       links.get(service_id)!,
-      service?.type === 'package' ? NO_PACKAGE_DURATION : ''
+      service?.type === 'package'
+        ? `${NO_PACKAGE_DURATION}, so none was set.`
+        : ''
     );
   },
 });
@@ -765,9 +770,13 @@ export const linkTeamMemberServicesTool = defineTool({
     }
     errors.push(...refused);
     const failed = ids.length - linked.length - alreadyLinked.length;
-    const packages = linked.filter(
-      (id) => services.get(id)?.type === 'package'
-    );
+    const isPackage = (id: number) => services.get(id)?.type === 'package';
+    const packages = linked.filter(isPackage);
+    const adjustable = alreadyLinked.filter((id) => !isPackage(id));
+    const ofThese =
+      adjustable.length < alreadyLinked.length
+        ? ` of ${adjustable.join(', ')}`
+        : '';
     return {
       text: [
         `Linked team member ${team_member_id} to ${linked.length}/${ids.length} service(s).`,
@@ -779,7 +788,7 @@ export const linkTeamMemberServicesTool = defineTool({
           : []),
         ...(alreadyLinked.length > 0
           ? [
-              `Already linked, left unchanged: ${alreadyLinked.join(', ')}. To change the duration, use services_update_team_member_link.`,
+              `Already linked, left unchanged: ${alreadyLinked.join(', ')}.${adjustable.length > 0 ? ` To change the duration${ofThese}, use services_update_team_member_link.` : ''}`,
             ]
           : []),
         ...(refused.length > 0 ? [`Failed:\n  ${refused.join('\n  ')}`] : []),

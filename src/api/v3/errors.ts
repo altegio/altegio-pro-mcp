@@ -102,9 +102,7 @@ function guidanceFor(
       'Altegio refused the change because of the current state. Resolve the reason below before retrying.'
     );
   }
-  if (status === 400 || status === 422) {
-    return call.hints?.invalid?.(failure) ?? invalidFields(failure);
-  }
+  if (status === 400 || status === 422) return invalidFields(failure);
   if (status === 429) {
     return rateLimitedMessage(call.context, failure.retry_after ?? undefined);
   }
@@ -128,10 +126,15 @@ export function v3Error(
       failure
     );
   }
-  const message = failureText(guidanceFor(failure, response, call), failure);
+  const invalid = status === 400 || status === 422;
+  const hint = invalid ? call.hints?.invalid?.(failure) : undefined;
+  const message = failureText(
+    hint ?? guidanceFor(failure, response, call),
+    failure
+  );
   return withFailure(
-    status === 400 || status === 422
-      ? new ToolInputError(message)
+    invalid
+      ? new ToolInputError(message, hint === undefined)
       : new AltegioApiError(message, status),
     failure
   );

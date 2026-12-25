@@ -147,6 +147,18 @@ describe('services_link_team_member', () => {
     expect(content.next_step).toContain('services_update_team_member_link');
   });
 
+  it('suggests no other duration for a package that is linked', async () => {
+    const { result, sent, text, content } = await linkOne([
+      { body: service(7, { type: 'package', team_member_ids: [5] }) },
+    ]);
+
+    expect(sent).toEqual(['GET /services/7']);
+    expect(result.isError).toBe(true);
+    expect(text).toContain('is already linked to service 7');
+    expect(text).toContain('A package has no duration of its own');
+    expect(content.next_step).toBeNull();
+  });
+
   it('sends no duration for a package, and says so', async () => {
     const { result, write, content, text } = await linkOne([
       { body: service(7, { type: 'package' }) },
@@ -183,6 +195,8 @@ describe('services_link_team_member', () => {
     expect(text).toContain(message);
     expect(content.error).toMatchObject({ http_status: 422 });
     expect(content.error).not.toHaveProperty('outcome');
+    // No argument of this tool can change the answer.
+    expect(content.next_step).toBeNull();
   });
 
   it('writes nothing when the service cannot be read', async () => {
@@ -311,7 +325,7 @@ describe('services_update_team_member_link', () => {
   });
 
   it('says that a package has no duration to change', async () => {
-    const { result, text } = await update([
+    const { result, text, content } = await update([
       problem(422, 'validation_failed', [
         [
           'invalid_value',
@@ -324,6 +338,17 @@ describe('services_update_team_member_link', () => {
     expect(result.isError).toBe(true);
     expect(text).toContain('Nothing was changed');
     expect(text).toContain('A package has no duration of its own');
+    expect(content.next_step).toBeNull();
+  });
+
+  it('asks to correct a value Altegio refuses', async () => {
+    const { content } = await update([
+      problem(422, 'validation_failed', [
+        ['invalid_value', '/7/online_booking_enabled', 'Refused.'],
+      ]),
+    ]);
+
+    expect(content.next_step).toContain('with the corrected arguments');
   });
 
   // null used to detach it, so dropping it here would hide a request.
@@ -404,6 +429,26 @@ describe('team_members_link_services', () => {
     });
     expect(text).toContain(
       'Already linked, left unchanged: 7, 9. To change the duration, use services_update_team_member_link.'
+    );
+  });
+
+  it.each([
+    ['only packages', [9], ''],
+    [
+      'a package among others',
+      [7, 9],
+      ' To change the duration of 7, use services_update_team_member_link.',
+    ],
+  ])('suggests no other duration for %s', async (_case, wanted, advice) => {
+    const { text } = await linkMany(wanted, [
+      list([
+        service(7, { team_member_ids: [5] }),
+        service(9, { type: 'package', team_member_ids: [5] }),
+      ]),
+    ]);
+
+    expect(text).toMatch(
+      new RegExp(`left unchanged: ${wanted.join(', ')}\\.${advice}$`)
     );
   });
 
