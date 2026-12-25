@@ -61,7 +61,9 @@ it('says what stays behind and what only Altegio can do', async () => {
   expect(text).toContain(
     'Appointments, future ones too, stay assigned to them: move those first.'
   );
-  expect(text).toContain('They can be restored only in Altegio.');
+  expect(text).toContain(
+    'They can be restored only in Altegio, and usually not until 30 days have passed.'
+  );
   expect(text).toContain(
     'If they have a login, Altegio may refuse until their access is revoked.'
   );

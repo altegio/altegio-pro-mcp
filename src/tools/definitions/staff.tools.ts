@@ -340,7 +340,7 @@ export const deleteStaffTool = defineTool({
       return `team member ${input.team_member_id} at location ${input.location_id}: "${name}"${specialization ? `, ${specialization}` : ''}`;
     },
     consequence:
-      'They can no longer be booked, and their seat in the license, if they hold one, is freed. Appointments, future ones too, stay assigned to them: move those first. They can be restored only in Altegio. If they have a login, Altegio may refuse until their access is revoked.',
+      'They can no longer be booked, and their seat in the license, if they hold one, is freed. Appointments, future ones too, stay assigned to them: move those first. They can be restored only in Altegio, and usually not until 30 days have passed. If they have a login, Altegio may refuse until their access is revoked.',
   },
   handler: async ({ input, client }) => {
     await deleteTeamMember(client, input.location_id, input.team_member_id);

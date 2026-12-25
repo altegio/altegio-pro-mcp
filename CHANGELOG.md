@@ -18,7 +18,8 @@ sent. The arguments are the same.
   Until now the tool deleted such a team member together with the access.
 - The confirmation says what Altegio does: appointments, future ones too, stay
   assigned to the deleted team member, a seat in the license is freed, and only
-  Altegio can restore them. It names the specialization instead of the position.
+  Altegio can restore them, usually not until 30 days have passed. It names the
+  specialization instead of the position.
 
 ### Fixed — refusals after the move to API v3 say what helps
 
