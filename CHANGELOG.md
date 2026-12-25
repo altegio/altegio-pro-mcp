@@ -6,18 +6,6 @@ is declared stable.
 
 ## [Unreleased]
 
-### Fixed — `X-Altegio-Company-Id` holds for the whole address of a request
-
-- Every location a request names has to be one the header names, in the query as
-  well as in the path, and a chain in the query is refused like a chain in the
-  path. With the header, `memberships_list_for_client` therefore takes no
-  `chain_id`: leave it out.
-- A value in the path is one segment for every caller, with or without the
-  header: an id, a date or a phone with a slash, or one that is only dots, is
-  refused before anything is sent.
-- `api_call_operation` shows such a refusal in its own words, also for the
-  operations that explain an HTTP 403 of Altegio.
-
 ### Fixed — refusals after the move to API v3 say what helps
 
 - A deletion or another confirmed change in a location or chain the consent
@@ -40,6 +28,17 @@ is declared stable.
   the journal read the consent grants: the tool reads the services and the
   team member's journal cells through API v1, the same data the journal shows.
 - No tool needs a scope Altegio does not issue yet; a test holds that.
+
+### Fixed — `X-Altegio-Company-Id` holds for the whole address of a request
+
+- Every location a request names has to be one the header names, in the query as
+  well as in the path, and a chain in the query is refused like a chain in the
+  path.
+- A value in the path is one segment for every caller, with or without the
+  header: an id, a date or a phone with a slash, or one that is only dots, is
+  refused before anything is sent.
+- `api_call_operation` shows such a refusal in its own words, also for the
+  operations that explain an HTTP 403 of Altegio.
 
 ### Added — the plugin a connection belongs to, in the logs
 

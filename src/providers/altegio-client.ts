@@ -152,8 +152,9 @@ function chainIdFromPath(endpoint: string): number | undefined {
 }
 
 /** A query parameter that names a location, or a chain, in any spelling. */
-const LOCATION_ID_NAME = /(?:location|company|salon)_?ids?\b/i;
-const CHAIN_ID_NAME = /(?:chain|group)_?ids?\b/i;
+const LOCATION_NAME =
+  /(?:location|company|salon)[\W_]?ids?\b|(?:location|salon)s?\b|compan(?:y|ies)\b/i;
+const CHAIN_NAME = /(?:chain|group)[\W_]?ids?\b|chains?\b/i;
 
 /**
  * Hold a request to the address it was checked for, for every caller: a value
@@ -173,15 +174,22 @@ function assertPlainPath(path: string): void {
 }
 
 /**
- * Hold the query of a request to the locations it declared. Altegio reads such
- * a parameter whatever the path says, and the declared scope is known only here.
+ * With declared locations, the query names no other location and no chain. The
+ * path is held to the same rule by the caller of this function.
  */
 function assertQueryInScope(query: string): void {
   if (!hasDeclaredLocations()) return;
   for (const [name, value] of new URLSearchParams(query)) {
-    if (CHAIN_ID_NAME.test(name)) assertChainAllowed(Number(value));
-    if (LOCATION_ID_NAME.test(name)) {
-      for (const id of value.split(',')) assertCompanyAllowed(Number(id));
+    if (CHAIN_NAME.test(name)) {
+      throw new AltegioApiError(
+        `This request is confined to its locations by X-Altegio-Company-Id, and a chain reaches beyond them. Leave out \`${name}\`.`,
+        403
+      );
+    }
+    if (LOCATION_NAME.test(name)) {
+      for (const id of value.split(',')) {
+        assertCompanyAllowed(/^\d+$/.test(id.trim()) ? Number(id) : NaN);
+      }
     }
   }
 }

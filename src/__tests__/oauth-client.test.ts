@@ -213,6 +213,28 @@ describe('AltegioClient with an Altegio OAuth access token', () => {
       );
     });
 
+    it('sends a chain in the query unless the request named its locations', async () => {
+      mockedFetch.mockResolvedValueOnce(ok({ success: true, data: [] }));
+      const read = () =>
+        client.apiRequest(
+          '/loyalty/memberships?location_id=4564&phone=1&chain_id=200',
+          {},
+          4564
+        );
+
+      await asOauth(read);
+      expect(lastRequest().url).toContain('chain_id=200');
+
+      const confined = requestContextFromHeaders({
+        'x-altegio-user-token': TOKEN,
+        'x-altegio-company-id': '4564',
+      });
+      await expect(runWithContext(confined, read)).rejects.toMatchObject({
+        statusCode: 403,
+      });
+      expect(mockedFetch).toHaveBeenCalledTimes(1);
+    });
+
     it('lists only granted locations from one my=1 call', async () => {
       mockedFetch.mockResolvedValueOnce(
         ok({

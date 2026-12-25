@@ -1139,24 +1139,6 @@ describe('AltegioClient', () => {
   //  - UC2 (application agent): X-Altegio-Partner-Token present → the caller's
   //    per-request partner token signs upstream calls, alongside its user token.
   // Plus the declared company-ID set (X-Altegio-Company-Id) confines every op.
-  // `fetch` resolves dots, and a server on the way may decode a slash.
-  it.each([
-    '/timetable/dates/4564/..',
-    '/timetable/dates/4564/../../locations/999',
-    '/timetable/dates/4564/./x',
-    '/timetable/dates/4564/%2E%2e/x',
-    '/timetable/dates/4564/..%2F..%2f999',
-    '/timetable/dates/4564/..%5C999',
-    '/timetable/dates/4564/..\\999',
-    '/../v2/locations/4564/../999/events',
-    '/../v3/locations/999',
-  ])('sends no path that could lead elsewhere: %s', async (path) => {
-    await expect(client.apiRequest(path)).rejects.toMatchObject({
-      statusCode: 400,
-    });
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
   describe('two-fork auth + company scope', () => {
     const mockOnce = (body: unknown, ok = true): void => {
       (fetch as jest.MockedFunction<typeof fetch>).mockResolvedValueOnce({
@@ -1326,14 +1308,41 @@ describe('AltegioClient', () => {
         expect(fetch).not.toHaveBeenCalled();
       });
 
+      // `fetch` resolves dots, and a server on the way may decode a slash.
+      it.each([
+        '/timetable/dates/4564/..',
+        '/timetable/dates/4564/../../locations/999',
+        '/timetable/dates/4564/./x',
+        '/timetable/dates/4564/%2E%2e/x',
+        '/timetable/dates/4564/..%2F..%2f999',
+        '/timetable/dates/4564/..%5C999',
+        '/timetable/dates/4564/..\\999',
+        '/../v2/locations/4564/../999/events',
+        '/../v3/locations/999',
+      ])('sends no path that could lead elsewhere: %s', async (path) => {
+        await expect(client.apiRequest(path)).rejects.toMatchObject({
+          statusCode: 400,
+        });
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
       it.each([
         '/locations/4564/services?company_id=999',
         '/locations/4564/services?location_ids=4564,999',
         '/locations/4564/services?salon_id=4564&salon_id=999',
         '/locations/4564/services?filter%5Bcompany_ids%5D%5B%5D=999',
         '/locations/4564/services?salon_id=all',
+        '/locations/4564/services?location_id=0x11d4',
+        '/locations/4564/services?companyId=999',
+        '/locations/4564/services?LOCATION_ID=999',
+        '/locations/4564/services?location.id=999',
+        '/locations/4564/services?salon%20id=999',
+        '/locations/4564/services?companies%5B%5D=999',
         '/locations/4564/services?chain_id=4564',
         '/locations/4564/services?business_group_id=7',
+        '/locations/4564/services?chain_ids=7',
+        '/locations/4564/services?group.id=7',
+        '/locations/4564/services?chain=7',
       ])(
         'sends nothing whose query leaves the declared set: %s',
         async (path) => {
@@ -1355,7 +1364,7 @@ describe('AltegioClient', () => {
         mockOnce({ success: true, data: [] });
         mockOnce({ success: true, data: [] });
         const path =
-          '/locations/4564?company_ids=4564,720441&show_groups=1&include[]=company';
+          '/locations/4564?company_ids=4564,720441&show_groups=1&include[]=company&title=A%2FB..';
         await runWithContext(
           {
             identity: null,

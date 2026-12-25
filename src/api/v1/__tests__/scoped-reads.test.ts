@@ -67,6 +67,30 @@ describe('location-scoped reads without the location in the path', () => {
     expect(seen[1]!.scopedCompany).toBe(4564);
   });
 
+  it('memberships: under the location header the chain is picked here, not in Altegio', async () => {
+    const { http, seen } = fakeHttp((path) =>
+      path.startsWith('/client/')
+        ? { phone: '+1000' }
+        : [
+            { id: 1, type: { salon_group_id: 9 } },
+            { id: 2, type: { salon_group_id: 8 } },
+          ]
+    );
+    const list = () =>
+      new MembershipsAdapter(http).listClientMemberships(4564, 7, 9);
+
+    const confined = await runWithContext(
+      { identity: null, companyIds: new Set([4564]) },
+      list
+    );
+    expect(confined.map((m) => m.id)).toEqual([1]);
+    expect(seen[1]!.path).not.toContain('chain_id');
+
+    // Without the header Altegio narrows the list, as before.
+    expect((await list()).map((m) => m.id)).toEqual([1, 2]);
+    expect(seen[3]!.path).toContain('chain_id=9');
+  });
+
   it("inventory: document lines are confined to the document's location", async () => {
     const { http, seen } = fakeHttp(() => []);
     await new InventoryAdapter(http).getDocumentLines(4564, 555);

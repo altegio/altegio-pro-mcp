@@ -76,6 +76,12 @@ describe('Onboarding Handlers', () => {
       expect(result.content[0]?.text).toContain('Authentication required');
     });
 
+    it('asks Altegio nothing for a location id that is not a whole number', async () => {
+      const result = await handlers.start({ location_id: 999.5 });
+      expect(result.isError).toBe(true);
+      expect(mockClient.getLocation).not.toHaveBeenCalled();
+    });
+
     it('does not create local state when upstream rejects the credential or location', async () => {
       mockClient.getLocation.mockRejectedValueOnce(new Error('Access denied'));
 

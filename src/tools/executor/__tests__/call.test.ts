@@ -734,7 +734,7 @@ describe('api_call_operation', () => {
     ])('refuses %s next to the location', async (_case, id, params) => {
       await expect(
         scoped(() => callOperation(client, id, params))
-      ).rejects.toThrow(/company 999 is not in scope|chain 7 cannot be read/);
+      ).rejects.toThrow(/company 999 is not in scope|Leave out `chain_id`/);
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
