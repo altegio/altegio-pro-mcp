@@ -1271,6 +1271,16 @@ describe('AltegioClient', () => {
       ['an address without the location', '/documents/77', 4564],
       ['a way out of the location', '/locations/4564/a/../../999', 4564],
       [
+        'an encoded way out of the location',
+        '/timetable/dates/4564/..%2F..%2F999',
+        undefined,
+      ],
+      [
+        'a second location by its public name',
+        '/locations/4564/services?location_id=999',
+        undefined,
+      ],
+      [
         'a second location',
         '/locations/4564/booking_forms?company_id=999',
         undefined,

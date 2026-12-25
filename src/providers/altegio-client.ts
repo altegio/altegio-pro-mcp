@@ -184,7 +184,8 @@ let serverTokenGate: Pick<UpstreamRateGate, 'admit'> | undefined;
  * locations than the caller asked about, and Altegio answers for all of them.
  * So only a read goes out, only to an address whose path names one of the
  * locations the request declared, and without a query that names a location or
- * a chain. The URL is checked as `fetch` sends it, with `..` resolved.
+ * a chain. The URL is checked as `fetch` sends it, with `..` resolved. An
+ * encoded slash is refused: a server on the way could read it as a path.
  */
 function assertServerTokenRead(url: string, method = 'GET'): void {
   if (!IDEMPOTENT_METHODS.has(method.toUpperCase())) {
@@ -198,6 +199,7 @@ function assertServerTokenRead(url: string, method = 'GET'): void {
   if (
     location === undefined ||
     !getRequestCompanyIds()?.has(location) ||
+    /%2f|%5c/i.test(pathname) ||
     [...searchParams.keys()].some((name) =>
       /location|company|salon|chain|group_id/i.test(name)
     )

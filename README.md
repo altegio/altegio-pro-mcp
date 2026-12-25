@@ -163,6 +163,8 @@ such a caller is refused, before anything is sent, when:
 
 Tools of API v3 (while the token is an older user token), client searches and
 visit histories, which Altegio serves by POST, therefore do not work for it.
+Neither do a client's memberships and gift cards and the partner's appointment
+list: Altegio takes their location from the query.
 All requests with that token share one window of `RATE_LIMIT_REQUESTS`, across
 sessions. Give such an agent a deployment of its own. People, other machines and
 requests that carry their own user token are not affected.
