@@ -154,6 +154,10 @@ it.each<[string, Reply | Error]>([
   expect(sent).toHaveLength(1);
   expect(result.structuredContent).toMatchObject({
     error: { outcome: 'unknown' },
-    next_step: expect.stringContaining('team_members_list') as string,
+    // By id: the list leaves dismissed team members out, so one still there
+    // would look deleted.
+    next_step: expect.stringMatching(
+      /team_members_list.*team_member_id/
+    ) as string,
   });
 });

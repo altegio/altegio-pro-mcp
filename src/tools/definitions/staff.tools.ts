@@ -317,6 +317,8 @@ export const deleteStaffTool = defineTool({
     openWorldHint: true,
   },
   verifyWith: 'team_members_list',
+  // The plain list leaves dismissed team members out.
+  verifyArgument: 'team_member_id',
   input: z.object({
     location_id: z.number().int().positive().describe('Location ID'),
     team_member_id: z
