@@ -1340,7 +1340,7 @@ describe('AltegioClient', () => {
         '/locations/4564/services?companies%5B%5D=999',
         '/locations/4564/services?chain_id=4564',
         '/locations/4564/services?business_group_id=7',
-        '/locations/4564/services?chain_ids=7',
+        '/locations/4564/services?Chain_Ids=7',
         '/locations/4564/services?group.id=7',
         '/locations/4564/services?chain=7',
       ])(
