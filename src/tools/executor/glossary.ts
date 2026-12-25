@@ -87,9 +87,6 @@ const ALWAYS_DROP = new Set([
   'is_remind_sms_sent',
   'is_client_notification_sent',
   'review_requested',
-  // Tip settings of a team member: fields for their settings page only.
-  'hash',
-  'landing_external',
 ]);
 
 /** Keys that carry nothing when empty (null, "", "0", 0, [] or {}). */
@@ -110,12 +107,10 @@ const DROP_WHEN_EMPTY = new Set([
 
 /**
  * Personal contact fields, withheld unless the caller opted in. `user_phone`
- * and `user_email` are the reviewer's contacts on a client comment; `login` is
- * the phone or email a person signs in with; the others are a client's second
- * phone and the phones of callers and referrers.
+ * and `user_email` are the reviewer's contacts on a client comment; the
+ * others are a client's second phone and the phones of callers and referrers.
  */
 const CONTACT_KEYS = new Set([
-  'login',
   'phone',
   'phones',
   'email',
