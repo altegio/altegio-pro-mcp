@@ -49,6 +49,7 @@ import {
   noteUnexpectedError,
   upstreamFailureRecorder,
   writeRecorder,
+  noteServerTokenLocation,
   noteUpstreamRequest,
   noteUpstreamResponse,
   noteUpstreamRetry,
@@ -186,8 +187,10 @@ let serverTokenGate: Pick<UpstreamRateGate, 'admit'> | undefined;
  * locations the request declared, and without a query that names a location or
  * a chain. The URL is checked as `fetch` sends it, with `..` resolved. An
  * encoded slash is refused: a server on the way could read it as a path.
+ *
+ * @returns the location the request reads.
  */
-function assertServerTokenRead(url: string, method = 'GET'): void {
+function assertServerTokenRead(url: string, method = 'GET'): number {
   if (!IDEMPOTENT_METHODS.has(method.toUpperCase())) {
     throw new AltegioApiError(
       `This connection acts as the server's own Altegio user and only reads: ${method} was not sent.`,
@@ -209,6 +212,7 @@ function assertServerTokenRead(url: string, method = 'GET'): void {
       403
     );
   }
+  return location;
 }
 
 /** The JSON of an error answer. A proxy's page is not Altegio's: undefined. */
@@ -560,7 +564,7 @@ export class AltegioClient implements AltegioTransport {
     );
     let rateGate = this.rateGate;
     if (this.actsWithServerToken()) {
-      assertServerTokenRead(url, options.method);
+      noteServerTokenLocation(assertServerTokenRead(url, options.method));
       rateGate = serverTokenGate ??= rateGate;
     }
     const budget = new UpstreamBudget(this.timeoutMs, options.signal);

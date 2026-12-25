@@ -898,7 +898,9 @@ export function registerTools(
         // The Altegio agent plugin the connection belongs to, when it names one.
         plugin: logSafeToken(headers?.['x-altegio-plugin']),
       };
-      // Counts, classes and validated names only: never arguments or text.
+      // Counts, classes and validated names only: never arguments or text. A
+      // location is named only when it was read with the server's own token:
+      // its user can open them all, so the log is what shows which it opened.
       const fields = () => {
         const operationId =
           call.tool === 'api_call_operation' &&
@@ -928,6 +930,9 @@ export function registerTools(
           ...(observation.pageSizeCapped ? { page_size_capped: true } : {}),
           ...(observation.upstreamRetries
             ? { upstream_retries: observation.upstreamRetries }
+            : {}),
+          ...(observation.serverTokenLocations
+            ? { location_ids: [...observation.serverTokenLocations] }
             : {}),
         };
       };

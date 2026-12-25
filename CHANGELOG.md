@@ -22,6 +22,10 @@ is declared stable.
   nothing proves the name of a caller, ignores the variable.
 - Everything sent with that token counts against one request window, across
   sessions, and goes out with the server's own partner token.
+- The `tool_call` log line of such a call lists the locations it read in
+  `location_ids`. No other call logs a location.
+- Set the variable only where the proxy and this server alone know the signing
+  key: a backend that shares it could sign the name of a listed caller.
 
 ### Fixed — refusals after the move to API v3 say what helps
 

@@ -166,8 +166,13 @@ visit histories, which Altegio serves by POST, therefore do not work for it.
 Neither do a client's memberships and gift cards and the partner's appointment
 list: Altegio takes their location from the query.
 All requests with that token share one window of `RATE_LIMIT_REQUESTS`, across
-sessions. Give such an agent a deployment of its own. People, other machines and
-requests that carry their own user token are not affected.
+sessions. The `tool_call` log line of such a call lists the locations it read in
+`location_ids`. People, other machines and requests that carry their own user
+token are not affected.
+
+Whoever holds `MCP_PROXY_BACKEND_KEY` can sign any name. Set the variable only
+where the proxy and this server alone know that key: a backend that shares it
+could call as the agent.
 
 An Altegio OAuth access token (`ag_at_…`) arrives as `x-altegio-user-token` and
 is the whole credential: before the request reaches the MCP transport the

@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigLoader } from '../config/schema.js';
 import { createApp } from '../http-server.js';
+import { createLogger } from '../utils/logger.js';
 
 const KEY = '0123456789abcdef0123456789abcdef';
 const ENV = {
@@ -142,6 +143,29 @@ describe('a machine caller acting with the server token, end to end', () => {
       }
     }
   );
+
+  it('logs the location it read with the server token, and no other', async () => {
+    const log = jest.spyOn(createLogger('tool-calls'), 'info');
+    const agent = { ...AGENT, ...LOCATION };
+    await call(agent);
+    expect(log.mock.lastCall?.[0]).toMatchObject({
+      event: 'tool_call',
+      outcome: 'success',
+      location_ids: [4564],
+    });
+    // A caller with a token of its own can open only what that token opens.
+    await call({ ...agent, 'x-altegio-user-token': 'own-token' });
+    expect(log.mock.lastCall?.[0]).toMatchObject({ outcome: 'success' });
+    expect(log.mock.lastCall?.[0]).not.toHaveProperty('location_ids');
+    jest
+      .mocked(global.fetch)
+      .mockResolvedValue(new Response(null, { status: 500 }));
+    await call(agent);
+    expect(log.mock.lastCall?.[0]).toMatchObject({
+      outcome: 'error',
+      location_ids: [4564],
+    });
+  });
 
   it.each<[string, Record<string, string>, unknown]>([
     [

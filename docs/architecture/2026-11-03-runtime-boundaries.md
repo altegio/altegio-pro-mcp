@@ -41,7 +41,11 @@ sessions share one window and carry the server's own partner token.
 The header is not signed: it is the caller's own statement, which keeps one
 conversation of an agent out of another customer's location but does not limit
 what the agent's code may ask for. Scopes and the read-only view apply as to any
-caller. The variable is empty by default.
+caller. The `tool_call` log line lists the locations such a call read.
+
+The name is as good as the key that signs it. Another backend with the same
+`MCP_PROXY_BACKEND_KEY` could sign the name of a listed caller, so give this
+server a key of its own before you set the variable. It is empty by default.
 
 Before rollout, inventory the actual backend Host and browser Origin values in
 the private proxy configuration and set the allowlists accordingly. The default
