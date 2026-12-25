@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import { ConfigLoader } from '../config/schema.js';
 import { createApp } from '../http-server.js';
 import { createLogger } from '../utils/logger.js';
+import { UpstreamRateGate } from '../utils/upstream-budget.js';
 
 const KEY = '0123456789abcdef0123456789abcdef';
 const ENV = {
@@ -165,6 +166,13 @@ describe('a machine caller acting with the server token, end to end', () => {
         params: { location_id: 4564, company_id: 999 },
       },
     });
+    expect(log.mock.lastCall?.[0]).toMatchObject({ outcome: 'error' });
+    expect(log.mock.lastCall?.[0]).not.toHaveProperty('location_ids');
+    // Nor did one that the request window never let out.
+    jest
+      .spyOn(UpstreamRateGate.prototype, 'admit')
+      .mockRejectedValueOnce(new Error('no room'));
+    await call(agent);
     expect(log.mock.lastCall?.[0]).toMatchObject({ outcome: 'error' });
     expect(log.mock.lastCall?.[0]).not.toHaveProperty('location_ids');
     jest
