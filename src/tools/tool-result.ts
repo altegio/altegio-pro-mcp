@@ -426,7 +426,10 @@ export async function withErrorHandling(
       error instanceof InvalidParamsError
     ) {
       message = error.message;
-      next_step = `${guidanceOf(message)} ${callToolInstruction(toolName, 'with the corrected arguments')}`;
+      next_step =
+        error instanceof ToolInputError && !error.correctable
+          ? null
+          : `${guidanceOf(message)} ${callToolInstruction(toolName, 'with the corrected arguments')}`;
     } else if (error instanceof AltegioApiError) {
       message = error.message;
       next_step =

@@ -13,7 +13,6 @@ describe('ToolHandlers - Staff CRUD', () => {
       createStaff: jest.fn(),
       updateStaff: jest.fn(),
       getStaff: jest.fn(),
-      deleteStaff: jest.fn(),
     } as unknown as jest.Mocked<AltegioClient>;
     handlers = new ToolHandlers(mockClient);
   });
@@ -272,20 +271,6 @@ describe('ToolHandlers - Staff CRUD', () => {
 
       expect(result.content[0]?.text).not.toContain('not applied');
       expect(result.structuredContent).not.toHaveProperty('notes');
-    });
-  });
-
-  describe('deleteStaff', () => {
-    it('should delete staff successfully', async () => {
-      mockClient.deleteStaff.mockResolvedValue(undefined);
-
-      const result = await handlers.deleteStaff({
-        location_id: 456,
-        team_member_id: 123,
-      });
-
-      expect(result.content[0]?.text).toContain('Deleted team member');
-      expect(mockClient.deleteStaff).toHaveBeenCalledWith(456, 123);
     });
   });
 });

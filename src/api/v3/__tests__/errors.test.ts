@@ -109,6 +109,47 @@ describe('v3Error', () => {
     }
   });
 
+  describe('the scope a 403 asks for', () => {
+    const hints = {
+      missingScope: { 'team_members:manage_access': 'Revoke the login first.' },
+    };
+    const challenge = (scope: string) => ({
+      'www-authenticate': `Bearer error="insufficient_scope", scope="${scope}", resource_metadata="https://api.example.test/.well-known/oauth-protected-resource"`,
+    });
+    const refusal = (code: string, headers?: Record<string, string>) =>
+      errorFor(403, problem(code), {
+        method: 'delete',
+        hints,
+        ...(headers ? { headers } : {}),
+      }).message;
+
+    it('gets the hint of the call for that scope', () => {
+      const message = refusal(
+        'missing_scope',
+        challenge('team_members:manage_access')
+      );
+
+      expect(message).toContain('Revoke the login first.');
+      expect(message).not.toContain('Reconnect Altegio');
+    });
+
+    it.each([
+      ['another scope', challenge('team_members:write')],
+      ['no scope', undefined],
+    ])('keeps the general advice for %s', (_case, headers) => {
+      const message = refusal('missing_scope', headers);
+
+      expect(message).toContain('Reconnect Altegio in the app');
+      expect(message).not.toContain('Revoke the login first.');
+    });
+
+    it('is not looked at when a right is missing', () => {
+      expect(
+        refusal('permission_denied', challenge('team_members:manage_access'))
+      ).toContain('Ask a location owner to grant it');
+    });
+  });
+
   it('lists the refused fields with their pointers', () => {
     const error = errorFor(
       422,

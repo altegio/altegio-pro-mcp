@@ -176,11 +176,13 @@ These tools work through API v3 today:
   `service_categories_list`, `team_members_list`, `schedules_get`,
   `clients_lookup`;
 - services: `services_list`, `services_create`, `services_update`,
-  `services_delete`, `services_unlink_team_member`;
+  `services_delete`, `services_link_team_member`,
+  `services_update_team_member_link`, `services_unlink_team_member`,
+  `team_members_link_services`;
 - writes: `locations_update`, `service_categories_create`,
   `service_categories_update`, `service_categories_delete`, `positions_create`,
   `positions_delete`, `schedules_create`, `schedules_update`,
-  `schedules_delete`, `clients_delete`.
+  `schedules_delete`, `clients_delete`, `team_members_delete`.
 
 They need an OAuth access token and refuse an older user token before sending
 anything; there is no fallback to an older API. `auth_login` stores an older

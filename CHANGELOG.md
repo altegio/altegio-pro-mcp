@@ -6,6 +6,51 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — links between services and team members work through API v3 (breaking)
+
+`services_link_team_member`, `services_update_team_member_link` and
+`team_members_link_services` call API v3 and nothing else, so they need the
+same sign-in as the tools below: an older user token is refused before anything
+is sent.
+
+- `duration_seconds` replaces `session_length`: 300 to 86400, in steps of 300.
+  The results carry `duration_seconds` too, as Altegio stored it.
+- `technological_card_id` is gone from the arguments and the results: API v3
+  has no Bill of Materials on a link. Set it in Altegio. A change of the
+  duration leaves it as it is, so `services_update_team_member_link` no longer
+  reads it first and sends it back.
+- **An existing link is left alone** by the two tools that create links. Until
+  now they replaced its duration and could detach its Bill of Materials.
+  `services_link_team_member` answers with an error that names
+  `services_update_team_member_link`; `team_members_link_services` lists such
+  services in the new `already_linked`, not as failed.
+- `team_members_link_services` sends one request for up to 100 services instead
+  of one per service. A service the location does not list fails alone; when
+  Altegio refuses the request, no service is linked. `errors` has one entry per
+  reason with the ids it is about, and `failed` counts services.
+- A package takes no duration for a team member: its link is created without
+  one, and the answer says so.
+- Altegio links no service to a team member who is dismissed or outside the
+  work schedule.
+- New links are open for online booking and in the calendar, as before.
+- The tools need `team_members:write` instead of `services:write`, the scope of
+  the API v3 operation; the two that create links also need `services:read`.
+
+### Changed — `team_members_delete` works through API v3 (breaking)
+
+`team_members_delete` calls API v3 and nothing else, so it needs the same
+sign-in as the tools below: an older user token is refused before anything is
+sent. The arguments are the same.
+
+- **A team member with a login** may be refused. When the deletion would take a
+  user's access to the location away, Altegio asks for a permission this server
+  does not request, and the answer says to revoke the access in Altegio first.
+  Until now the tool deleted such a team member together with the access.
+- The confirmation says what Altegio does: appointments, future ones too, stay
+  assigned to the deleted team member, a seat in the license is freed, and only
+  Altegio can restore them, usually not until 30 days have passed. It names the
+  specialization instead of the position.
+
 ### Fixed — refusals after the move to API v3 say what helps
 
 - A deletion or another confirmed change in a location or chain the consent

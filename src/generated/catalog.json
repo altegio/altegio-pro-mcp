@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 395,
-  "curatedCount": 160,
+  "curatedCount": 161,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -67879,6 +67879,15 @@
       ],
       "response": {
         "statusCode": "204"
+      },
+      "curation": {
+        "domain": "team_members",
+        "tier": "core",
+        "facets": [
+          "catalog"
+        ],
+        "tool_name": "team_members_delete",
+        "write_allowed": false
       }
     },
     {

@@ -197,9 +197,9 @@ type ScopeRequirement = ToolScope | readonly ToolScope[] | null;
  *   локации, отдельный scope не заводим"), and so are the settings tools:
  *   appointment defaults, online-booking settings and booking forms are all
  *   location settings (L1/L2).
- * - **Service ↔ team-member links are service writes.** All four go to
- *   `POST|PUT|DELETE /locations/{id}/services/{service_id}/team_members…`, and the
- *   catalog notes staff bindings travel in the body of S3/S4.
+ * - **Service ↔ team-member links are team-member writes.** All four go to
+ *   `PATCH /locations/{id}/team_members/{team_member_id}/services` of API v3,
+ *   which asks for `team_members:write`.
  * - **`appointments_create` needs `appointments:create`, not
  *   `appointments:write`.** The catalog makes `create` an action-scope that is
  *   never implied by `write` (AP1 vs AP4–AP6).
@@ -295,10 +295,11 @@ export const TOOL_SCOPES: Readonly<Record<string, ScopeRequirement>> = {
   services_create: ['services:write', 'locations:read'],
   services_update: 'services:write',
   services_delete: 'services:write',
-  services_link_team_member: 'services:write',
-  team_members_link_services: 'services:write',
-  services_update_team_member_link: 'services:write',
-  // API v3 writes the link from the team member's side.
+  // API v3 writes the link from the team member's side; the two that create
+  // links read the services first, to leave existing links alone.
+  services_link_team_member: ['team_members:write', 'services:read'],
+  team_members_link_services: ['team_members:write', 'services:read'],
+  services_update_team_member_link: 'team_members:write',
   services_unlink_team_member: 'team_members:write',
   service_categories_list: 'services:read',
   service_categories_delete: 'services:write',

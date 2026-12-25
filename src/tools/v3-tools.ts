@@ -24,8 +24,6 @@ export interface V3Exception {
 
 const CARD_FIELDS =
   'Client tags, custom fields, SMS consents and balance are not in the answer';
-const BILL_OF_MATERIALS =
-  'The link between a service and a team member has no bill of materials';
 const MANAGE_ACCESS =
   'A team member with system access needs the team_members:manage_access scope, which is not granted to anyone yet';
 
@@ -63,34 +61,10 @@ export const V3_EXCEPTIONS: readonly V3Exception[] = [
     revisit: 'v3 writes these fields',
   },
   {
-    tool: 'services_link_team_member',
-    operations: ['updateTeamMemberServices'],
-    missing: BILL_OF_MATERIALS,
-    revisit: 'The link takes a bill of materials',
-  },
-  {
-    tool: 'services_update_team_member_link',
-    operations: ['updateTeamMemberServices'],
-    missing: BILL_OF_MATERIALS,
-    revisit: 'The link takes a bill of materials',
-  },
-  {
     tool: 'team_members_create',
     operations: ['createTeamMember'],
     missing: 'Cannot invite or link a user',
     revisit: 'v3 links a user to a team member',
-  },
-  {
-    tool: 'team_members_delete',
-    operations: ['deleteTeamMember'],
-    missing: MANAGE_ACCESS,
-    revisit: 'The scope is granted',
-  },
-  {
-    tool: 'team_members_link_services',
-    operations: ['updateTeamMemberServices'],
-    missing: BILL_OF_MATERIALS,
-    revisit: 'The link takes a bill of materials',
   },
   {
     tool: 'team_members_update',

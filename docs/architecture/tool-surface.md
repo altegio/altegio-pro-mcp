@@ -57,13 +57,13 @@ Served tools per category, in `tools/list` order:
 
 | View | Address | Lists (of 188 defined) | Reaches | `tools/list` bytes | Budget (used) | Reasons |
 | --- | --- | --- | --- | --- | --- | --- |
-| `all` | stdio (no HTTP route) | 178 | 178 | 238,207 | — | all ×178, -off ×6, -cmp ×4 |
-| `default` | `/mcp` | 37 | 179 | 52,287 | 53,500 (98 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
-| `full` | `/mcp/full` | 102 | 102 | 130,266 | 132,500 (98 %) | dflt ×98, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
+| `all` | stdio (no HTTP route) | 178 | 178 | 237,944 | — | all ×178, -off ×6, -cmp ×4 |
+| `default` | `/mcp` | 37 | 179 | 52,110 | 53,500 (97 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `full` | `/mcp/full` | 102 | 102 | 130,003 | 132,500 (98 %) | dflt ×98, -low ×44, -pack ×29, -off ×6, -cmp ×4, base ×3, -pwd ×2, -name ×1, xtra ×1 |
 | `readonly` | `/mcp/readonly` | 92 | 92 | 125,329 | 130,500 (96 %) | ro ×92, -write ×84, -off ×6, -cmp ×4, -pwd ×2 |
-| `compact` | `/mcp/compact` | 37 | 179 | 52,287 | 53,500 (98 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
+| `compact` | `/mcp/compact` | 37 | 179 | 52,110 | 53,500 (97 %) | disp ×142, list ×34, -off ×6, base ×3, -pwd ×2, -name ×1 |
 | `ops` | `/mcp/ops` | 54 | 54 | 74,361 | 74,500 (100 %) | - ×122, pfx ×28, rule ×23, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
-| `catalog` | `/mcp/catalog` | 38 | 38 | 29,551 | 30,000 (99 %) | - ×138, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
+| `catalog` | `/mcp/catalog` | 38 | 38 | 29,288 | 30,000 (98 %) | - ×138, rule ×35, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
 | `finance` | `/mcp/finance` | 70 | 70 | 117,978 | 118,000 (100 %) | - ×106, pfx ×63, -off ×6, -cmp ×4, rule ×4, base ×3, -pwd ×2 |
 | `marketing` | `/mcp/marketing` | 24 | 24 | 32,905 | 34,500 (95 %) | - ×152, pfx ×20, -off ×6, -cmp ×4, base ×3, -pwd ×2, rule ×1 |
 | `analytics` | `/mcp/analytics` | 33 | 33 | 62,686 | 66,000 (95 %) | - ×143, pfx ×30, -off ×6, -cmp ×4, base ×3, -pwd ×2 |
@@ -403,12 +403,12 @@ after it is accepted, in the order `src/tools/registry.ts` checks them.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `services_create` | `all` | `list` | `dflt` | `-write` | `list` | `-` | `rule` | `-` | `-` | `-` | `-` | services:write + locations:read |
 | `services_delete` | `all` | `disp` | `dflt` | `-write` | `disp` | `-` | `rule` | `-` | `-` | `-` | `-` | services:write, confirm |
-| `services_link_team_member` | `all` | `list` | `dflt` | `-write` | `list` | `-` | `rule` | `-` | `-` | `-` | `-` | services:write |
+| `services_link_team_member` | `all` | `list` | `dflt` | `-write` | `list` | `-` | `rule` | `-` | `-` | `-` | `-` | team_members:write + services:read |
 | `services_list` | `all` | `list` | `dflt` | `ro` | `list` | `-` | `rule` | `-` | `-` | `-` | `-` | services:read |
 | `services_unlink_team_member` | `all` | `disp` | `dflt` | `-write` | `disp` | `-` | `rule` | `-` | `-` | `-` | `-` | team_members:write, confirm |
 | `services_update` | `all` | `list` | `dflt` | `-write` | `list` | `-` | `rule` | `-` | `-` | `-` | `-` | services:write |
-| `services_update_team_member_link` | `all` | `disp` | `dflt` | `-write` | `disp` | `-` | `rule` | `-` | `-` | `-` | `-` | services:write |
-| `team_members_link_services` | `all` | `list` | `dflt` | `-write` | `list` | `-` | `rule` | `-` | `-` | `-` | `-` | services:write |
+| `services_update_team_member_link` | `all` | `disp` | `dflt` | `-write` | `disp` | `-` | `rule` | `-` | `-` | `-` | `-` | team_members:write |
+| `team_members_link_services` | `all` | `list` | `dflt` | `-write` | `list` | `-` | `rule` | `-` | `-` | `-` | `-` | team_members:write + services:read |
 
 ### Settings
 
