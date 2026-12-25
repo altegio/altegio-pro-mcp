@@ -28,6 +28,21 @@ execution boundaries. Direct user tokens never acquire another caller's identity
 Hosted mode always disables shared credentials, including when the local legacy
 opt-in is set. A proxy signature alone does not identify the business user.
 
+`ALTEGIO_USER_TOKEN_CALLERS` is the one exception, and it is by name. A machine
+caller it lists acts with the server's `ALTEGIO_USER_TOKEN`, because an agent
+that works across locations has no Altegio user of its own. The name comes from
+the signed `x-mcp-auth-machine-name`, so local mode ignores the variable. The
+API client, where every request passes, sends only GET and HEAD for such a
+caller, and only to an address whose path names a location declared in
+`X-Altegio-Company-Id`, with no location or chain in the query. It opens no ERP
+web page with that token, because those take it in the URL. The requests of all
+sessions share one window and carry the server's own partner token.
+
+The header is not signed: it is the caller's own statement, which keeps one
+conversation of an agent out of another customer's location but does not limit
+what the agent's code may ask for. Scopes and the read-only view apply as to any
+caller. The variable is empty by default.
+
 Before rollout, inventory the actual backend Host and browser Origin values in
 the private proxy configuration and set the allowlists accordingly. The default
 public-base hostname is a configuration value, not a discovery of proxy behavior.

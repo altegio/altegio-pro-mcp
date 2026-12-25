@@ -6,6 +6,23 @@ is declared stable.
 
 ## [Unreleased]
 
+### Added — a named machine caller can read with the server's own user token
+
+- `ALTEGIO_USER_TOKEN_CALLERS` lists the machine callers, by the name the proxy
+  signs for them, that act with the server's `ALTEGIO_USER_TOKEN`. An agent that
+  works across locations has no Altegio sign-in of its own, and a machine caller
+  that sends no user token could not read anything. Empty by default: nothing
+  changes for an existing deployment, and nobody but the listed callers gets that
+  token.
+- Such a caller only reads, and only the locations its request names in
+  `X-Altegio-Company-Id`. A request other than GET, a request without the header,
+  a call that is not about one of those locations (a chain, a list of locations,
+  the profile of the server's user) and an ERP web report, which takes the token
+  in its URL, are refused before anything is sent to Altegio. Local mode, where
+  nothing proves the name of a caller, ignores the variable.
+- Everything sent with that token counts against one request window, across
+  sessions, and goes out with the server's own partner token.
+
 ### Fixed — refusals after the move to API v3 say what helps
 
 - A deletion or another confirmed change in a location or chain the consent

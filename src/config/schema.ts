@@ -156,6 +156,18 @@ export const EnvSchema = z.object({
 
   // Optional
   ALTEGIO_USER_TOKEN: z.string().optional(),
+  // Machine callers, by the name the signing proxy gives them, that act with
+  // ALTEGIO_USER_TOKEN (comma-separated). They only read, and only in the
+  // locations their request names (`AltegioClient.send`).
+  ALTEGIO_USER_TOKEN_CALLERS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean)
+    ),
   ALTEGIO_API_BASE: z.string().url().default('https://api.alteg.io/api/v1'),
   // API v3 of the same Altegio. Unset, it is the host of ALTEGIO_API_BASE plus
   // /api/v3, so a test setup that overrides only the base stays on one host.
@@ -357,6 +369,7 @@ export class ConfigLoader {
       const envConfig = EnvSchema.parse({
         ALTEGIO_API_TOKEN: env.ALTEGIO_API_TOKEN,
         ALTEGIO_USER_TOKEN: env.ALTEGIO_USER_TOKEN,
+        ALTEGIO_USER_TOKEN_CALLERS: env.ALTEGIO_USER_TOKEN_CALLERS,
         ALTEGIO_API_BASE: env.ALTEGIO_API_BASE,
         ALTEGIO_API_V3_BASE: env.ALTEGIO_API_V3_BASE,
         ALTEGIO_LEGACY_WEB_BASE: env.ALTEGIO_LEGACY_WEB_BASE,
