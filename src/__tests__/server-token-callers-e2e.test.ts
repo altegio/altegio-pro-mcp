@@ -157,6 +157,16 @@ describe('a machine caller acting with the server token, end to end', () => {
     await call({ ...agent, 'x-altegio-user-token': 'own-token' });
     expect(log.mock.lastCall?.[0]).toMatchObject({ outcome: 'success' });
     expect(log.mock.lastCall?.[0]).not.toHaveProperty('location_ids');
+    // A refused call read nothing, so its line names nothing.
+    await call(agent, {
+      name: 'api_call_operation',
+      arguments: {
+        operation_id: 'list_team_members',
+        params: { location_id: 4564, company_id: 999 },
+      },
+    });
+    expect(log.mock.lastCall?.[0]).toMatchObject({ outcome: 'error' });
+    expect(log.mock.lastCall?.[0]).not.toHaveProperty('location_ids');
     jest
       .mocked(global.fetch)
       .mockResolvedValue(new Response(null, { status: 500 }));

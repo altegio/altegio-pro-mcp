@@ -900,7 +900,7 @@ export function registerTools(
       };
       // Counts, classes and validated names only: never arguments or text. A
       // location is named only when it was read with the server's own token:
-      // its user can open them all, so the log is what shows which it opened.
+      // such a caller has no Altegio user of its own to trace the read to.
       const fields = () => {
         const operationId =
           call.tool === 'api_call_operation' &&

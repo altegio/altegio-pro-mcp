@@ -1175,6 +1175,7 @@ describe('AltegioClient', () => {
 
     it.each<[string, RequestIdentity | null]>([
       ['another machine', { kind: 'machine', machineName: 'other' }],
+      ['a machine named like it', { kind: 'machine', machineName: 'agent-2' }],
       ['a machine without a name', { kind: 'machine' }],
       [
         'a person who signed in under the name of the machine',
@@ -1185,6 +1186,11 @@ describe('AltegioClient', () => {
       await expect(
         runWithContext({ ...named, identity }, () => server.getStaff(4564))
       ).rejects.toThrow(AuthenticationError);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('gives it to nobody outside a request', async () => {
+      await expect(server.getStaff(4564)).rejects.toThrow(AuthenticationError);
       expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -1276,6 +1282,11 @@ describe('AltegioClient', () => {
         undefined,
       ],
       [
+        'an encoded backslash',
+        '/timetable/dates/4564/..%5C..%5C999',
+        undefined,
+      ],
+      [
         'a second location by its public name',
         '/locations/4564/services?location_id=999',
         undefined,
@@ -1291,6 +1302,21 @@ describe('AltegioClient', () => {
         undefined,
       ],
       [
+        'a second location in another spelling',
+        '/locations/4564/services?location.id=999',
+        undefined,
+      ],
+      [
+        'a list of locations in the query',
+        '/locations/4564/services?companies%5B%5D=999',
+        undefined,
+      ],
+      [
+        'a second location inside a value',
+        '/locations/4564/services?filter=%7B%22company_id%22%3A999%7D',
+        undefined,
+      ],
+      [
         'a chain next to the location',
         '/locations/4564/services?chain_id=4564',
         undefined,
@@ -1300,6 +1326,11 @@ describe('AltegioClient', () => {
         '/locations/4564/services?group_id=777',
         undefined,
       ],
+      [
+        'the same chain in another spelling',
+        '/locations/4564/services?group.id=777',
+        undefined,
+      ],
     ])(
       'sends nothing that is not one named location: %s',
       async (_case, path, scopedCompany) => {
@@ -1307,10 +1338,19 @@ describe('AltegioClient', () => {
           runWithContext(named, () =>
             server.apiRequest(path, {}, scopedCompany)
           )
-        ).rejects.toThrow(/X-Altegio-Company-Id/);
+        ).rejects.toThrow(AltegioApiError);
         expect(fetch).not.toHaveBeenCalled();
       }
     );
+
+    it('sends a query that only looks like one', async () => {
+      await runWithContext(named, () =>
+        server.apiRequest(
+          '/locations/4564/services?include=company_links&show_groups=1&term=group+identity'
+        )
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
 
     it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'post'])(
       'only reads: %s is not sent',

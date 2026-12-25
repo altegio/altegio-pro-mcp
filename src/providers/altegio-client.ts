@@ -180,10 +180,15 @@ function assertInScope(
  */
 let serverTokenGate: Pick<UpstreamRateGate, 'admit'> | undefined;
 
+/** A location or a chain, named in a query: by a parameter, or inside a value. */
+const SERVER_TOKEN_NAME = /location|compan(?:y|ies)|salon|chain|group[\W_]?id/i;
+const SERVER_TOKEN_VALUE =
+  /(?:location|compan(?:y|ies)|salon|chain|group)s?[\W_]?ids?\b/i;
+
 /**
- * What may leave with the server's own user token. Its user may open far more
- * locations than the caller asked about, and Altegio answers for all of them.
- * So only a read goes out, only to an address whose path names one of the
+ * What may leave with the server's own user token. Altegio answers for every
+ * location its user can open, not only for those the caller asked about. So
+ * only a read goes out, only to an address whose path names one of the
  * locations the request declared, and without a query that names a location or
  * a chain. The URL is checked as `fetch` sends it, with `..` resolved. An
  * encoded slash is refused: a server on the way could read it as a path.
@@ -203,8 +208,9 @@ function assertServerTokenRead(url: string, method = 'GET'): number {
     location === undefined ||
     !getRequestCompanyIds()?.has(location) ||
     /%2f|%5c/i.test(pathname) ||
-    [...searchParams.keys()].some((name) =>
-      /location|company|salon|chain|group_id/i.test(name)
+    [...searchParams].some(
+      ([name, value]) =>
+        SERVER_TOKEN_NAME.test(name) || SERVER_TOKEN_VALUE.test(value)
     )
   ) {
     throw new AltegioApiError(
@@ -460,6 +466,8 @@ export class AltegioClient implements AltegioTransport {
    * loads credentials.json once, mirroring the previous constructor behavior.
    */
   private resolveLegacyToken(): string | undefined {
+    // A server that names the callers of its token shares it with nobody else.
+    if (this.userTokenCallers.length > 0) return undefined;
     if (this.userToken) {
       return this.userToken;
     }
@@ -563,8 +571,9 @@ export class AltegioClient implements AltegioTransport {
       (options.method ?? 'GET').toUpperCase()
     );
     let rateGate = this.rateGate;
+    let serverTokenLocation: number | undefined;
     if (this.actsWithServerToken()) {
-      noteServerTokenLocation(assertServerTokenRead(url, options.method));
+      serverTokenLocation = assertServerTokenRead(url, options.method);
       rateGate = serverTokenGate ??= rateGate;
     }
     const budget = new UpstreamBudget(this.timeoutMs, options.signal);
@@ -582,6 +591,8 @@ export class AltegioClient implements AltegioTransport {
           budget.signal.throwIfAborted();
           phase = 'headers';
           noteUpstreamRequest();
+          if (serverTokenLocation !== undefined)
+            noteServerTokenLocation(serverTokenLocation);
           response = await budget.fetch(url, { ...options, headers });
         } catch (error) {
           // Cancellation/deadlines never replay a call. Writes are never retried,
