@@ -880,9 +880,18 @@ describe('api_call_operation', () => {
         '+420700000002'
       );
       expect(withheld.text).toContain('Contacts withheld by default');
+
+      mockOk({ success: true, data: users });
+      const included = await callOperation(
+        client,
+        'deprecated_get_location_users',
+        { location_id: 4564 },
+        { includeContacts: true }
+      );
+      expect(included.text).toContain('+420700000002');
     });
 
-    it('leaves the internal fields out of tip settings', async () => {
+    it('leaves the internal fields out of tip settings, contacts or not', async () => {
       mockOk({
         success: true,
         data: [
@@ -898,7 +907,8 @@ describe('api_call_operation', () => {
       const result = await callOperation(
         client,
         'get_team_member_tip_settings',
-        { location_id: 4564 }
+        { location_id: 4564 },
+        { includeContacts: true }
       );
       expect(result.structuredContent.data).toEqual([
         { id: 1, team_member_id: 5, is_enabled: true },
