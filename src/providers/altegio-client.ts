@@ -193,9 +193,15 @@ const SERVER_TOKEN_VALUE =
  * a chain. The URL is checked as `fetch` sends it, with `..` resolved. An
  * encoded slash is refused: a server on the way could read it as a path.
  *
+ * @param unnamed  the location the caller gave apart from the address, which
+ *                 then names something else first (`AltegioHttp.request`).
  * @returns the location the request reads.
  */
-function assertServerTokenRead(url: string, method = 'GET'): number {
+function assertServerTokenRead(
+  url: string,
+  method = 'GET',
+  unnamed?: number | null
+): number {
   if (!IDEMPOTENT_METHODS.has(method.toUpperCase())) {
     throw new AltegioApiError(
       `This connection acts as the server's own Altegio user and only reads: ${method} was not sent.`,
@@ -205,6 +211,7 @@ function assertServerTokenRead(url: string, method = 'GET'): number {
   const { pathname, searchParams } = new URL(url);
   const location = companyIdFromPath(pathname);
   if (
+    unnamed !== undefined ||
     location === undefined ||
     !getRequestCompanyIds()?.has(location) ||
     /%2f|%5c/i.test(pathname) ||
@@ -515,7 +522,13 @@ export class AltegioClient implements AltegioTransport {
       endpoint = `${path}?${params.toString()}`;
     }
 
-    return this.send(`${this.apiUrl}${endpoint}`, endpoint, options, headers);
+    return this.send(
+      `${this.apiUrl}${endpoint}`,
+      endpoint,
+      options,
+      headers,
+      scopedCompanyOverride
+    );
   }
 
   /**
@@ -545,7 +558,8 @@ export class AltegioClient implements AltegioTransport {
         ...((init.headers as Record<string, string>) || {}),
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
-      }
+      },
+      options.scopedCompany
     );
   }
 
@@ -565,7 +579,8 @@ export class AltegioClient implements AltegioTransport {
     url: string,
     endpoint: string,
     options: RequestInit,
-    headers: Record<string, string>
+    headers: Record<string, string>,
+    scopedCompany?: number | null
   ): Promise<Response> {
     const repeatable = IDEMPOTENT_METHODS.has(
       (options.method ?? 'GET').toUpperCase()
@@ -573,7 +588,11 @@ export class AltegioClient implements AltegioTransport {
     let rateGate = this.rateGate;
     let serverTokenLocation: number | undefined;
     if (this.actsWithServerToken()) {
-      serverTokenLocation = assertServerTokenRead(url, options.method);
+      serverTokenLocation = assertServerTokenRead(
+        url,
+        options.method,
+        scopedCompany
+      );
       rateGate = serverTokenGate ??= rateGate;
     }
     const budget = new UpstreamBudget(this.timeoutMs, options.signal);

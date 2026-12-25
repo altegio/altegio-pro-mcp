@@ -1181,6 +1181,10 @@ describe('AltegioClient', () => {
         'a person who signed in under the name of the machine',
         { kind: 'user', email: 'agent', sub: 'agent', clientId: 'agent' },
       ],
+      [
+        'a person whose request also names the machine',
+        { kind: 'user', email: 'a@b.c', machineName: 'agent' },
+      ],
       ['an anonymous request', null],
     ])('gives the server token to nobody else: %s', async (_who, identity) => {
       await expect(
@@ -1275,6 +1279,7 @@ describe('AltegioClient', () => {
       ['a list of locations', '/locations', undefined],
       ['a list of chains', '/chains', undefined],
       ['an address without the location', '/documents/77', 4564],
+      ['a document with the number of the location', '/documents/4564', 4564],
       ['a way out of the location', '/locations/4564/a/../../999', 4564],
       [
         'an encoded way out of the location',
@@ -1303,7 +1308,7 @@ describe('AltegioClient', () => {
       ],
       [
         'a second location in another spelling',
-        '/locations/4564/services?location.id=999',
+        '/locations/4564/services?Location.ID=999',
         undefined,
       ],
       [

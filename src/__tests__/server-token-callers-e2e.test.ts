@@ -125,10 +125,23 @@ describe('a machine caller acting with the server token, end to end', () => {
     return { status: response.status, body: await response.text() };
   };
 
-  it.each(['/mcp', '/mcp/readonly'])(
-    'reads the location it names with the server token on %s',
-    async (path) => {
-      const { status, body } = await call({ ...AGENT, ...LOCATION }, READ, {
+  it.each([
+    ['/mcp', READ],
+    ['/mcp/readonly', READ],
+    [
+      '/mcp/readonly',
+      {
+        name: 'api_call_operation',
+        arguments: {
+          operation_id: 'list_team_members',
+          params: { location_id: 4564 },
+        },
+      },
+    ],
+  ])(
+    'reads the location it names with the server token on %s: %j',
+    async (path, params) => {
+      const { status, body } = await call({ ...AGENT, ...LOCATION }, params, {
         path,
       });
       expect(status).toBe(200);

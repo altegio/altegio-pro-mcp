@@ -891,8 +891,17 @@ export async function callOperation(
   const endpoint =
     (route.source === 'v2' ? v2Path(built.path) : built.path) +
     (search ? `?${search}` : '');
+  // A location that comes first in the path is read there by the client. It is
+  // told one only when the path names something else first.
+  const [, first = ''] = /\{([^}]+)\}/.exec(route.path) ?? [];
+  const inPath = LOCATION_PARAMETER_NAMES.has(first.toLowerCase());
   const response = await runWithRequiredScopes(required, () =>
-    client.request('GET', endpoint, undefined, scopedCompany)
+    client.request(
+      'GET',
+      endpoint,
+      undefined,
+      inPath ? undefined : scopedCompany
+    )
   ).catch((error: unknown) => {
     throw explainedFailure(op, endpoint, error);
   });
