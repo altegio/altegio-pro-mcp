@@ -214,6 +214,8 @@ Tool names, parameters and result fields use the V3 object model (`location`, `t
 
 The links between services and team members followed the same day (`services_link_team_member`, `services_update_team_member_link`, `team_members_link_services`): V3 still has no Bill of Materials on a link, and it is now set in Altegio only. V3 decides by itself whether a request creates a link or changes one, and a new link needs both booking flags, so the tools that create links read who is linked first and leave those links alone. A read right after a change may still show the old state, so a service it does not show is still sent to V3, which decides itself; only the batch leaves it out, where one unknown id would refuse the whole request.
 
+`team_members_create` was the last of them. V3 creates a team member without a user account, and one switch, `is_schedulable`, replaces the two of V1: being in the work schedule is what takes a paid seat. The onboarding batch stays on the V1 quick create: its import, its rollback and its services belong to one session and move together.
+
 ### D6 — Auth roadmap
 
 | Today                                                                                                                                                                             | After V3 auth (planned Oct 2026)                                                                                                                                                                                                                                                                                                         |

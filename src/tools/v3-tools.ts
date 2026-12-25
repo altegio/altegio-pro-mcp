@@ -33,44 +33,38 @@ export const V3_EXCEPTIONS: readonly V3Exception[] = [
     operations: ['listAppointments', 'getAppointment'],
     missing:
       'No amounts per line, service composition, payment state or tags; no filter by author, event or creation date',
-    revisit: 'v3 returns these fields and takes these filters',
+    revisit: 'RND-5992: v3 returns these fields and takes these filters',
   },
   {
     tool: 'appointments_preview_attendance',
     operations: ['getAppointment'],
     missing:
       'Shares the appointment snapshot and the token of appointments_apply_attendance, which v3 has no operation for',
-    revisit: 'v3 gets an attendance operation',
+    revisit: 'RND-5992: v3 gets an attendance operation',
   },
   {
     tool: 'clients_get_card',
     operations: ['getClient'],
     missing: CARD_FIELDS,
-    revisit: 'v3 returns these fields',
+    revisit: 'RND-5992: v3 returns these fields',
   },
   {
     tool: 'clients_list_profiles',
     operations: ['listClients'],
     missing: `${CARD_FIELDS}; no filter by id, payments or change date, and no exact total`,
-    revisit: 'v3 returns these fields and takes these filters',
+    revisit: 'RND-5992: v3 returns these fields and takes these filters',
   },
   {
     tool: 'clients_update',
     operations: ['updateClient'],
     missing: 'Cannot write tags, custom fields or SMS consents',
-    revisit: 'v3 writes these fields',
-  },
-  {
-    tool: 'team_members_create',
-    operations: ['createTeamMember'],
-    missing: 'Cannot invite or link a user',
-    revisit: 'v3 links a user to a team member',
+    revisit: 'RND-5992: v3 writes these fields',
   },
   {
     tool: 'team_members_update',
     operations: ['updateTeamMember', 'dismissTeamMember'],
     missing: `${MANAGE_ACCESS}; no sort order, profile text, external id or linked user, and a dismissed team member cannot be returned`,
-    revisit: 'The scope is granted and v3 writes these fields',
+    revisit: 'RND-5992: The scope is granted and v3 writes these fields',
   },
 ];
 

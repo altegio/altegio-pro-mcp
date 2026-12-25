@@ -6,6 +6,30 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — `team_members_create` works through API v3 (breaking)
+
+`team_members_create` calls API v3 and nothing else, so it needs the same
+sign-in as the tools below: an older user token is refused before anything is
+sent.
+
+- `is_schedulable` replaces `has_schedule_access`, is required and has no
+  default. A team member in the work schedule takes a paid seat in the license;
+  one outside it takes none and has no working hours, appointments, position or
+  online booking. `has_paid_seat` is gone from the arguments: it is no longer a
+  separate choice.
+- **No user account.** `user_email`, `user_phone` and `invite_user` are gone:
+  API v3 does not link or invite a user. Do it in Altegio.
+- `position_id` may be left out. It needs `is_schedulable: true`, and the new
+  team member gets the services of the position with its prices.
+- A team member in the work schedule can be booked online at once, as soon as
+  they have working hours and services.
+- When the license has no free seat, nothing is created and the answer says so.
+- The result has `position_id`, `is_schedulable` and `online_booking_enabled`,
+  as Altegio stored them, instead of `has_paid_seat`, `has_schedule_access` and
+  `notes`.
+- `onboarding_add_team_members_batch` works as before, on the older API, with
+  `has_paid_seat` and `has_schedule_access`.
+
 ### Changed — links between services and team members work through API v3 (breaking)
 
 `services_link_team_member`, `services_update_team_member_link` and

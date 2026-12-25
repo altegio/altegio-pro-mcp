@@ -88,6 +88,11 @@ export const V3_OPERATIONS = {
     method: 'get',
     path: TEAM_MEMBER,
   },
+  createTeamMember: {
+    operationId: 'createTeamMember',
+    method: 'post',
+    path: `${LOCATION}/team_members`,
+  },
   deleteTeamMember: {
     operationId: 'deleteTeamMember',
     method: 'delete',

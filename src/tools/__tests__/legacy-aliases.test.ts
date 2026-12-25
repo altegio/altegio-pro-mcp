@@ -90,6 +90,18 @@ const FORMER_CALLS: Array<[alias: string, args: Record<string, unknown>]> = [
   ],
   ['delete_appointment', { company_id: 4564, record_id: 987 }],
   ['delete_staff', { company_id: 4564, staff_id: 7 }],
+  [
+    'create_staff',
+    {
+      company_id: 4564,
+      name: 'Ann',
+      specialization: 'Stylist',
+      position_id: null,
+      user_email: null,
+      user_phone: null,
+      has_timetable_access: true,
+    },
+  ],
   ['update_staff', { company_id: 4564, staff_id: 7, hidden: 1, fired: 0 }],
   ['update_service', { company_id: 4564, service_id: 5, duration: 3600 }],
   ['delete_schedule', { company_id: 4564, staff_id: 7, dates: ['2026-10-12'] }],
@@ -116,6 +128,23 @@ describe('legacy tool aliases', () => {
       for (const [, to] of renames) expect(properties).toContain(to);
     }
   });
+
+  it.each(['is_paid_staff', 'is_user_invite'])(
+    'refuses create_staff with %s, which has no replacement, instead of dropping it',
+    (former) => {
+      expect(
+        issuesVia('create_staff', {
+          company_id: 4564,
+          name: 'Ann',
+          specialization: 'Stylist',
+          has_timetable_access: true,
+          [former]: true,
+        })
+      ).toEqual([
+        expect.objectContaining({ code: 'unrecognized_keys', keys: [former] }),
+      ]);
+    }
+  );
 
   it('turns a former 0/1 flag into the boolean the replacement takes', () => {
     expect(

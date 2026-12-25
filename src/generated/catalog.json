@@ -35,7 +35,7 @@
     "staff_id": "team_member_id"
   },
   "operationCount": 395,
-  "curatedCount": 161,
+  "curatedCount": 162,
   "domains": [
     {
       "domain": "altegio_plan",
@@ -27706,7 +27706,8 @@
           "onboarding"
         ],
         "tool_name": "team_members_create",
-        "write_allowed": false
+        "write_allowed": false,
+        "notes": "The curated tool calls API v3 (`createTeamMember`); onboarding_add_team_members_batch creates through this one.\n"
       }
     },
     {
@@ -67535,6 +67536,17 @@
           ],
           "type": "object"
         }
+      },
+      "curation": {
+        "domain": "team_members",
+        "tier": "core",
+        "facets": [
+          "catalog",
+          "onboarding"
+        ],
+        "tool_name": "team_members_create",
+        "write_allowed": false,
+        "notes": "Links and invites no user; that is done in Altegio."
       }
     },
     {

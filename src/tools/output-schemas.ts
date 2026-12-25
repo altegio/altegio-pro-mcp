@@ -313,6 +313,25 @@ export const scheduleOutput = {
 
 // ========== Single entity (CREATE/UPDATE) ==========
 
+export const teamMemberCreateOutput = entitySchema(
+  {
+    id: idProp,
+    name: strProp,
+    specialization: strProp,
+    position_id: nullableNumProp,
+    is_schedulable: boolProp,
+    online_booking_enabled: boolProp,
+  },
+  [
+    'id',
+    'name',
+    'specialization',
+    'position_id',
+    'is_schedulable',
+    'online_booking_enabled',
+  ]
+);
+
 export const staffEntityOutput = entitySchema(
   {
     id: idProp,

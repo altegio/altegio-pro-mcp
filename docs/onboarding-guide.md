@@ -176,8 +176,7 @@ onboarding_add_team_members_batch({
 
 Team members are created without user accounts. `phone`, `email` and `external_id`
 columns are ignored: the create operation stores no contact details or external
-id for a team member. To link or invite a user account, use `team_members_create` with
-`user_phone` or `user_email`.
+id for a team member. Link or invite a user account in Altegio.
 
 ### 4. Add Services
 

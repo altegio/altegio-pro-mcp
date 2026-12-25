@@ -51,6 +51,32 @@ export function listTeamMembers(
   );
 }
 
+export interface TeamMemberFields {
+  name: string;
+  specialization: string;
+  /** In the work schedule, which takes a seat in the license. No default. */
+  is_schedulable: boolean;
+  /** Only with `is_schedulable: true`. */
+  position_id?: number;
+}
+
+/**
+ * Create a team member. A 409 has two causes with one code, no free seat and
+ * another creation in progress, so only Altegio's own words name it.
+ */
+export function createTeamMember(
+  client: V3Transport,
+  locationId: number,
+  body: TeamMemberFields
+): Promise<V3TeamMember> {
+  return callV3<V3TeamMember>(
+    client,
+    'createTeamMember',
+    { path: { location_id: locationId }, body: { ...body } },
+    'create the team member'
+  );
+}
+
 /** One team member, a dismissed one too. */
 export function getTeamMember(
   client: V3Transport,
