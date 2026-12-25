@@ -20,6 +20,13 @@ is declared stable.
   location when signing in: the Altegio consent screen has no such choice and
   grants every location where the user has the rights asked for.
 
+### Changed — `api_call_operation` returns less of two reads
+
+- `deprecated_get_location_users` gives the sign-in name of a user (`login`, a
+  phone or an email) only with `include_contacts: true`, like every contact.
+- `get_team_member_tip_settings` no longer returns `hash` and
+  `landing_external`: they serve the settings page and answer no question.
+
 ### Fixed — `appointments_find_free_slots` works again over Altegio OAuth
 
 - Since 2026-12-09 Altegio grants `availability:read` to no connection, so the

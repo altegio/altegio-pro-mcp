@@ -867,6 +867,55 @@ describe('api_call_operation', () => {
       );
     });
 
+    it('withholds the sign-in name of a user like a contact', async () => {
+      const users = [{ id: 7, firstname: 'Anna', login: '+420700000002' }];
+      mockOk({ success: true, data: users });
+      const withheld = await callOperation(
+        client,
+        'deprecated_get_location_users',
+        { location_id: 4564 }
+      );
+      expect(withheld.text).not.toContain('+420700000002');
+      expect(JSON.stringify(withheld.structuredContent)).not.toContain(
+        '+420700000002'
+      );
+      expect(withheld.text).toContain('Contacts withheld by default');
+
+      mockOk({ success: true, data: users });
+      const included = await callOperation(
+        client,
+        'deprecated_get_location_users',
+        { location_id: 4564 },
+        { includeContacts: true }
+      );
+      expect(included.text).toContain('+420700000002');
+    });
+
+    it('leaves the internal fields out of tip settings, contacts or not', async () => {
+      mockOk({
+        success: true,
+        data: [
+          {
+            id: 1,
+            staff_id: 5,
+            hash: 'tip-key',
+            landing_external: 'https://example.test/4564/tip-key',
+            is_enabled: true,
+          },
+        ],
+      });
+      const result = await callOperation(
+        client,
+        'get_team_member_tip_settings',
+        { location_id: 4564 },
+        { includeContacts: true }
+      );
+      expect(result.structuredContent.data).toEqual([
+        { id: 1, team_member_id: 5, is_enabled: true },
+      ]);
+      expect(result.text).not.toContain('tip-key');
+    });
+
     it('keeps a location’s own phone on a location read', async () => {
       mockOk({
         success: true,
