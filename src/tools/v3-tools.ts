@@ -81,12 +81,6 @@ export const V3_EXCEPTIONS: readonly V3Exception[] = [
     revisit: 'v3 links a user to a team member',
   },
   {
-    tool: 'team_members_delete',
-    operations: ['deleteTeamMember'],
-    missing: MANAGE_ACCESS,
-    revisit: 'The scope is granted',
-  },
-  {
     tool: 'team_members_link_services',
     operations: ['updateTeamMemberServices'],
     missing: BILL_OF_MATERIALS,
