@@ -54,7 +54,11 @@ import {
   noteUpstreamRetry,
   type UpstreamPhase,
 } from '../utils/tool-call-observation.js';
-import { v2Path, type AltegioTransport } from '../api/altegio-http.js';
+import {
+  V2_PATH_PREFIX,
+  v2Path,
+  type AltegioTransport,
+} from '../api/altegio-http.js';
 import {
   UpstreamBudget,
   UpstreamRateGate,
@@ -70,6 +74,7 @@ import {
   getRequestIdentity,
   getRequestPartnerToken,
   getRequestUserToken,
+  hasDeclaredLocations,
   identityKey,
   isCompanyAllowed,
   type RequestIdentity,
@@ -146,6 +151,41 @@ function chainIdFromPath(endpoint: string): number | undefined {
   return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
+/** A query parameter that names a location, or a chain, in any spelling. */
+const LOCATION_ID_NAME = /(?:location|company|salon)_?ids?\b/i;
+const CHAIN_ID_NAME = /(?:chain|group)_?ids?\b/i;
+
+/**
+ * Hold a request to the address it was checked for, for every caller: a value
+ * in the path stays one segment. `fetch` resolves `..`, and a server on the way
+ * may read an encoded slash as a slash. Only our own v2 prefix starts with `..`.
+ */
+function assertPlainPath(path: string): void {
+  const own = path.startsWith(`${V2_PATH_PREFIX}/`)
+    ? path.slice(V2_PATH_PREFIX.length)
+    : path;
+  if (/\\|%2f|%5c|\/(?:\.|%2e){1,2}(?:\/|$)/i.test(own)) {
+    throw new AltegioApiError(
+      'An id, date or phone in this call contains a slash or is only dots, so it was not sent. Pass the plain value.',
+      400
+    );
+  }
+}
+
+/**
+ * Hold the query of a request to the locations it declared. Altegio reads such
+ * a parameter whatever the path says, and the declared scope is known only here.
+ */
+function assertQueryInScope(query: string): void {
+  if (!hasDeclaredLocations()) return;
+  for (const [name, value] of new URLSearchParams(query)) {
+    if (CHAIN_ID_NAME.test(name)) assertChainAllowed(Number(value));
+    if (LOCATION_ID_NAME.test(name)) {
+      for (const id of value.split(',')) assertCompanyAllowed(Number(id));
+    }
+  }
+}
+
 /**
  * Confine a request to the caller's declared company scope, if any. Every
  * upstream call of every API version passes here — curated tools, the
@@ -156,6 +196,9 @@ function assertInScope(
   endpoint: string,
   scopedCompanyOverride?: number | null
 ): void {
+  const queryAt = endpoint.indexOf('?');
+  assertPlainPath(queryAt < 0 ? endpoint : endpoint.slice(0, queryAt));
+  if (queryAt >= 0) assertQueryInScope(endpoint.slice(queryAt));
   const targetChain =
     scopedCompanyOverride === undefined ? chainIdFromPath(endpoint) : undefined;
   const targetCompany =

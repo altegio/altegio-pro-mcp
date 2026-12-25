@@ -173,7 +173,10 @@ tool already owns.
   entity-only and company-less reads are refused because a numeric URL segment
   is not proof of location ownership. When the scope comes from
   `X-Altegio-Company-Id`, an operation that names a `chain_id` next to the
-  location is refused too.
+  location is refused too. The client holds the rest of the address for every
+  tool: each location the query names must be one of the declared ones, under
+  any name and documented or not, and a value in the path is one segment,
+  without a slash.
 - `budget.ts` — the overlay `projection` allowlist and the result size budget.
 
 `src/tools/definitions/executor.tools.ts` wraps those in three `defineTool`
