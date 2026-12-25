@@ -157,7 +157,11 @@ describe('team_members_create', () => {
   });
 
   it.each([
-    ['has_schedule_access', true, 'Pass is_schedulable instead.'],
+    [
+      'has_schedule_access',
+      true,
+      'Pass is_schedulable instead. true takes a paid seat in the license, so ask the location owner first.',
+    ],
     [
       'has_paid_seat',
       true,
@@ -215,7 +219,7 @@ describe('team_members_create', () => {
   it('passes on that the location has everybody in the work schedule', async () => {
     const message =
       'Every Team Member of this Location is in the Work Schedule.';
-    const { result, text } = await create(
+    const { result, text, content } = await create(
       [
         problem(422, 'validation_failed', 'One or more fields are invalid.', [
           {
@@ -231,6 +235,10 @@ describe('team_members_create', () => {
 
     expect(result.isError).toBe(true);
     expect(text).toContain(message);
+    // The other value costs a seat the owner has just declined.
+    expect(text).toContain('Nothing was created');
+    expect(text).toContain('Ask the location owner before');
+    expect(content.next_step).toBeNull();
   });
 
   it.each([

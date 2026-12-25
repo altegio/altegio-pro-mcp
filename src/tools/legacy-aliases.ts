@@ -183,9 +183,12 @@ export const LEGACY_ARGUMENT_RENAMES: Readonly<
   team_members_get: [...LOCATION, ...PAGE],
   create_staff: [
     ...LOCATION,
-    // The paid seat and the invitation have no argument any more: a call that
-    // sends them is refused, not stripped of them.
-    ['has_timetable_access', 'is_schedulable'],
+    // All three are retired, so the call is refused with their hints. Not
+    // renamed to `is_schedulable`: that takes a paid seat, and the former
+    // answer about the work schedule did not agree to one.
+    ['is_user_invite', 'invite_user'],
+    ['has_timetable_access', 'has_schedule_access'],
+    ['is_paid_staff', 'has_paid_seat'],
   ],
   update_staff: [
     ...LOCATION,

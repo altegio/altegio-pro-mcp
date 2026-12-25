@@ -90,18 +90,6 @@ const FORMER_CALLS: Array<[alias: string, args: Record<string, unknown>]> = [
   ],
   ['delete_appointment', { company_id: 4564, record_id: 987 }],
   ['delete_staff', { company_id: 4564, staff_id: 7 }],
-  [
-    'create_staff',
-    {
-      company_id: 4564,
-      name: 'Ann',
-      specialization: 'Stylist',
-      position_id: null,
-      user_email: null,
-      user_phone: null,
-      has_timetable_access: true,
-    },
-  ],
   ['update_staff', { company_id: 4564, staff_id: 7, hidden: 1, fired: 0 }],
   ['update_service', { company_id: 4564, service_id: 5, duration: 3600 }],
   ['delete_schedule', { company_id: 4564, staff_id: 7, dates: ['2026-10-12'] }],
@@ -125,26 +113,42 @@ describe('legacy tool aliases', () => {
         (tools.get(targets![0]!)?.toMcpTool().inputSchema.properties ??
           {}) as Record<string, unknown>
       );
-      for (const [, to] of renames) expect(properties).toContain(to);
+      // A retired argument is refused with a hint about what replaced it.
+      const taken = [
+        ...properties,
+        ...Object.keys(tools.get(targets![0]!)?.meta.retired ?? {}),
+      ];
+      for (const [, to] of renames) expect(taken).toContain(to);
     }
   });
 
-  it.each(['is_paid_staff', 'is_user_invite'])(
-    'refuses create_staff with %s, which has no replacement, instead of dropping it',
-    (former) => {
-      expect(
-        issuesVia('create_staff', {
-          company_id: 4564,
-          name: 'Ann',
-          specialization: 'Stylist',
-          has_timetable_access: true,
-          [former]: true,
-        })
-      ).toEqual([
-        expect.objectContaining({ code: 'unrecognized_keys', keys: [former] }),
-      ]);
-    }
-  );
+  // The former answer about the work schedule said nothing about a paid seat,
+  // which the new argument takes, so it is not carried over.
+  it('asks again about the work schedule instead of reusing the former answer', () => {
+    const args = {
+      company_id: 4564,
+      name: 'Ann',
+      specialization: 'Stylist',
+      position_id: null,
+      user_email: null,
+      user_phone: null,
+      is_user_invite: false,
+      has_timetable_access: true,
+      is_paid_staff: false,
+    };
+
+    expect(issuesVia('create_staff', args)).toEqual([
+      expect.objectContaining({
+        code: 'invalid_type',
+        path: ['is_schedulable'],
+      }),
+      // Both have a hint; the empty user and invitation are dropped.
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        keys: ['has_schedule_access', 'has_paid_seat'],
+      }),
+    ]);
+  });
 
   it('turns a former 0/1 flag into the boolean the replacement takes', () => {
     expect(

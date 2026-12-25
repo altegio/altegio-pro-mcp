@@ -130,7 +130,8 @@ export const createStaffTool = defineTool({
   },
   verifyWith: 'team_members_list',
   retired: {
-    has_schedule_access: 'Pass is_schedulable instead.',
+    has_schedule_access:
+      'Pass is_schedulable instead. true takes a paid seat in the license, so ask the location owner first.',
     has_paid_seat:
       'Removed: a team member in the work schedule takes a seat in the license, any other takes none.',
     user_email: userRemoved,
