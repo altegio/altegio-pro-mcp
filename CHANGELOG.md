@@ -6,6 +6,13 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — `api_call_operation` returns less of two reads
+
+- `deprecated_get_location_users` gives the sign-in name of a user (`login`, a
+  phone or an email) only with `include_contacts: true`, like every contact.
+- `get_team_member_tip_settings` no longer returns `hash` and
+  `landing_external`: they serve the settings page and answer no question.
+
 ### Fixed — refusals after the move to API v3 say what helps
 
 - A deletion or another confirmed change in a location or chain the consent
