@@ -7,7 +7,13 @@ import {
   AuthenticationError,
   LegacySignInError,
 } from '../../utils/errors.js';
-import { callV3, listV3, type V3Envelope, type V3Transport } from './http.js';
+import {
+  callV3,
+  listAllV3,
+  listV3,
+  type V3Envelope,
+  type V3Transport,
+} from './http.js';
 import { getLocationV3 } from './locations.js';
 import { knownCurrency, majorFromMinor, minorFromMajor } from './money.js';
 
@@ -94,6 +100,30 @@ export function getServiceV3(
   );
 }
 
+/**
+ * The services with these ids, by id; one the location does not list is not
+ * there. The list comes by ascending id, so the read stops at the page that
+ * reaches the largest one.
+ */
+export async function findServicesV3(
+  client: V3Transport,
+  locationId: number,
+  ids: readonly number[]
+): Promise<Map<number, V3Service>> {
+  const wanted = new Set(ids);
+  const largest = Math.max(...ids);
+  const rows = await listAllV3<V3Service>(
+    client,
+    'listServices',
+    { path: { location_id: locationId } },
+    'read the services',
+    (page) => page.some(({ id }) => id >= largest)
+  );
+  return new Map(
+    rows.filter(({ id }) => wanted.has(id)).map((row) => [row.id, row])
+  );
+}
+
 function projectPrice(price: V3Price, currency: string) {
   return {
     price_min: majorFromMinor(price.price_min_minor, currency),
@@ -155,14 +185,13 @@ export interface ServiceFields {
   online_booking_enabled?: boolean | undefined;
 }
 
-/**
- * The currency a price is about to be written in. Even a whole number needs
- * it: 500 is 500 minor units in JPY and 50000 in EUR. When it cannot be read,
- * nothing is written.
- */
-async function currencyOf(read: Promise<{ currency: string }>) {
+/** A read a write depends on: when it fails, the answer says nothing changed. */
+export async function readBeforeWrite<T>(
+  read: Promise<T>,
+  whatFailed: string
+): Promise<T> {
   try {
-    return knownCurrency((await read).currency);
+    return await read;
   } catch (error) {
     // Signing in again comes first, whatever the read was for.
     if (
@@ -172,12 +201,24 @@ async function currencyOf(read: Promise<{ currency: string }>) {
       throw error;
     }
     const refusal = new AltegioApiError(
-      `Nothing was changed: a price is sent in the currency of the location, which could not be read. ${error instanceof Error ? error.message : ''}`.trim(),
+      `Nothing was changed: ${whatFailed}. ${error instanceof Error ? error.message : ''}`.trim(),
       error instanceof AltegioApiError ? error.statusCode : 502
     );
     refusal.cause = error;
     throw refusal;
   }
+}
+
+/**
+ * The currency a price is about to be written in. Even a whole number needs
+ * it: 500 is 500 minor units in JPY and 50000 in EUR. When it cannot be read,
+ * nothing is written.
+ */
+function currencyOf(read: Promise<{ currency: string }>): Promise<string> {
+  return readBeforeWrite(
+    read.then(({ currency }) => knownCurrency(currency)),
+    'a price is sent in the currency of the location, which could not be read'
+  );
 }
 
 /** The fields as API v3 takes them: passed prices in minor units of `currency`. */

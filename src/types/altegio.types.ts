@@ -380,12 +380,7 @@ export interface AssignServiceStaffRequest {
   technological_card_id?: number | null;
 }
 
-export interface UpdateServiceStaffRequest {
-  seance_length: number;
-  technological_card_id?: number | null;
-}
-
-/** A team-member ↔ service link as returned by the assign/update endpoints. */
+/** A team-member ↔ service link as returned by the assign endpoint. */
 export interface MasterServiceLink {
   id?: number;
   staff_id?: number;

@@ -25,6 +25,8 @@ export interface V3Hints {
   forbidden?: string;
   /** For `missing_scope`, by the scope: when a new consent cannot grant it. */
   missingScope?: Readonly<Record<string, string>>;
+  /** For a 400 or 422 the arguments cannot fix; undefined for any other. */
+  invalid?: (failure: ApiFailure) => string | undefined;
 }
 
 /** `notFound` of a deletion: v3 answers 404 to a repeat too. */
@@ -100,7 +102,9 @@ function guidanceFor(
       'Altegio refused the change because of the current state. Resolve the reason below before retrying.'
     );
   }
-  if (status === 400 || status === 422) return invalidFields(failure);
+  if (status === 400 || status === 422) {
+    return call.hints?.invalid?.(failure) ?? invalidFields(failure);
+  }
   if (status === 429) {
     return rateLimitedMessage(call.context, failure.retry_after ?? undefined);
   }

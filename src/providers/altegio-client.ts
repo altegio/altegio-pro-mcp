@@ -1403,37 +1403,6 @@ export class AltegioClient implements AltegioTransport {
   }
 
   /**
-   * Update an existing team member ↔ service link (duration, tech card).
-   * PUT /company/{location_id}/services/{service_id}/staff/{team_member_id}
-   */
-  async updateServiceStaffAssignment(
-    companyId: number,
-    serviceId: number,
-    teamMemberId: number,
-    data: import('../types/altegio.types.js').UpdateServiceStaffRequest
-  ): Promise<import('../types/altegio.types.js').MasterServiceLink> {
-    this.requireAuth();
-
-    const response = await this.apiRequest(
-      `/locations/${companyId}/services/${serviceId}/team_members/${teamMemberId}`,
-      {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          technological_card_id: null,
-          ...data,
-        }),
-      }
-    );
-
-    return this.handleResponse<
-      import('../types/altegio.types.js').MasterServiceLink
-    >(response, 'update team member service link');
-  }
-
-  /**
    * Remove a team member ↔ service link (B2B API, requires user auth).
    * DELETE /company/{location_id}/services/{service_id}/staff/{team_member_id}
    */

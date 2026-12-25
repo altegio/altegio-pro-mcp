@@ -47,10 +47,13 @@ const migrated = [
   'service_categories_update',
   'services_create',
   'services_delete',
+  'services_link_team_member',
   'services_list',
   'services_unlink_team_member',
   'services_update',
+  'services_update_team_member_link',
   'team_members_delete',
+  'team_members_link_services',
   'team_members_list',
 ];
 
@@ -147,5 +150,5 @@ it('every listed tool exists', () => {
   const listed = [...migrated, ...V3_EXCEPTIONS.map((e) => e.tool)];
 
   expect(listed.filter((tool) => !known.has(tool))).toEqual([]);
-  expect(V3_EXCEPTIONS).toHaveLength(10);
+  expect(V3_EXCEPTIONS).toHaveLength(7);
 });

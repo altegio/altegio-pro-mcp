@@ -304,9 +304,10 @@ operations:
     tool_name: services_delete
     write_allowed: false
     notes: Hand-written tool with a confirmation.
-  # updateTeamMemberServices has no entry: an entry names one tool, and three
+  # updateTeamMemberServices has no entry: an entry names one tool, and four
   # tools change these links (services_link_team_member,
-  # services_update_team_member_link, services_unlink_team_member).
+  # services_update_team_member_link, services_unlink_team_member,
+  # team_members_link_services).
   create_service_category:
     domain: services
     tier: core

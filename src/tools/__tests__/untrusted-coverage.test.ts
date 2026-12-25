@@ -1752,7 +1752,7 @@ const NO_FREE_TEXT: Record<string, string> = {
   services_update_team_member_link: 'ids and a duration',
   services_unlink_team_member: 'ids',
   team_members_link_services:
-    'ids, plus per-service failures whose API wording already came through upstreamDetail in the client',
+    'ids, plus refusals whose API wording already came through failureText',
   settings_get_appointment_calendar: 'an enum and a seat count',
   settings_update_appointment_calendar: 'an enum and a seat count',
   settings_get_online_booking: 'booleans and numbers',
