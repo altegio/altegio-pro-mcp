@@ -39,6 +39,7 @@
  *    host may swallow before the model sees why.
  */
 import { logger } from '../utils/logger.js';
+import { readsWithServerToken } from './serving-view.js';
 import type { ToolResult } from './tool-result.js';
 
 // ==========================================================================
@@ -691,6 +692,10 @@ function formatGranted(granted: ReadonlySet<string>): string {
   return `${shown} (+${all.length - MAX_LISTED_GRANTS} more)`;
 }
 
+/** Nobody an agent talks to connected it, so it has nobody to ask for more. */
+const SERVER_TOKEN_SCOPES =
+  'Do not retry, and do not ask the user for access or to reconnect: the operator of this server decides what this connection may read. Keep to the tools its permissions cover.';
+
 /**
  * The refusal a caller reads when its token is too narrow.
  *
@@ -726,12 +731,14 @@ export function scopeRefusalMessage(
         ]
       : []),
     ``,
-    `Do not retry — the answer will not change within this session, and this ` +
-      `server cannot ask for a wider token. To get the operation done, the ` +
-      `person who connected this integration has to re-authorise it with the ` +
-      `missing permission${plural} and reconnect. Until then, keep to the ` +
-      `tools covered by the permissions listed above, and tell them plainly ` +
-      `which permission${plural} the task needs.`,
+    readsWithServerToken()
+      ? SERVER_TOKEN_SCOPES
+      : `Do not retry — the answer will not change within this session, and this ` +
+        `server cannot ask for a wider token. To get the operation done, the ` +
+        `person who connected this integration has to re-authorise it with the ` +
+        `missing permission${plural} and reconnect. Until then, keep to the ` +
+        `tools covered by the permissions listed above, and tell them plainly ` +
+        `which permission${plural} the task needs.`,
   ].join('\n');
 }
 
@@ -798,7 +805,9 @@ export function checkToolScopes(options: {
       },
     ],
     structuredContent: {
-      next_step: `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')}${noLocations ? ' as an Altegio user with rights in at least one location' : ''} and reconnect before calling ${toolName} again.`,
+      next_step: readsWithServerToken()
+        ? SERVER_TOKEN_SCOPES
+        : `Ask the person who connected this integration to re-authorise it with ${missing.join(', ')}${noLocations ? ' as an Altegio user with rights in at least one location' : ''} and reconnect before calling ${toolName} again.`,
     },
     isError: true,
   };

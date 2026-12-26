@@ -16,7 +16,7 @@
  * what stdio's unfiltered view serves.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { isV3Tool } from './v3-tools.js';
+import { isV3Tool, V3_OLDER_READS } from './v3-tools.js';
 
 export interface ServingView {
   /**
@@ -37,7 +37,39 @@ export interface ServingView {
    * the complete surface last; empty when this deployment serves it nowhere.
    */
   addressesServing(toolName: string): readonly string[];
+  /** Whether the call reads with the server's own user token. */
+  readonly serverToken?: boolean;
 }
+
+/**
+ * `view` for a call that reads with the server's own user token. Nobody the
+ * caller talks to can renew that token or widen the connection, so no reply
+ * asks for it. When API v3 does not take the token, its tools count as not
+ * served: a reply names the older read instead (`V3_OLDER_READS`).
+ */
+export function onServerToken(
+  view: ServingView,
+  worksWithV3: boolean
+): ServingView {
+  const opens = (name: string) => worksWithV3 || !isV3Tool(name);
+  return {
+    ...view,
+    serverToken: true,
+    serves: (name) => opens(name) && view.serves(name),
+    addressesServing: (name) =>
+      opens(name) ? view.addressesServing(name) : [],
+  };
+}
+
+/** Whether the running call reads with the server's own user token. */
+export function readsWithServerToken(): boolean {
+  return currentView().serverToken === true;
+}
+
+/** What Altegio's 403 means then: the user it refused is the server's own. */
+export const SERVER_USER_FORBIDDEN =
+  "Altegio does not let the server's own user, which this connection reads with, do this. " +
+  'Only the operator of this server can change that: do not ask the user or a location owner for access.';
 
 /** Whether the view's `tools/list` carries the tool (`ServingView.lists`). */
 export function listedOn(view: ServingView, toolName: string): boolean {
@@ -69,7 +101,11 @@ export function elsewhereClause(toolName: string): string | undefined {
   const view = currentView();
   if (view.serves(toolName)) return undefined;
   const addresses = view.addressesServing(toolName);
-  if (addresses.length === 0) return 'this deployment does not serve it';
+  if (addresses.length === 0) {
+    return view.serverToken && isV3Tool(toolName)
+      ? 'it does not take the token this connection reads with'
+      : 'this deployment does not serve it';
+  }
   return `it is served on ${addresses.join(' and ')}`;
 }
 
@@ -80,6 +116,14 @@ export function callToolInstruction(
 ): string {
   const view = currentView();
   if (!view.serves(toolName)) {
+    const older = view.serverToken && V3_OLDER_READS[toolName];
+    if (older) {
+      const [operationId, params] = older;
+      return callToolInstruction(
+        'api_call_operation',
+        `with operation_id="${operationId}" and in params ${params}`
+      );
+    }
     const address = view.addressesServing(toolName)[0];
     return address
       ? `Connect to ${address} and call ${toolName} ${argumentsNote}.`
@@ -115,6 +159,12 @@ const LOGIN_TOOL = 'auth_login';
  * API v3 refuses what password login gives, so it is not the way in there.
  */
 export function signInInstruction(toolName: string): string {
+  if (readsWithServerToken()) {
+    return (
+      `Authentication required: the server's own Altegio token, which ${toolName} reads with, is missing or no longer valid. ` +
+      'Only the operator of this server can replace it. Signing in or reconnecting does not help: do not ask the user to.'
+    );
+  }
   if (currentView().serves(LOGIN_TOOL)) {
     if (isV3Tool(toolName)) {
       return (

@@ -148,6 +148,38 @@ the backend listener private; strip caller-supplied identity headers and
 forward only what the proxy verified. Never expose a shared server token as an
 unauthenticated public service.
 
+An agent that works across locations has no Altegio sign-in of its own. In
+hosted mode it can read with the server's `ALTEGIO_USER_TOKEN` when
+`ALTEGIO_USER_TOKEN_CALLERS` lists it, by the machine name the proxy signs in
+`x-mcp-auth-machine-name`. That token opens every location its user can open, so
+such a caller is refused, before anything is sent, when:
+
+- the call is not a read (anything but GET and HEAD);
+- the request names no location in `X-Altegio-Company-Id`. Set the header in the
+  agent's code, never from the model's output;
+- the call is not about one location from that header: it asks for another
+  location, a chain, a list of locations or the profile of the server's user;
+- the data comes from an ERP web report, which takes the token in its URL.
+
+Tools of API v3 (while the token is an older user token), client searches and
+visit histories, which Altegio serves by POST, therefore do not work for it.
+Neither do a client's memberships and gift cards and the partner's appointment
+list: Altegio takes their location from the query. A reading tool of API v3 is
+still listed; its refusal names the `api_call_operation` read that works
+instead and the params it needs. A missing permission, a token Altegio no longer
+takes and an HTTP 403 of Altegio are left to the operator: such a caller is not
+told to sign in, to reconnect or to ask a location owner, because nobody it
+talks to can change what the server's user may read.
+
+All requests with that token share one window of `RATE_LIMIT_REQUESTS`, across
+sessions. The `tool_call` log line of such a call lists the locations it read in
+`location_ids`. People, other machines and requests that carry their own user
+token are not affected.
+
+Whoever holds `MCP_PROXY_BACKEND_KEY` can sign any name. Set the variable only
+where the proxy and this server alone know that key: a backend that shares it
+could call as the agent.
+
 An Altegio OAuth access token (`ag_at_…`) arrives as `x-altegio-user-token` and
 is the whole credential: before the request reaches the MCP transport the
 server asks `GET /oauth/accessible-resources` which chains and locations the

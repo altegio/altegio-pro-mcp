@@ -49,6 +49,7 @@ import {
   noteUnexpectedError,
   upstreamFailureRecorder,
   writeRecorder,
+  noteServerTokenLocation,
   noteUpstreamRequest,
   noteUpstreamResponse,
   noteUpstreamRetry,
@@ -172,6 +173,61 @@ function assertInScope(
   }
 }
 
+/**
+ * One window for everything sent with the server's own user token. Every
+ * session and every stateless request has a client, and so a window, of its
+ * own: one caller could send without a limit.
+ */
+let serverTokenGate: Pick<UpstreamRateGate, 'admit'> | undefined;
+
+/** A location or a chain, named in a query: by a parameter, or inside a value. */
+const SERVER_TOKEN_NAME = /location|compan(?:y|ies)|salon|chain|group[\W_]?id/i;
+const SERVER_TOKEN_VALUE =
+  /(?:location|compan(?:y|ies)|salon|chain|group)s?[\W_]?ids?\b/i;
+
+/**
+ * What may leave with the server's own user token. Altegio answers for every
+ * location its user can open, not only for those the caller asked about. So
+ * only a read goes out, only to an address whose path names one of the
+ * locations the request declared, and without a query that names a location or
+ * a chain. The URL is checked as `fetch` sends it, with `..` resolved. An
+ * encoded slash is refused: a server on the way could read it as a path.
+ *
+ * @param unnamed  the location the caller gave apart from the address, which
+ *                 then names something else first (`AltegioHttp.request`).
+ * @returns the location the request reads.
+ */
+function assertServerTokenRead(
+  url: string,
+  method = 'GET',
+  unnamed?: number | null
+): number {
+  if (!IDEMPOTENT_METHODS.has(method.toUpperCase())) {
+    throw new AltegioApiError(
+      `This connection acts as the server's own Altegio user and only reads: ${method} was not sent.`,
+      403
+    );
+  }
+  const { pathname, searchParams } = new URL(url);
+  const location = companyIdFromPath(pathname);
+  if (
+    unnamed !== undefined ||
+    location === undefined ||
+    !getRequestCompanyIds()?.has(location) ||
+    /%2f|%5c/i.test(pathname) ||
+    [...searchParams].some(
+      ([name, value]) =>
+        SERVER_TOKEN_NAME.test(name) || SERVER_TOKEN_VALUE.test(value)
+    )
+  ) {
+    throw new AltegioApiError(
+      "This connection acts as the server's own Altegio user, so it reads only the locations named in the X-Altegio-Company-Id header, one location per call. This call is not such a read and was not sent.",
+      403
+    );
+  }
+  return location;
+}
+
 /** The JSON of an error answer. A proxy's page is not Altegio's: undefined. */
 async function errorBody(response: Response): Promise<unknown> {
   try {
@@ -277,6 +333,11 @@ export interface AltegioClientOptions {
    * Local stdio usage is unaffected.
    */
   requireDelegatedIdentity?: boolean;
+  /**
+   * Machine callers, by the name the proxy signs for them, that act with the
+   * server's own user token instead of a sign-in of their own.
+   */
+  userTokenCallers?: readonly string[];
 }
 
 export type LegacyWebQueryValue =
@@ -299,6 +360,7 @@ export class AltegioClient implements AltegioTransport {
   private userToken?: string;
   private credentials: CredentialManager;
   private requireDelegatedIdentity: boolean;
+  private readonly userTokenCallers: readonly string[];
   /** Per-identity token cache backing the credential files (HTTP mode). */
   private tokenCache = new Map<string, string>();
   private readonly timeoutMs: number;
@@ -335,6 +397,7 @@ export class AltegioClient implements AltegioTransport {
     this.userToken = config.userToken;
     this.credentials = new CredentialManager(credentialsDir);
     this.requireDelegatedIdentity = options?.requireDelegatedIdentity ?? false;
+    this.userTokenCallers = options?.userTokenCallers ?? [];
     // NOTE: credentials are resolved per request (see resolveUserToken), never
     // loaded into shared global state at construction time.
   }
@@ -345,6 +408,8 @@ export class AltegioClient implements AltegioTransport {
    * - Direct token (`X-Altegio-User-Token`): used as-is, ahead of everything
    *   below. This is the multi-client path — the request names the exact
    *   Altegio client it acts for, so no login or per-identity storage applies.
+   * - Machine caller the deployment names: the server's own user token, for
+   *   reads in the locations the request names (`send`).
    * - No HTTP context (stdio): legacy single-user token / credentials.json.
    * - HTTP but anonymous (`null`): no token when delegated identity is
    *   required; otherwise legacy behavior (transition mode).
@@ -355,6 +420,9 @@ export class AltegioClient implements AltegioTransport {
     const direct = getRequestUserToken();
     if (direct) {
       return direct;
+    }
+    if (this.actsWithServerToken()) {
+      return this.userToken;
     }
 
     const identity = getRequestIdentity();
@@ -387,10 +455,26 @@ export class AltegioClient implements AltegioTransport {
   }
 
   /**
+   * Whether this request acts with the server's own user token: a machine
+   * caller named in `userTokenCallers` that sent no token of its own.
+   */
+  actsWithServerToken(): boolean {
+    const identity = getRequestIdentity();
+    return (
+      identity?.kind === 'machine' &&
+      identity.machineName !== undefined &&
+      this.userTokenCallers.includes(identity.machineName) &&
+      !getRequestUserToken()
+    );
+  }
+
+  /**
    * Legacy single-user token resolution (stdio / transition mode). Lazily
    * loads credentials.json once, mirroring the previous constructor behavior.
    */
   private resolveLegacyToken(): string | undefined {
+    // A server that names the callers of its token shares it with nobody else.
+    if (this.userTokenCallers.length > 0) return undefined;
     if (this.userToken) {
       return this.userToken;
     }
@@ -413,8 +497,11 @@ export class AltegioClient implements AltegioTransport {
     assertInScope(endpoint, scopedCompanyOverride);
 
     // UC2 (application agent) supplies its own partner token per request; UC1
-    // (human via a generic agent) signs with the server's own partner token.
-    const partnerToken = getRequestPartnerToken() ?? this.partnerToken;
+    // (human via a generic agent) signs with the server's own partner token, as
+    // does a caller that acts with the server's own user token.
+    const partnerToken =
+      (this.actsWithServerToken() ? undefined : getRequestPartnerToken()) ??
+      this.partnerToken;
     const userToken = this.resolveUserToken();
     const authParts = [`Bearer ${partnerToken}`];
     if (userToken) {
@@ -435,7 +522,13 @@ export class AltegioClient implements AltegioTransport {
       endpoint = `${path}?${params.toString()}`;
     }
 
-    return this.send(`${this.apiUrl}${endpoint}`, endpoint, options, headers);
+    return this.send(
+      `${this.apiUrl}${endpoint}`,
+      endpoint,
+      options,
+      headers,
+      scopedCompanyOverride
+    );
   }
 
   /**
@@ -465,7 +558,8 @@ export class AltegioClient implements AltegioTransport {
         ...((init.headers as Record<string, string>) || {}),
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
-      }
+      },
+      options.scopedCompany
     );
   }
 
@@ -485,11 +579,22 @@ export class AltegioClient implements AltegioTransport {
     url: string,
     endpoint: string,
     options: RequestInit,
-    headers: Record<string, string>
+    headers: Record<string, string>,
+    scopedCompany?: number | null
   ): Promise<Response> {
     const repeatable = IDEMPOTENT_METHODS.has(
       (options.method ?? 'GET').toUpperCase()
     );
+    let rateGate = this.rateGate;
+    let serverTokenLocation: number | undefined;
+    if (this.actsWithServerToken()) {
+      serverTokenLocation = assertServerTokenRead(
+        url,
+        options.method,
+        scopedCompany
+      );
+      rateGate = serverTokenGate ??= rateGate;
+    }
     const budget = new UpstreamBudget(this.timeoutMs, options.signal);
     const recordFailure = upstreamFailureRecorder(endpoint, options.method);
     // A login is a POST that changes nothing in Altegio.
@@ -499,12 +604,14 @@ export class AltegioClient implements AltegioTransport {
     let attempt = 0;
     try {
       for (; ; attempt++) {
-        await this.rateGate.admit(budget);
+        await rateGate.admit(budget);
         let response: Response;
         try {
           budget.signal.throwIfAborted();
           phase = 'headers';
           noteUpstreamRequest();
+          if (serverTokenLocation !== undefined)
+            noteServerTokenLocation(serverTokenLocation);
           response = await budget.fetch(url, { ...options, headers });
         } catch (error) {
           // Cancellation/deadlines never replay a call. Writes are never retried,
@@ -582,12 +689,20 @@ export class AltegioClient implements AltegioTransport {
    * the `Authorization` header the RND-1974 bridge reads, together with the
    * server's own partner token; it is never put in the query, where it would
    * land in the edge and web-server logs. A legacy `users.hash` keeps the
-   * `user_hash` query parameter the web part has always accepted.
+   * `user_hash` query parameter the web part has always accepted. The server's
+   * own token is never used here: these pages do not go through `send`, which
+   * holds its limits.
    */
   private legacyWebCredential(userToken: string): {
     header?: string;
     query?: string;
   } {
+    if (this.actsWithServerToken()) {
+      throw new AltegioApiError(
+        "This report comes from the Altegio web pages, which are not read with the server's own Altegio user. Use another tool for this data.",
+        403
+      );
+    }
     return isOauthAccessToken(userToken)
       ? { header: `Bearer ${this.partnerToken}, User ${userToken}` }
       : { query: userToken };

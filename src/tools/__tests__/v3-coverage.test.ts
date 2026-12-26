@@ -11,6 +11,7 @@ import {
   isV3Tool,
   V3_EXCEPTIONS,
   V3_NO_TOOL,
+  V3_OLDER_READS,
   V3_PENDING,
 } from '../v3-tools.js';
 
@@ -139,6 +140,14 @@ it('the 22 tools of the migration are bound or pending', () => {
       ...Object.keys(V3_PENDING),
     ].sort()
   ).toEqual(migrated);
+});
+
+it('every reading tool of v3 names its older read', () => {
+  const reads = allToolEntries()
+    .filter((e) => isV3Tool(e.name) && e.readOnly)
+    .map((e) => e.name);
+
+  expect(Object.keys(V3_OLDER_READS).sort()).toEqual(reads.sort());
 });
 
 it('every listed tool exists', () => {
