@@ -346,6 +346,39 @@ describe('a machine caller acting with the server token, end to end', () => {
         ['id', 'name', 'position_id', 'specialization'],
       ],
     };
+    /**
+     * What a refusal says the list lacks, and the read for one row that has it:
+     * what Altegio then gets and answers, and what the agent sees of it.
+     */
+    const FOR_ONE: Record<string, [sent: string, row: object, shown: object]> =
+      {
+        services_list: [
+          '/v1/services/4564/1?category_id=2',
+          {
+            id: 1,
+            title: 'Cut',
+            duration: 3600,
+            active: 1,
+            staff: [{ id: 5, seance_length: 5400 }],
+          },
+          {
+            duration: 3600,
+            active: 1,
+            team_member: [{ id: 5, duration_seconds: 5400 }],
+          },
+        ],
+        team_members_list: [
+          '/v1/company/4564/staff/5',
+          { id: 5, name: 'Anna', fired: 1, is_bookable: false },
+          { fired: 1, is_bookable: false },
+        ],
+      };
+    const IDS: Record<string, number> = {
+      location_id: 4564,
+      team_member_id: 5,
+      service_id: 1,
+      category_id: 2,
+    };
     const resultOf = (body: string) =>
       JSON.parse(body.slice(body.indexOf('{'))).result;
 
@@ -387,28 +420,31 @@ describe('a machine caller acting with the server token, end to end', () => {
       }
     );
 
-    it('reads what the older lists lack for one team member', async () => {
-      data = {
-        id: 5,
-        name: 'Anna',
-        hidden: 0,
-        fired: 1,
-        is_bookable: false,
-        services_links: [{ service_id: 1, length: 3600, is_online: false }],
-      };
-      const read = {
-        operation_id: 'get_team_member',
-        params: { location_id: 4564, team_member_id: 5 },
-      };
+    it.each(
+      Object.entries(V3_OLDER_READS).flatMap(([tool, [, , lacks = '']]) =>
+        lacks.includes('operation_id=') ? [[tool, lacks] as const] : []
+      )
+    )('reads for one row what the older %s lacks', async (tool, lacks) => {
+      const [, operation_id, rest] = /operation_id="(\w+)" with (.*)/.exec(
+        lacks
+      )!;
+      const [sent, row, shown] = FOR_ONE[tool]!;
+      const params = Object.fromEntries(
+        rest!.match(/\w+_id\b/g)!.map((name) => [name, IDS[name]])
+      );
+      data = row;
       const { body } = await call(
         agent,
-        { name: 'api_call_operation', arguments: read },
+        {
+          name: 'api_call_operation',
+          arguments: { operation_id, params },
+        },
         at
       );
-      expect(resultOf(body).structuredContent.data).toMatchObject({
-        is_bookable: false,
-        services_links: [{ service_id: 1, length: 3600, is_online: false }],
-      });
+      expect(resultOf(body).structuredContent.data).toMatchObject(shown);
+      expect(upstream.map(({ url }) => url)).toEqual([
+        `https://api.alteg.io/api${sent}`,
+      ]);
     });
 
     it('does not offer such a tool next to its operation', async () => {
@@ -458,40 +494,29 @@ describe('a machine caller acting with the server token, end to end', () => {
       expect(await diagnose(403)).toMatch(/only the operator of this server/);
     });
 
-    it.each<[string, string, number, RegExp]>([
-      [
-        'a tool its permissions do not cover',
-        'mcp:unknown',
-        200,
-        /decides what this connection may read/,
-      ],
-      [
-        'a token Altegio no longer takes',
-        AGENT['x-mcp-auth-scope'],
-        401,
-        /is missing or no longer valid/,
-      ],
-      [
-        'a right the user of the token lacks',
-        AGENT['x-mcp-auth-scope'],
-        403,
-        /does not let the server's own user/,
-      ],
-    ])('asks nobody for access after %s', async (_case, scope, status, why) => {
-      jest
-        .mocked(global.fetch)
-        .mockImplementation(async () => new Response('{}', { status }));
-      // The second tool has advice of its own: to ask a location owner.
-      for (const params of [
-        READ,
-        {
-          name: 'analytics_get_client_visit_stats',
-          arguments: { location_id: 4564, client_id: 5 },
-        },
-      ]) {
+    /** Its own advice is to ask a location owner. A chart: 401 is "no right". */
+    const CHART = {
+      name: 'analytics_get_daily_series',
+      arguments: { location_id: 4564, metric: 'revenue', ...days },
+    };
+    const NOT_COVERED = /decides what this connection may read/;
+    const NO_TOKEN = /is missing or no longer valid/;
+    const NO_RIGHT = /does not let the server's own user/;
+    it.each<[string, number, typeof READ, string, RegExp]>([
+      ['a tool its scopes do not cover', 200, READ, 'mcp:unknown', NOT_COVERED],
+      ['a token that ran out', 401, READ, 'mcp:pro:read', NO_TOKEN],
+      ['a missing right', 403, READ, 'mcp:pro:read', NO_RIGHT],
+      ['a missing right in a chart', 401, CHART, 'mcp:pro:read', NO_RIGHT],
+      ['a missing right in analytics', 403, CHART, 'mcp:pro:read', NO_RIGHT],
+    ])(
+      'asks nobody for access after %s',
+      async (_, status, tool, scope, why) => {
+        jest
+          .mocked(global.fetch)
+          .mockImplementation(async () => new Response('{}', { status }));
         const { body } = await call(
           { ...agent, 'x-mcp-auth-scope': scope },
-          params,
+          tool,
           at
         );
         expect(body).toContain('"isError":true');
@@ -502,6 +527,22 @@ describe('a machine caller acting with the server token, end to end', () => {
           /re-authorise|MCP client|the app this|Ask a location owner/
         );
       }
+    );
+
+    it.each([
+      'analytics_get_client_cash_receipts',
+      'analytics_get_client_payer_cohorts',
+    ])('%s needs a web page: asks nobody for a right to it', async (name) => {
+      const month = { date_from: '2026-11-01', date_to: '2026-11-30' };
+      const { body } = await call(
+        agent,
+        { name, arguments: { location_id: 4564, ...month } },
+        at
+      );
+      expect(body).toContain('"isError":true');
+      expect(body).toContain('comes from the Altegio web pages');
+      expect(body).not.toMatch(/location owner/);
+      expect(upstream).toEqual([]);
     });
 
     it.each<[string, { name: string; arguments: object }, RegExp]>([

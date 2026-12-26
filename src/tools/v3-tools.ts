@@ -43,17 +43,17 @@ export const V3_OLDER_READS: Readonly<
   service_categories_list: [
     'list_service_categories',
     'location_id',
-    'It has ids and titles only, not the display order.',
+    'It has ids and titles only, in display order.',
   ],
   services_list: [
     'list_services',
     'location_id and is_multi=0, which adds prices (is_multi=1 for group events); category_id reads a part of a long list',
-    'It has no duration, online booking or team members: operation_id="get_team_member" with location_id and team_member_id has the first two for the services of one team member.',
+    'It has no duration, online booking or team members: operation_id="get_service" with location_id, service_id and category_id has them for one service; active=1 means online booking.',
   ],
   team_members_list: [
     'list_team_members',
     'location_id and fired=0, which leaves out the dismissed',
-    'It does not say who takes online bookings: operation_id="get_team_member" with location_id and team_member_id does, for one team member, dismissed too.',
+    'It does not say who takes online bookings or is in the work schedule: operation_id="get_team_member" with location_id and team_member_id says the first for one team member, dismissed too.',
   ],
 };
 

@@ -47,6 +47,18 @@ export function notSignedIn(action?: string): AuthenticationError {
 }
 
 /**
+ * Why a report of the ERP web part is not read with the server's own user
+ * token: these pages do not go through `AltegioClient.send`, which holds its
+ * limits.
+ */
+export function webReportRefused(): AltegioApiError {
+  return new AltegioApiError(
+    "This report comes from the Altegio web pages, which are not read with the server's own Altegio user. Use another tool for this data.",
+    403
+  );
+}
+
+/**
  * Why `subject` (a tool) refuses the old sign-in: API v3 takes an Altegio
  * OAuth token only. Password login gives the old one, so where it is served
  * the way out is another connection.

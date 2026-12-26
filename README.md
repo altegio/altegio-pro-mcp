@@ -170,8 +170,8 @@ it needs and what that read does not return. A missing permission, a token
 Altegio no longer takes and an HTTP 403 for a missing right are left to the
 operator: there such a caller is not told to sign in, to reconnect or to ask a
 location owner, because nobody it talks to can change what the server's user may
-read. A 403 with another known cause, such as a module or a licence that is off,
-keeps that cause.
+read. A 403 with another known cause, such as a module that is off, keeps that
+cause.
 
 All requests with that token share one window of `RATE_LIMIT_REQUESTS`, across
 sessions. The `tool_call` log line of such a call lists the locations it read in

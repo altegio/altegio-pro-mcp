@@ -43,6 +43,7 @@ import {
   notSignedIn,
   rateLimitedMessage,
   sessionExpired,
+  webReportRefused,
 } from '../api/http-failure.js';
 import {
   isTimeout,
@@ -690,19 +691,13 @@ export class AltegioClient implements AltegioTransport {
    * server's own partner token; it is never put in the query, where it would
    * land in the edge and web-server logs. A legacy `users.hash` keeps the
    * `user_hash` query parameter the web part has always accepted. The server's
-   * own token is never used here: these pages do not go through `send`, which
-   * holds its limits.
+   * own token is never used here (`webReportRefused`).
    */
   private legacyWebCredential(userToken: string): {
     header?: string;
     query?: string;
   } {
-    if (this.actsWithServerToken()) {
-      throw new AltegioApiError(
-        "This report comes from the Altegio web pages, which are not read with the server's own Altegio user. Use another tool for this data.",
-        403
-      );
-    }
+    if (this.actsWithServerToken()) throw webReportRefused();
     return isOauthAccessToken(userToken)
       ? { header: `Bearer ${this.partnerToken}, User ${userToken}` }
       : { query: userToken };

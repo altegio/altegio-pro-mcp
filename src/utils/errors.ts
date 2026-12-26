@@ -139,7 +139,7 @@ export class AltegioApiError extends Error implements AltegioError {
 /**
  * A refusal whose status reads as a missing right or sign-in, but whose message
  * names another cause: a module or a licence that is off, a read that serves
- * only its own user. No right granted to anyone changes it.
+ * only its own user.
  */
 export class KnownCauseError extends AltegioApiError {}
 
