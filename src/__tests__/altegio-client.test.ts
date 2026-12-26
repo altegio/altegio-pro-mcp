@@ -1338,11 +1338,14 @@ describe('AltegioClient', () => {
         '/locations/4564/services?location.id=999',
         '/locations/4564/services?salon%20id=999',
         '/locations/4564/services?companies%5B%5D=999',
+        '/locations/4564/services?locations%5B%5D=999',
+        '/locations/4564/services?salons=999',
         '/locations/4564/services?chain_id=4564',
         '/locations/4564/services?business_group_id=7',
         '/locations/4564/services?Chain_Ids=7',
         '/locations/4564/services?group.id=7',
         '/locations/4564/services?chain=7',
+        '/locations/4564/services?chains=7',
       ])(
         'sends nothing whose query leaves the declared set: %s',
         async (path) => {
