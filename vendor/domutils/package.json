@@ -1,0 +1,12 @@
+{
+  "name": "domutils",
+  "version": "4.1.2",
+  "private": true,
+  "description": "Temporary. domutils 4 plus isTag, which css-select 5 and cheerio-select 2.1 still import from it. Remove with the cheerio release that uses domutils 4.",
+  "type": "module",
+  "exports": "./index.js",
+  "dependencies": {
+    "domhandler": "^5.0.3",
+    "domutils-4": "npm:domutils@^4.1.2"
+  }
+}
