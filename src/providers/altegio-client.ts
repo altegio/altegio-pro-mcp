@@ -213,14 +213,10 @@ function assertInScope(
 ): void {
   const queryAt = endpoint.indexOf('?');
   assertPlainPath(queryAt < 0 ? endpoint : endpoint.slice(0, queryAt));
+  const targetChain = chainIdFromPath(endpoint);
   if (queryAt >= 0) {
-    assertQueryInScope(
-      endpoint.slice(queryAt),
-      chainIdFromPath(endpoint) !== undefined
-    );
+    assertQueryInScope(endpoint.slice(queryAt), targetChain !== undefined);
   }
-  const targetChain =
-    scopedCompanyOverride === undefined ? chainIdFromPath(endpoint) : undefined;
   const targetCompany =
     scopedCompanyOverride === undefined
       ? targetChain === undefined

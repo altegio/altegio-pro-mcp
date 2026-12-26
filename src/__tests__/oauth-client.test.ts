@@ -199,6 +199,17 @@ describe('AltegioClient with an Altegio OAuth access token', () => {
       expect(mockedFetch).not.toHaveBeenCalled();
     });
 
+    it.each([null, 4564])(
+      'refuses that chain when the caller names the location itself (%s)',
+      async (location) => {
+        const path = '/chains/101/loyalty/transactions?location_ids=999';
+        await expect(
+          asOauth(() => client.apiRequest(path, undefined, location))
+        ).rejects.toThrow(/chain 101/);
+        expect(mockedFetch).not.toHaveBeenCalled();
+      }
+    );
+
     it('lets a granted chain through with the chain id untouched', async () => {
       mockedFetch.mockResolvedValueOnce(ok({ success: true, data: [] }));
 
