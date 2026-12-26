@@ -22,6 +22,7 @@ import {
   reachableTool,
   readsWithServerToken,
   SERVER_USER_FORBIDDEN,
+  SERVER_USER_REFUSED,
   signInInstruction,
 } from './serving-view.js';
 import {
@@ -435,9 +436,11 @@ export async function withErrorHandling(
       (failure.http_status === 401 || failure.http_status === 403) &&
       !(error instanceof KnownCauseError)
     ) {
-      // A tool's own advice is to ask for the right. A token that ran out is an
-      // AuthenticationError; the 401 left here is how charts say "no right".
-      next_step = SERVER_USER_FORBIDDEN;
+      // A tool's own advice is to ask for the right.
+      next_step =
+        failure.http_status === 401
+          ? SERVER_USER_REFUSED
+          : SERVER_USER_FORBIDDEN;
       message = failureText(next_step, failure);
     } else if (error instanceof AltegioApiError) {
       message = error.message;

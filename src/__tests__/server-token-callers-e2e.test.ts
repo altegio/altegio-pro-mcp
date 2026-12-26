@@ -494,7 +494,11 @@ describe('a machine caller acting with the server token, end to end', () => {
       expect(await diagnose(403)).toMatch(/only the operator of this server/);
     });
 
-    /** Its own advice is to ask a location owner. A chart: 401 is "no right". */
+    /** Reports, whose own advice is to ask a location owner for the right. */
+    const VISITS = {
+      name: 'analytics_get_client_visit_stats',
+      arguments: { location_id: 4564, client_id: 5 },
+    };
     const CHART = {
       name: 'analytics_get_daily_series',
       arguments: { location_id: 4564, metric: 'revenue', ...days },
@@ -502,11 +506,13 @@ describe('a machine caller acting with the server token, end to end', () => {
     const NOT_COVERED = /decides what this connection may read/;
     const NO_TOKEN = /is missing or no longer valid/;
     const NO_RIGHT = /does not let the server's own user/;
+    const EITHER = /token is no longer valid, or it may not open this location/;
     it.each<[string, number, typeof READ, string, RegExp]>([
       ['a tool its scopes do not cover', 200, READ, 'mcp:unknown', NOT_COVERED],
       ['a token that ran out', 401, READ, 'mcp:pro:read', NO_TOKEN],
       ['a missing right', 403, READ, 'mcp:pro:read', NO_RIGHT],
-      ['a missing right in a chart', 401, CHART, 'mcp:pro:read', NO_RIGHT],
+      ['a 401 of a chart', 401, CHART, 'mcp:pro:read', EITHER],
+      ['a 401 of another report', 401, VISITS, 'mcp:pro:read', EITHER],
       ['a missing right in analytics', 403, CHART, 'mcp:pro:read', NO_RIGHT],
     ])(
       'asks nobody for access after %s',

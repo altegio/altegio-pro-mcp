@@ -66,10 +66,14 @@ export function readsWithServerToken(): boolean {
   return currentView().serverToken === true;
 }
 
-/** What Altegio's 403 means then: the user it refused is the server's own. */
-export const SERVER_USER_FORBIDDEN =
-  "Altegio does not let the server's own user, which this connection reads with, do this. " +
+const ONLY_THE_OPERATOR =
   'Only the operator of this server can change that: do not ask the user or a location owner for access.';
+
+/** What Altegio's 403 means then: the user it refused is the server's own. */
+export const SERVER_USER_FORBIDDEN = `Altegio does not let the server's own user, which this connection reads with, do this. ${ONLY_THE_OPERATOR}`;
+
+/** What its 401 means in a report: charts answer a missing right with it too. */
+export const SERVER_USER_REFUSED = `Altegio refused the server's own user, which this connection reads with: its token is no longer valid, or it may not open this location. ${ONLY_THE_OPERATOR}`;
 
 /** Whether the view's `tools/list` carries the tool (`ServingView.lists`). */
 export function listedOn(view: ServingView, toolName: string): boolean {
