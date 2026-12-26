@@ -808,13 +808,12 @@ export function explainedFailure(
   endpoint: string,
   error: unknown
 ): unknown {
-  const failure = failureOf(error);
   if (
     !(error instanceof AltegioApiError) ||
     error instanceof AuthenticationError ||
     error.statusCode === undefined ||
     // Refused by this server, which says why itself: Altegio answered nothing.
-    failure === undefined
+    failureOf(error) === undefined
   ) {
     return error;
   }
@@ -828,14 +827,13 @@ export function explainedFailure(
       ? ` The curated tool \`${curated}\` covers this operation: prefer it.`
       : ` The curated tool \`${curated}\` covers this operation, but this address does not serve it; ${elsewhere}.`;
   const guidance = `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}`;
-  return withFailure(
-    new AltegioApiError(
-      failureText(guidance, failure),
-      error.statusCode,
-      error.response
-    ),
-    failure
+  const failure = failureOf(error);
+  const explained = new AltegioApiError(
+    failure ? failureText(guidance, failure) : guidance,
+    error.statusCode,
+    error.response
   );
+  return failure ? withFailure(explained, failure) : explained;
 }
 
 export async function callOperation(
