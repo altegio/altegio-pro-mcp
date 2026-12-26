@@ -715,6 +715,29 @@ describe('api_call_operation', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it.each<[string, string, Record<string, unknown>]>([
+      [
+        'another location under a second name',
+        'list_team_members',
+        { location_id: 4564, company_id: 999 },
+      ],
+      [
+        'a chain in the query',
+        'get_client_memberships',
+        { location_id: 4564, phone: '13155550100', chain_id: 7 },
+      ],
+      [
+        'another location, on an operation that explains HTTP 403 its own way',
+        'get_team_member_salary_schemes',
+        { location_id: 4564, team_member_id: 5, salon_id: 999 },
+      ],
+    ])('refuses %s next to the location', async (_case, id, params) => {
+      await expect(
+        scoped(() => callOperation(client, id, params))
+      ).rejects.toThrow(/company 999 is not in scope|Leave out `chain_id`/);
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
     it('allows a scoped operation when its explicit location is allowed', async () => {
       mockOk({ success: true, data: [] });
       await scoped(() =>

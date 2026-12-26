@@ -1308,6 +1308,111 @@ describe('AltegioClient', () => {
         expect(fetch).not.toHaveBeenCalled();
       });
 
+      // `fetch` resolves dots, and a server on the way may decode a slash.
+      it.each([
+        '/timetable/dates/4564/..',
+        '/timetable/dates/4564/../../locations/999',
+        '/timetable/dates/4564/./x',
+        '/timetable/dates/4564/%2E%2e/x',
+        '/timetable/dates/4564/..%2F..%2f999',
+        '/timetable/dates/4564/..%5C999',
+        '/timetable/dates/4564/..\\999',
+        '/../v2/locations/4564/../999/events',
+        '/../v3/locations/999',
+      ])('sends no path that could lead elsewhere: %s', async (path) => {
+        await expect(client.apiRequest(path)).rejects.toMatchObject({
+          statusCode: 400,
+        });
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        '/locations/4564/services?company_id=999',
+        '/locations/4564/services?location_ids=4564,999',
+        '/locations/4564/services?salon_id=4564&salon_id=999',
+        '/locations/4564/services?filter%5Bcompany_ids%5D%5B%5D=999',
+        '/locations/4564/services?salon_id=all',
+        '/locations/4564/services?location_id=0x11d4',
+        '/locations/4564/services?companyId=999',
+        '/locations/4564/services?LOCATION_ID=999',
+        '/locations/4564/services?location.id=999',
+        '/locations/4564/services?salon%20id=999',
+        '/locations/4564/services?companies%5B%5D=999',
+        '/locations/4564/services?locations%5B%5D=999',
+        '/locations/4564/services?salons=999',
+        '/locations/4564/services?chain_id=4564',
+        '/locations/4564/services?business_group_id=7',
+        '/locations/4564/services?Chain_Ids=7',
+        '/locations/4564/services?group.id=7',
+        '/locations/4564/services?chain=7',
+        '/locations/4564/services?chains=7',
+      ])(
+        'sends nothing whose query leaves the declared set: %s',
+        async (path) => {
+          await expect(
+            runWithContext(
+              {
+                identity: null,
+                userToken: 'shared-token',
+                companyIds: new Set([4564, 720441]),
+              },
+              () => client.apiRequest(path, {}, 4564)
+            )
+          ).rejects.toMatchObject({ statusCode: 403 });
+          expect(fetch).not.toHaveBeenCalled();
+        }
+      );
+
+      // Every name Altegio takes for a location or a chain, in one request
+      // parameter each. It copies one name of a row to the others.
+      it.each([
+        ...['location_id', 'company_id', 'salon_id'],
+        ...['locationId', 'companyId', 'salonId'],
+        ...['location_ids', 'salon_ids', 'salons_ids', 'company_ids'],
+        ...['attached_location_id', 'attached_salon_id', 'attached_company_id'],
+        ...['attached_location_ids', 'attached_salon_ids'],
+        ...['chain_id', 'salon_group_id', 'company_group_id'],
+        ...['chainId', 'salonGroupId', 'companyGroupId'],
+        ...['chain_ids', 'salon_group_ids', 'salon_groups_ids'],
+      ])('knows the name %s', async (name) => {
+        const confined = {
+          identity: null,
+          userToken: 'shared-token',
+          companyIds: new Set([4564]),
+        };
+        for (const spelling of [name, `${name}[]`, `filter[${name}][0]`]) {
+          await expect(
+            runWithContext(confined, () =>
+              client.apiRequest(`/locations/4564/services?${spelling}=999`)
+            )
+          ).rejects.toMatchObject({ statusCode: 403 });
+        }
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
+      it('sends a query that stays inside the declared set, or has none', async () => {
+        mockOnce({ success: true, data: [] });
+        mockOnce({ success: true, data: [] });
+        const path =
+          '/locations/4564?company_ids=4564,720441&show_groups=1&include[]=company&title=A%2FB..';
+        await runWithContext(
+          {
+            identity: null,
+            userToken: 'shared-token',
+            companyIds: new Set([4564, 720441]),
+          },
+          () => client.apiRequest(path)
+        );
+        await runWithContext(
+          { identity: null, userToken: 'shared-token' },
+          () =>
+            client.apiRequest(
+              '/locations/4564/services?company_id=999&chain_id=7'
+            )
+        );
+        expect(fetch).toHaveBeenCalledTimes(2);
+      });
+
       it('applies no confinement without a declared set (stdio / UC1)', async () => {
         mockOnce({ success: true, data: [] });
         const staff = await runWithContext(

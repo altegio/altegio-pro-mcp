@@ -649,11 +649,17 @@ export class MembershipsAdapter implements MembershipsApi {
     );
     const phone = text(asRow(card.data).phone);
     if (!phone) return [];
+    // A chain the request does not cover is not sent: pick its rows here.
+    const pickChain = chainId !== undefined && !isChainAllowed(chainId);
     const { data } = await this.call(
       '/loyalty/memberships',
       `list the memberships of client ${clientId} in location ${locationId}`,
       {
-        query: { location_id: locationId, phone, chain_id: chainId },
+        query: {
+          location_id: locationId,
+          phone,
+          chain_id: pickChain ? undefined : chainId,
+        },
         scopedCompany: locationId,
         hints: {
           forbidden:
@@ -661,7 +667,8 @@ export class MembershipsAdapter implements MembershipsApi {
         },
       }
     );
-    return rows(data).map(membershipFromWire);
+    const found = rows(data).map(membershipFromWire);
+    return pickChain ? found.filter((m) => m.chain_id === chainId) : found;
   }
 
   async getMembership(

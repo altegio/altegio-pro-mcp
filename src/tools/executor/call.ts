@@ -58,7 +58,6 @@ import {
   assertCompanyAllowed,
   getRequestCompanyIds,
   getRequestScopes,
-  hasDeclaredLocations,
   runWithRequiredScopes,
 } from '../../request-context.js';
 import { CONTACT_SCOPE, checkToolScopes, type ToolScope } from '../scopes.js';
@@ -576,7 +575,7 @@ function usedChainId(
  */
 const SCOPED_ALTERNATIVES: Readonly<Record<string, string>> = {
   get_loyalty_card_list_by_client_id:
-    'Call `get_client_loyalty_summary` with location_id and client_id instead: it lists the loyalty cards valid at the location, with the client’s memberships and gift cards. `get_loyalty_card_list_by_phone` with the phone, chain_id and location_id lists the cards too.',
+    'Call `get_client_loyalty_summary` with location_id and client_id instead: it lists the loyalty cards valid at the location, with the client’s memberships and gift cards. `get_loyalty_card_list_by_phone` with the phone, chain_id and location_id lists the cards too, where the connection covers the chain.',
   get_visit:
     'Use the `visits_get` tool with location_id and visit_id (or appointment_id) instead.',
   get_document_product_transactions:
@@ -611,9 +610,7 @@ function enforceCatalogCompanyScope(
     const value = Number(params[usedName]);
     assertCompanyAllowed(value);
     const chainId = usedChainId(op, params);
-    if (chainId !== undefined && hasDeclaredLocations()) {
-      assertChainAllowed(chainId);
-    }
+    if (chainId !== undefined) assertChainAllowed(chainId);
     return value;
   }
 
@@ -811,10 +808,13 @@ export function explainedFailure(
   endpoint: string,
   error: unknown
 ): unknown {
+  const failure = failureOf(error);
   if (
     !(error instanceof AltegioApiError) ||
     error instanceof AuthenticationError ||
-    error.statusCode === undefined
+    error.statusCode === undefined ||
+    // Refused by this server, which says why itself: Altegio answered nothing.
+    failure === undefined
   ) {
     return error;
   }
@@ -828,13 +828,14 @@ export function explainedFailure(
       ? ` The curated tool \`${curated}\` covers this operation: prefer it.`
       : ` The curated tool \`${curated}\` covers this operation, but this address does not serve it; ${elsewhere}.`;
   const guidance = `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}`;
-  const failure = failureOf(error);
-  const explained = new AltegioApiError(
-    failure ? failureText(guidance, failure) : guidance,
-    error.statusCode,
-    error.response
+  return withFailure(
+    new AltegioApiError(
+      failureText(guidance, failure),
+      error.statusCode,
+      error.response
+    ),
+    failure
   );
-  return failure ? withFailure(explained, failure) : explained;
 }
 
 export async function callOperation(
