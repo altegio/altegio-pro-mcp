@@ -15,6 +15,7 @@ import {
   AuthenticationError,
   ExecutorRefusalError,
   failureOf,
+  KnownCauseError,
 } from '../../utils/errors.js';
 import {
   curatedToolFor,
@@ -593,7 +594,7 @@ const SCOPED_ALTERNATIVES: Readonly<Record<string, string>> = {
 function scopedAlternative(operationId: string): string | undefined {
   // The list of locations is a tool of v3, closed to the server's own token.
   return operationId === 'get_location_list' && readsWithServerToken()
-    ? callToolInstruction('locations_list', 'instead')
+    ? callToolInstruction('locations_list', 'with location_id instead')
     : SCOPED_ALTERNATIVES[operationId];
 }
 
@@ -840,7 +841,7 @@ export function explainedFailure(
       : ` The curated tool \`${curated}\` covers this operation, but this address does not serve it; ${elsewhere}.`;
   const guidance = `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}`;
   const failure = failureOf(error);
-  const explained = new AltegioApiError(
+  const explained = new KnownCauseError(
     failure ? failureText(guidance, failure) : guidance,
     error.statusCode,
     error.response

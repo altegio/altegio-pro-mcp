@@ -21,10 +21,10 @@ is declared stable.
   in its URL, are refused before anything is sent to Altegio. Local mode, where
   nothing proves the name of a caller, ignores the variable.
 - Its refusals say what it can do itself. A tool of API v3, which does not take
-  an older user token, names the `api_call_operation` read to use instead and
-  its params. A missing permission, a token Altegio no longer takes and an HTTP
-  403 of Altegio are left to the operator of the server: the agent asks nobody
-  to sign in, to reconnect or to grant access.
+  an older user token, names the closest `api_call_operation` read, its params
+  and what that read does not return. A missing permission, a token Altegio no
+  longer takes and an HTTP 403 for a missing right are left to the operator of
+  the server: the agent asks nobody to sign in, to reconnect or to grant access.
 - Everything sent with that token counts against one request window, across
   sessions, and goes out with the server's own partner token.
 - The `tool_call` log line of such a call lists the locations it read in

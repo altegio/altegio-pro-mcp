@@ -51,6 +51,8 @@ describe('a machine caller acting with the server token, end to end', () => {
   let server: Server;
   let origin: string;
   let upstream: Array<{ method: string; url: string; authorization: string }>;
+  /** What Altegio answers. */
+  let data: unknown;
 
   beforeAll(async () => {
     process.env.CREDENTIALS_DIR = mkdtempSync(join(tmpdir(), 'altegio-agent-'));
@@ -62,13 +64,14 @@ describe('a machine caller acting with the server token, end to end', () => {
 
   beforeEach(() => {
     upstream = [];
+    data = {};
     jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
       upstream.push({
         method: init?.method ?? 'GET',
         url: String(input),
         authorization: new Headers(init?.headers).get('authorization') ?? '',
       });
-      return new Response(JSON.stringify({ success: true, data: {} }), {
+      return new Response(JSON.stringify({ success: true, data }), {
         headers: { 'content-type': 'application/json' },
       });
     });
@@ -261,66 +264,152 @@ describe('a machine caller acting with the server token, end to end', () => {
     const agent = { ...AGENT, ...LOCATION };
     const at = { path: '/mcp/readonly' };
     const days = { date_from: '2026-12-01', date_to: '2026-12-07' };
-    /** What the refusal of a tool says to pass, and what Altegio then gets. */
+    /**
+     * What the refusal of a tool says to pass, what Altegio then gets, a row as
+     * Altegio answers it and the fields the agent sees of it: the refusal must
+     * promise no others.
+     */
     const FOLLOWED: Record<
       string,
-      [args: object, params: object, sent: string]
+      [args: object, params: object, sent: string, row: object, shown: string[]]
     > = {
       clients_lookup: [
         { query: 'Ann' },
         { fullname: 'Ann' },
         '/v1/clients/4564?count=50&fullname=Ann',
+        { id: 7, name: 'Ann', surname: 'Lee', phone: '+100' },
+        ['id', 'name', 'surname'],
       ],
-      locations_list: [{}, {}, '/v1/locations/4564?my=1'],
-      positions_list: [{}, {}, '/v2/locations/4564/positions'],
-      resources_list: [{}, {}, '/v1/resources/4564'],
+      locations_list: [
+        {},
+        {},
+        '/v1/locations/4564?my=1',
+        { id: 4564, title: 'Salon', timezone_name: 'Europe/Riga' },
+        ['id', 'timezone_name', 'title'],
+      ],
+      positions_list: [
+        {},
+        {},
+        '/v2/locations/4564/positions',
+        { type: 'position', id: '3', attributes: { title: 'Stylist' } },
+        ['id', 'title'],
+      ],
+      resources_list: [
+        {},
+        {},
+        '/v1/resources/4564',
+        { id: 4, title: 'Chair', instances: [{ id: 41, title: 'Chair 1' }] },
+        ['id', 'title'],
+      ],
       schedules_get: [
         { team_member_id: 5, ...days },
         { team_member_id: 5, ...days },
         '/v1/locations/4564/team_members/schedule?end_date=2026-12-07&start_date=2026-12-01&team_member_id=5',
+        { staff_id: 5, date: '2026-12-01', slots: [{ from: '9', to: '18' }] },
+        ['date', 'slots', 'team_member_id'],
       ],
       service_categories_list: [
         {},
         {},
         '/v2/locations/4564/service_categories',
+        {
+          type: 'service_category',
+          id: '2',
+          attributes: { salon_service_id: 9, title: 'Hair' },
+        },
+        ['id', 'title'],
       ],
-      services_list: [{}, { is_multi: 0 }, '/v1/services/4564?is_multi=0'],
+      services_list: [
+        {},
+        { is_multi: 0 },
+        '/v1/services/4564?is_multi=0',
+        {
+          id: 1,
+          title: 'Cut',
+          category_id: 2,
+          price_min: 10,
+          price_max: 20,
+          active: 1,
+          staff: [{ id: 5, seance_length: 3600 }],
+        },
+        ['category_id', 'id', 'price_max', 'price_min', 'title'],
+      ],
       team_members_list: [
         {},
         { fired: 0 },
         '/v2/locations/4564/team_members?filter[fired]=0',
+        {
+          type: 'team_member',
+          id: '5',
+          attributes: { name: 'Anna', specialization: 'Hair', position_id: 3 },
+        },
+        ['id', 'name', 'position_id', 'specialization'],
       ],
     };
+    const resultOf = (body: string) =>
+      JSON.parse(body.slice(body.indexOf('{'))).result;
 
     it.each(Object.entries(V3_OLDER_READS))(
-      '%s needs API v3: its refusal names a read that answers the same',
-      async (tool, [operation_id, named]) => {
-        const [args, params, sent] = FOLLOWED[tool]!;
+      '%s needs API v3: its refusal names the read to use and what it lacks',
+      async (tool, [operation_id, named, lacks = '']) => {
+        const [args, params, sent, row, shown] = FOLLOWED[tool]!;
         const refused = await call(
           agent,
           { name: tool, arguments: { location_id: 4564, ...args } },
           at
         );
         expect(refused.body).toContain('"isError":true');
-        expect(refused.body).toContain(
-          `Call api_call_operation with operation_id=\\"${operation_id}\\" and in params ${named}`
+        expect(resultOf(refused.body).content[0].text).toContain(
+          `Call api_call_operation with operation_id="${operation_id}" and in params ${named}. ${lacks}`.trim()
         );
         expect(refused.body).not.toMatch(/reconnect|sign in/i);
         expect(upstream).toEqual([]);
 
-        for (const name of Object.keys(params)) expect(named).toContain(name);
+        // A flag is spelled out; the agent has the other values itself.
+        for (const [name, value] of Object.entries(params)) {
+          expect(named).toContain(value === 0 ? `${name}=0` : name);
+        }
         const read = {
           name: 'api_call_operation',
           arguments: { operation_id, params: { location_id: 4564, ...params } },
         };
-        expect((await call(agent, read, at)).body).not.toContain(
-          '"isError":true'
+        data = tool === 'locations_list' ? row : [row];
+        const { isError, structuredContent } = resultOf(
+          (await call(agent, read, at)).body
+        );
+        expect(isError).not.toBe(true);
+        expect(Object.keys([structuredContent.data].flat()[0]).sort()).toEqual(
+          shown
         );
         expect(
           upstream.map(({ url }) => decodeURIComponent(new URL(url).href))
         ).toEqual([`https://api.alteg.io/api${sent}`]);
       }
     );
+
+    it('reads what the older lists lack for one team member', async () => {
+      data = {
+        id: 5,
+        name: 'Anna',
+        hidden: 0,
+        fired: 1,
+        is_bookable: false,
+        services_links: [{ service_id: 1, length: 3600, is_online: false }],
+      };
+      const read = {
+        operation_id: 'get_team_member',
+        params: { location_id: 4564, team_member_id: 5 },
+      };
+      const { body } = await call(
+        agent,
+        { name: 'api_call_operation', arguments: read },
+        at
+      );
+      expect(resultOf(body).structuredContent.data).toMatchObject({
+        is_bookable: false,
+        services_links: [{ service_id: 1, length: 3600, is_online: false }],
+      });
+    });
 
     it('does not offer such a tool next to its operation', async () => {
       for (const [name, args] of [
@@ -369,11 +458,26 @@ describe('a machine caller acting with the server token, end to end', () => {
       expect(await diagnose(403)).toMatch(/only the operator of this server/);
     });
 
-    it.each([
-      ['a tool its permissions do not cover', 'mcp:unknown', 200],
-      ['a token Altegio no longer takes', AGENT['x-mcp-auth-scope'], 401],
-      ['a right the user of the token lacks', AGENT['x-mcp-auth-scope'], 403],
-    ])('asks nobody for access after %s', async (_case, scope, status) => {
+    it.each<[string, string, number, RegExp]>([
+      [
+        'a tool its permissions do not cover',
+        'mcp:unknown',
+        200,
+        /decides what this connection may read/,
+      ],
+      [
+        'a token Altegio no longer takes',
+        AGENT['x-mcp-auth-scope'],
+        401,
+        /is missing or no longer valid/,
+      ],
+      [
+        'a right the user of the token lacks',
+        AGENT['x-mcp-auth-scope'],
+        403,
+        /does not let the server's own user/,
+      ],
+    ])('asks nobody for access after %s', async (_case, scope, status, why) => {
       jest
         .mocked(global.fetch)
         .mockImplementation(async () => new Response('{}', { status }));
@@ -391,12 +495,43 @@ describe('a machine caller acting with the server token, end to end', () => {
           at
         );
         expect(body).toContain('"isError":true');
+        expect(body).toMatch(why);
         expect(body).toMatch(/operator of this server/);
         expect(body).toMatch(/do not ask the user/);
         expect(body).not.toMatch(
           /re-authorise|MCP client|the app this|Ask a location owner/
         );
       }
+    });
+
+    it.each<[string, { name: string; arguments: object }, RegExp]>([
+      [
+        'a module the location has off',
+        {
+          name: 'analytics_get_forecast',
+          arguments: { location_id: 4564 },
+        },
+        /not enabled for this location/,
+      ],
+      [
+        'a read that serves only its own user',
+        {
+          name: 'api_call_operation',
+          arguments: {
+            operation_id: 'get_team_member_salary_period',
+            params: { location_id: 4564, team_member_id: 5, ...days },
+          },
+        },
+        /call search_team_member_period_salary/,
+      ],
+    ])('keeps the reason of a 403 for %s', async (_case, params, reason) => {
+      jest
+        .mocked(global.fetch)
+        .mockImplementation(async () => new Response('{}', { status: 403 }));
+      const { body } = await call(agent, params, at);
+      expect(body).toContain('"isError":true');
+      expect(body).toMatch(reason);
+      expect(body).not.toMatch(/does not let the server's own user/);
     });
   });
 

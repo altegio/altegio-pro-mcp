@@ -11,7 +11,11 @@
  * `AltegioApiError`, so the tool factory's error wrapper passes the message
  * through unchanged.
  */
-import { AltegioApiError, ToolInputError } from '../../utils/errors.js';
+import {
+  AltegioApiError,
+  KnownCauseError,
+  ToolInputError,
+} from '../../utils/errors.js';
 import { sessionExpired } from '../../api/http-failure.js';
 import { failureFromBody, failureText } from '../../api/failure.js';
 
@@ -32,7 +36,7 @@ export class AnalyticsAccessError extends AltegioApiError {
 }
 
 /** The feature exists but is switched off for this location. */
-export class AnalyticsUnavailableError extends AltegioApiError {
+export class AnalyticsUnavailableError extends KnownCauseError {
   constructor(message: string, statusCode = 404) {
     super(message, statusCode);
     this.name = 'AnalyticsUnavailableError';

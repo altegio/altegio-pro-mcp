@@ -165,11 +165,13 @@ Tools of API v3 (while the token is an older user token), client searches and
 visit histories, which Altegio serves by POST, therefore do not work for it.
 Neither do a client's memberships and gift cards and the partner's appointment
 list: Altegio takes their location from the query. A reading tool of API v3 is
-still listed; its refusal names the `api_call_operation` read that works
-instead and the params it needs. A missing permission, a token Altegio no longer
-takes and an HTTP 403 of Altegio are left to the operator: such a caller is not
-told to sign in, to reconnect or to ask a location owner, because nobody it
-talks to can change what the server's user may read.
+still listed; its refusal names the closest `api_call_operation` read, the params
+it needs and what that read does not return. A missing permission, a token
+Altegio no longer takes and an HTTP 403 for a missing right are left to the
+operator: there such a caller is not told to sign in, to reconnect or to ask a
+location owner, because nobody it talks to can change what the server's user may
+read. A 403 with another known cause, such as a module or a licence that is off,
+keeps that cause.
 
 All requests with that token share one window of `RATE_LIMIT_REQUESTS`, across
 sessions. The `tool_call` log line of such a call lists the locations it read in

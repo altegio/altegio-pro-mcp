@@ -118,11 +118,12 @@ export function callToolInstruction(
   if (!view.serves(toolName)) {
     const older = view.serverToken && V3_OLDER_READS[toolName];
     if (older) {
-      const [operationId, params] = older;
-      return callToolInstruction(
+      const [operationId, params, lacks] = older;
+      const read = callToolInstruction(
         'api_call_operation',
         `with operation_id="${operationId}" and in params ${params}`
       );
+      return lacks ? `${read} ${lacks}` : read;
     }
     const address = view.addressesServing(toolName)[0];
     return address

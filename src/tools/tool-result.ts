@@ -14,6 +14,7 @@ import {
   ExecutorRefusalError,
   failureOf,
   InvalidParamsError,
+  KnownCauseError,
   ToolInputError,
 } from '../utils/errors.js';
 import {
@@ -431,7 +432,8 @@ export async function withErrorHandling(
       next_step = `${guidanceOf(message)} ${callToolInstruction(toolName, 'with the corrected arguments')}`;
     } else if (
       readsWithServerToken() &&
-      (failure.http_status === 401 || failure.http_status === 403)
+      (failure.http_status === 401 || failure.http_status === 403) &&
+      !(error instanceof KnownCauseError)
     ) {
       // A tool's own advice is to sign in or to ask for the right.
       next_step =
