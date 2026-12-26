@@ -72,6 +72,7 @@ import {
 } from './scopes.js';
 import {
   callToolInstruction,
+  onServerToken,
   runOnView,
   type ServingView,
 } from './serving-view.js';
@@ -978,10 +979,11 @@ export function registerTools(
       };
       const log = createLogger('tool-calls');
       try {
+        const view = client.actsWithServerToken?.()
+          ? onServerToken(replyView, client.userTokenKind() === 'oauth')
+          : replyView;
         const completed = await runObservingToolCall(observation, () =>
-          runOnView(replyView, async () =>
-            withNextStep(await execute(), call.tool)
-          )
+          runOnView(view, async () => withNextStep(await execute(), call.tool))
         );
         // A gate stop other than a plain token request is an error even when
         // its result is a token: the prompt failed, and the call reports it.

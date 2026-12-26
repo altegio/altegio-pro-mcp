@@ -19,6 +19,8 @@ import {
 import {
   callToolInstruction,
   reachableTool,
+  readsWithServerToken,
+  SERVER_USER_FORBIDDEN,
   signInInstruction,
 } from './serving-view.js';
 import {
@@ -427,6 +429,16 @@ export async function withErrorHandling(
     ) {
       message = error.message;
       next_step = `${guidanceOf(message)} ${callToolInstruction(toolName, 'with the corrected arguments')}`;
+    } else if (
+      readsWithServerToken() &&
+      (failure.http_status === 401 || failure.http_status === 403)
+    ) {
+      // A tool's own advice is to sign in or to ask for the right.
+      next_step =
+        failure.http_status === 401
+          ? signInInstruction(toolName)
+          : SERVER_USER_FORBIDDEN;
+      message = failureText(next_step, failure);
     } else if (error instanceof AltegioApiError) {
       message = error.message;
       next_step =

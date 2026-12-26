@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigLoader } from '../config/schema.js';
 import { createApp } from '../http-server.js';
+import { V3_OLDER_READS } from '../tools/v3-tools.js';
 import { createLogger } from '../utils/logger.js';
 import { UpstreamRateGate } from '../utils/upstream-budget.js';
 
@@ -256,6 +257,151 @@ describe('a machine caller acting with the server token, end to end', () => {
     expect(upstream).toEqual([]);
   });
 
+  describe('names what the agent can do, and never a sign-in', () => {
+    const agent = { ...AGENT, ...LOCATION };
+    const at = { path: '/mcp/readonly' };
+    const days = { date_from: '2026-12-01', date_to: '2026-12-07' };
+    /** What the refusal of a tool says to pass, and what Altegio then gets. */
+    const FOLLOWED: Record<
+      string,
+      [args: object, params: object, sent: string]
+    > = {
+      clients_lookup: [
+        { query: 'Ann' },
+        { fullname: 'Ann' },
+        '/v1/clients/4564?count=50&fullname=Ann',
+      ],
+      locations_list: [{}, {}, '/v1/locations/4564?my=1'],
+      positions_list: [{}, {}, '/v2/locations/4564/positions'],
+      resources_list: [{}, {}, '/v1/resources/4564'],
+      schedules_get: [
+        { team_member_id: 5, ...days },
+        { team_member_id: 5, ...days },
+        '/v1/locations/4564/team_members/schedule?end_date=2026-12-07&start_date=2026-12-01&team_member_id=5',
+      ],
+      service_categories_list: [
+        {},
+        {},
+        '/v2/locations/4564/service_categories',
+      ],
+      services_list: [{}, { is_multi: 0 }, '/v1/services/4564?is_multi=0'],
+      team_members_list: [
+        {},
+        { fired: 0 },
+        '/v2/locations/4564/team_members?filter[fired]=0',
+      ],
+    };
+
+    it.each(Object.entries(V3_OLDER_READS))(
+      '%s needs API v3: its refusal names a read that answers the same',
+      async (tool, [operation_id, named]) => {
+        const [args, params, sent] = FOLLOWED[tool]!;
+        const refused = await call(
+          agent,
+          { name: tool, arguments: { location_id: 4564, ...args } },
+          at
+        );
+        expect(refused.body).toContain('"isError":true');
+        expect(refused.body).toContain(
+          `Call api_call_operation with operation_id=\\"${operation_id}\\" and in params ${named}`
+        );
+        expect(refused.body).not.toMatch(/reconnect|sign in/i);
+        expect(upstream).toEqual([]);
+
+        for (const name of Object.keys(params)) expect(named).toContain(name);
+        const read = {
+          name: 'api_call_operation',
+          arguments: { operation_id, params: { location_id: 4564, ...params } },
+        };
+        expect((await call(agent, read, at)).body).not.toContain(
+          '"isError":true'
+        );
+        expect(
+          upstream.map(({ url }) => decodeURIComponent(new URL(url).href))
+        ).toEqual([
+          expect.stringMatching(sent.replace(/[?[\]]/g, '\\$&') + '$'),
+        ]);
+      }
+    );
+
+    it('does not offer such a tool next to its operation', async () => {
+      for (const [name, args] of [
+        ['api_describe_operation', { operation_id: 'list_team_members' }],
+        ['api_search_operations', { query: 'list team members' }],
+      ]) {
+        const { body } = await call(agent, { name, arguments: args }, at);
+        expect(body).toContain('it does not take the token');
+        expect(body).not.toMatch(/team_members_list`? — prefer it/);
+        expect(body).not.toMatch(/signs it in|signed-in user/);
+      }
+    });
+
+    it('sends the agent for its location to a read that works', async () => {
+      const read = { operation_id: 'get_location_list', params: {} };
+      const { body } = await call(
+        agent,
+        { name: 'api_call_operation', arguments: read },
+        at
+      );
+      expect(body).toContain('operation_id=\\"get_location\\"');
+      expect(upstream).toEqual([]);
+    });
+
+    it('leaves a location it cannot inspect to the operator', async () => {
+      const diagnose = async (status: number) => {
+        jest.mocked(global.fetch).mockImplementation(async (input) =>
+          /permissions|staff/.test(String(input)) || status === 404
+            ? new Response('{}', { status })
+            : new Response(JSON.stringify({ success: true, data: {} }), {
+                headers: { 'content-type': 'application/json' },
+              })
+        );
+        return (
+          await call(
+            agent,
+            {
+              name: 'locations_diagnose_access',
+              arguments: { location_id: 4564 },
+            },
+            at
+          )
+        ).body;
+      };
+      expect(await diagnose(404)).toMatch(/Verify location_id\./);
+      expect(await diagnose(403)).toMatch(/only the operator of this server/);
+    });
+
+    it.each([
+      ['a tool its permissions do not cover', 'mcp:unknown', 200],
+      ['a token Altegio no longer takes', AGENT['x-mcp-auth-scope'], 401],
+      ['a right the user of the token lacks', AGENT['x-mcp-auth-scope'], 403],
+    ])('asks nobody for access after %s', async (_case, scope, status) => {
+      jest
+        .mocked(global.fetch)
+        .mockImplementation(async () => new Response('{}', { status }));
+      // The second tool has advice of its own: to ask a location owner.
+      for (const params of [
+        READ,
+        {
+          name: 'analytics_get_client_visit_stats',
+          arguments: { location_id: 4564, client_id: 5 },
+        },
+      ]) {
+        const { body } = await call(
+          { ...agent, 'x-mcp-auth-scope': scope },
+          params,
+          at
+        );
+        expect(body).toContain('"isError":true');
+        expect(body).toMatch(/operator of this server/);
+        expect(body).toMatch(/do not ask the user/);
+        expect(body).not.toMatch(
+          /re-authorise|MCP client|the app this|Ask a location owner/
+        );
+      }
+    });
+  });
+
   it('sends no write, even on the full surface under a full grant', async () => {
     const { body } = await call(
       { ...AGENT, ...LOCATION },
@@ -279,24 +425,57 @@ describe('a machine caller acting with the server token, end to end', () => {
     expect(upstream).toEqual([]);
   });
 
-  it('gives the token to no name in local mode, where nothing is signed', async () => {
-    process.env.MCP_HTTP_MODE = 'local';
-    delete process.env.MCP_PROXY_BACKEND_KEY;
+  /** `run` against a second server with settings of its own. */
+  const withServer = async (
+    env: Record<string, string>,
+    run: (at: string) => Promise<void>
+  ) => {
+    Object.assign(process.env, env);
     ConfigLoader.getInstance().reset();
-    const local = createApp().app.listen(0, '127.0.0.1');
+    const other = createApp().app.listen(0, '127.0.0.1');
     try {
-      await new Promise<void>((resolve) => local.once('listening', resolve));
-      const { port } = local.address() as AddressInfo;
+      await new Promise<void>((resolve) => other.once('listening', resolve));
+      await run(`http://127.0.0.1:${(other.address() as AddressInfo).port}`);
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+      Object.assign(process.env, ENV);
+      ConfigLoader.getInstance().reset();
+    }
+  };
+
+  it('gives the token to no name in local mode, where nothing is signed', async () => {
+    delete process.env.MCP_PROXY_BACKEND_KEY;
+    await withServer({ MCP_HTTP_MODE: 'local' }, async (at) => {
       const { status, body } = await call({ ...AGENT, ...LOCATION }, READ, {
-        at: `http://127.0.0.1:${port}`,
+        at,
       });
       expect(status).toBe(200);
       expect(body).toContain('"isError":true');
       expect(upstream).toEqual([]);
-    } finally {
-      await new Promise((resolve) => local.close(resolve));
-      Object.assign(process.env, ENV);
-      ConfigLoader.getInstance().reset();
-    }
+    });
+  });
+
+  it('reads through API v3 once the token of the server is an OAuth one', async () => {
+    const token = `ag_at_${'a'.repeat(48)}`;
+    await withServer({ ALTEGIO_USER_TOKEN: token }, async (at) => {
+      const reply = async (name: string, args: Record<string, unknown>) =>
+        (
+          await call(
+            { ...AGENT, ...LOCATION },
+            { name, arguments: args },
+            { at }
+          )
+        ).body;
+      const replies = [
+        await reply('team_members_list', { location_id: 4564 }),
+        await reply('api_describe_operation', {
+          operation_id: 'list_team_members',
+        }),
+      ];
+      expect(replies.join()).not.toContain('does not take the token');
+      expect(upstream).toHaveLength(1);
+      expect(upstream[0]!.url).toMatch(/\/v3\/.*4564/);
+      expect(upstream[0]!.authorization).toContain(token);
+    });
   });
 });

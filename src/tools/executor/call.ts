@@ -41,7 +41,11 @@ import {
   UNTRUSTED_NOTE,
   type UntrustedField,
 } from '../tool-result.js';
-import { elsewhereClause } from '../serving-view.js';
+import {
+  callToolInstruction,
+  elsewhereClause,
+  readsWithServerToken,
+} from '../serving-view.js';
 import { curatedToolInstruction } from '../dispatch.js';
 import { CONTACTS_WITHHELD_NOTICE } from '../contacts.js';
 import {
@@ -586,6 +590,13 @@ const SCOPED_ALTERNATIVES: Readonly<Record<string, string>> = {
   get_location_list: 'Use the `locations_list` tool instead.',
 };
 
+function scopedAlternative(operationId: string): string | undefined {
+  // The list of locations is a tool of v3, closed to the server's own token.
+  return operationId === 'get_location_list' && readsWithServerToken()
+    ? callToolInstruction('locations_list', 'instead')
+    : SCOPED_ALTERNATIVES[operationId];
+}
+
 /**
  * Resolve and enforce the location dimension from catalog metadata.
  *
@@ -632,7 +643,7 @@ function enforceCatalogCompanyScope(
     throw new ExecutorRefusalError(
       `\`${op.operationId}\` cannot be confined to the declared location scope of ` +
         'this connection: the operation names neither a location nor a chain, so it is refused every time. ' +
-        (SCOPED_ALTERNATIVES[op.operationId] ??
+        (scopedAlternative(op.operationId) ??
           'Use a curated tool that takes a location_id or chain_id for this data.'),
       { operationId: op.operationId, reason: 'unscoped_catalog_operation' }
     );

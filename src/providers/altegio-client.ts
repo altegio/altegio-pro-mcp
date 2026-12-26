@@ -458,7 +458,7 @@ export class AltegioClient implements AltegioTransport {
    * Whether this request acts with the server's own user token: a machine
    * caller named in `userTokenCallers` that sent no token of its own.
    */
-  private actsWithServerToken(): boolean {
+  actsWithServerToken(): boolean {
     const identity = getRequestIdentity();
     return (
       identity?.kind === 'machine' &&

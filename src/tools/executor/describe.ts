@@ -31,6 +31,7 @@ import { DEFAULT_PAGE_SIZE } from './paging.js';
 import {
   currentView,
   elsewhereClause,
+  readsWithServerToken,
   servesPasswordLogin,
 } from '../serving-view.js';
 import { curatedToolInstruction } from '../dispatch.js';
@@ -266,11 +267,13 @@ export function describeOperation(operationId: string): DescribeOutput {
     authentication: {
       required: op.security.required,
       schemes: op.security.schemes,
-      note: op.security.required
-        ? servesPasswordLogin()
-          ? 'Requires a logged-in session — call `auth_login` first.'
-          : 'Requires a signed-in user; the app this connection runs in signs it in.'
-        : 'Partner token only; no user session needed.',
+      note: !op.security.required
+        ? 'Partner token only; no user session needed.'
+        : readsWithServerToken()
+          ? "Runs as the server's own user; nobody has to sign in."
+          : servesPasswordLogin()
+            ? 'Requires a logged-in session — call `auth_login` first.'
+            : 'Requires a signed-in user; the app this connection runs in signs it in.',
     },
     parameters,
     ...(op.requestBody ? { request_body: op.requestBody } : {}),
@@ -344,9 +347,11 @@ function renderText(
   lines.push(
     !op.security.required
       ? 'Auth: partner token only.'
-      : servesPasswordLogin()
-        ? 'Auth: logged-in session required (call `auth_login` first).'
-        : 'Auth: signed-in user required (the app this connection runs in signs it in).'
+      : readsWithServerToken()
+        ? "Auth: the server's own user; nobody has to sign in."
+        : servesPasswordLogin()
+          ? 'Auth: logged-in session required (call `auth_login` first).'
+          : 'Auth: signed-in user required (the app this connection runs in signs it in).'
   );
 
   const curatedTool = op.curation?.tool_name;

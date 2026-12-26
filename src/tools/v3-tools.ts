@@ -12,6 +12,39 @@ export function isV3Tool(name: string): boolean {
   return Object.hasOwn(apiMapping, name) && apiMapping[name]?.spec === 'v3';
 }
 
+/**
+ * The documented read of an older API that answers what a reading tool of v3
+ * does, for a connection whose token v3 does not take: `api_call_operation`
+ * runs it with these params. Not always the operation the catalog lists under
+ * the tool: it has to name the location in its path, and the executor has to be
+ * able to send it. The params keep the meaning of the tool: without them the
+ * older read lists the dismissed too, has no prices or is refused.
+ */
+export const V3_OLDER_READS: Readonly<
+  Record<string, readonly [operationId: string, params: string]>
+> = {
+  clients_lookup: [
+    'deprecated_get_client_list',
+    'location_id and one of fullname, phone, email',
+  ],
+  locations_list: ['get_location', 'location_id'],
+  positions_list: ['list_positions', 'location_id'],
+  resources_list: ['get_resource_list', 'location_id'],
+  schedules_get: [
+    'get_team_member_schedule_list',
+    'location_id, team_member_id, date_from and date_to',
+  ],
+  service_categories_list: ['list_service_categories', 'location_id'],
+  services_list: [
+    'list_services',
+    'location_id and is_multi=0, which adds prices, online booking and team members (is_multi=1 for group events)',
+  ],
+  team_members_list: [
+    'list_team_members',
+    'location_id and fired=0, which leaves out the dismissed (get_team_member with team_member_id reads one)',
+  ],
+};
+
 /** A tool that stays on an older API although v3 has its operation. */
 export interface V3Exception {
   tool: string;
