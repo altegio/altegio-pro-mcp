@@ -318,9 +318,7 @@ describe('a machine caller acting with the server token, end to end', () => {
         );
         expect(
           upstream.map(({ url }) => decodeURIComponent(new URL(url).href))
-        ).toEqual([
-          expect.stringMatching(sent.replace(/[?[\]]/g, '\\$&') + '$'),
-        ]);
+        ).toEqual([`https://api.alteg.io/api${sent}`]);
       }
     );
 
