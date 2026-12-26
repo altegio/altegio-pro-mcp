@@ -6,6 +6,7 @@ WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
+COPY vendor ./vendor
 COPY tsconfig.json ./
 
 # Install all dependencies (skip prepare scripts - no git in container)
@@ -43,6 +44,7 @@ WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
+COPY vendor ./vendor
 
 # Install only production dependencies (skip prepare scripts)
 RUN npm ci --omit=dev --ignore-scripts && \
