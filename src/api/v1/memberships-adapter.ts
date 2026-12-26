@@ -37,7 +37,7 @@ import { majorOf } from '../money.js';
 import { httpFromClient, type AltegioHttp } from '../altegio-http.js';
 import type { AltegioClient } from '../../providers/altegio-client.js';
 import { v1Read, type V1CallOptions, type V1Envelope } from './envelope.js';
-import { hasDeclaredLocations, isChainAllowed } from '../../request-context.js';
+import { isChainAllowed } from '../../request-context.js';
 import {
   MembershipsNotFoundError,
   mapMembershipsHttpError,
@@ -649,8 +649,8 @@ export class MembershipsAdapter implements MembershipsApi {
     );
     const phone = text(asRow(card.data).phone);
     if (!phone) return [];
-    // With declared locations no query names a chain: pick its rows here.
-    const pickChain = chainId !== undefined && hasDeclaredLocations();
+    // A chain the request does not cover is not sent: pick its rows here.
+    const pickChain = chainId !== undefined && !isChainAllowed(chainId);
     const { data } = await this.call(
       '/loyalty/memberships',
       `list the memberships of client ${clientId} in location ${locationId}`,

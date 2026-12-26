@@ -505,6 +505,25 @@ describe('Altegio OAuth lane, end to end', () => {
     expect(upstream).toHaveLength(before);
   });
 
+  it('asks for the chain too when an operation names one next to the location', async () => {
+    const session = await openSession(TOKEN_A);
+    const read = async (chain_id: number) =>
+      parseSse<JsonRpcToolResult>(
+        await session.call('api_call_operation', {
+          operation_id: 'get_booking_user_chain_attendance_statistics',
+          params: { location_id: 4564, client_id: 7, chain_id },
+        })
+      );
+    const before = upstream.length;
+    const denied = await read(200);
+    expect(denied.result.isError).toBe(true);
+    expect(denied.result.content[0]!.text).toContain('chain 200');
+    expect(upstream).toHaveLength(before);
+
+    await read(100);
+    expect(upstream.at(-1)?.url).toContain('/chain_attendances_statistic/100');
+  });
+
   it('confines a shared token to the location the embedding declares', async () => {
     // One token for two locations, the header naming one: the other is
     // neither listed nor readable, and no chain-level read gets through.

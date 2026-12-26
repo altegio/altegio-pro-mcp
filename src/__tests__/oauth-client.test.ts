@@ -213,26 +213,72 @@ describe('AltegioClient with an Altegio OAuth access token', () => {
       );
     });
 
-    it('sends a chain in the query unless the request named its locations', async () => {
+    it.each([
+      ['the location of the call', '/locations/4564/services?company_id=4564'],
+      ['a granted chain', '/loyalty/memberships?location_id=4564&chain_id=100'],
+      [
+        'any location of a granted chain',
+        '/chains/100/loyalty/transactions?location_ids=4564,999',
+      ],
+    ])('sends a query that names %s', async (_case, path) => {
       mockedFetch.mockResolvedValueOnce(ok({ success: true, data: [] }));
-      const read = () =>
-        client.apiRequest(
-          '/loyalty/memberships?location_id=4564&phone=1&chain_id=200',
-          {},
-          4564
-        );
+      await asOauth(() =>
+        runWithRequiredScopes(
+          [path.startsWith('/chains') ? 'chain_loyalty:read' : 'loyalty:read'],
+          () => client.apiRequest(path)
+        )
+      );
+      expect(lastRequest().url).toBe(`https://api.alteg.io/api/v1${path}`);
+    });
 
-      await asOauth(read);
-      expect(lastRequest().url).toContain('chain_id=200');
+    it.each([
+      ['another location', '/locations/4564/services?company_id=999', /999/],
+      [
+        'a location without the permission of the call',
+        '/locations/4564/services?location_ids=4564,720441',
+        /720441 without the permission/,
+      ],
+      ['another chain', '/locations/4564/services?chain_id=999', /`chain_id`/],
+      [
+        'another chain after a granted one',
+        '/loyalty/memberships?location_id=4564&chain_ids=100,999',
+        /`chain_ids`/,
+      ],
+      [
+        'a granted location next to another chain',
+        '/chains/999/loyalty/transactions?location_ids=4564',
+        /chain 999/,
+      ],
+    ])('sends no query that names %s', async (_case, path, reason) => {
+      await expect(
+        asOauth(() =>
+          runWithRequiredScopes(
+            [
+              path.startsWith('/chains')
+                ? 'chain_loyalty:read'
+                : 'loyalty:read',
+            ],
+            () => client.apiRequest(path)
+          )
+        )
+      ).rejects.toMatchObject({
+        statusCode: 403,
+        message: expect.stringMatching(reason),
+      });
+      expect(mockedFetch).not.toHaveBeenCalled();
+    });
 
+    it('sends no chain once the request named its locations, granted or not', async () => {
       const confined = requestContextFromHeaders({
         'x-altegio-user-token': TOKEN,
         'x-altegio-company-id': '4564',
       });
-      await expect(runWithContext(confined, read)).rejects.toMatchObject({
-        statusCode: 403,
-      });
-      expect(mockedFetch).toHaveBeenCalledTimes(1);
+      await expect(
+        runWithContext(confined, () =>
+          client.apiRequest('/loyalty/memberships?chain_id=100', {}, 4564)
+        )
+      ).rejects.toMatchObject({ statusCode: 403 });
+      expect(mockedFetch).not.toHaveBeenCalled();
     });
 
     it('lists only granted locations from one my=1 call', async () => {

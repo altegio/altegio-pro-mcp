@@ -29,11 +29,14 @@ is declared stable.
   team member's journal cells through API v1, the same data the journal shows.
 - No tool needs a scope Altegio does not issue yet; a test holds that.
 
-### Fixed — `X-Altegio-Company-Id` holds for the whole address of a request
+### Fixed — the location header and the consent hold for the whole address
 
-- Every location a request names has to be one the header names, in the query as
-  well as in the path, and a chain in the query is refused like a chain in the
-  path.
+- Every location a request names has to be one `X-Altegio-Company-Id` names, in
+  the query as well as in the path and under every name Altegio takes for it,
+  and a chain in the query is refused like a chain in the path.
+- Without the header the Altegio consent decides the same way: a location or a
+  chain it does not cover is not sent, wherever the address names it. An
+  operation with a chain in its path next to the location needs both.
 - A value in the path is one segment for every caller, with or without the
   header: an id, a date or a phone with a slash, or one that is only dots, is
   refused before anything is sent.

@@ -76,6 +76,7 @@ import {
   getRequestUserToken,
   hasDeclaredLocations,
   identityKey,
+  isChainAllowed,
   isCompanyAllowed,
   type RequestIdentity,
 } from '../request-context.js';
@@ -153,8 +154,8 @@ function chainIdFromPath(endpoint: string): number | undefined {
 
 /** A query parameter that names a location, or a chain, in any spelling. */
 const LOCATION_NAME =
-  /(?:location|company|salon)[\W_]?ids?\b|(?:location|salon)s?\b|compan(?:y|ies)\b/i;
-const CHAIN_NAME = /(?:chain|group)[\W_]?ids?\b|chains?\b/i;
+  /(?:location|company|salon)s?[\W_]?ids?\b|(?:location|salon)s?\b|compan(?:y|ies)\b/i;
+const CHAIN_NAME = /(?:chain|group)s?[\W_]?ids?\b|chains?\b/i;
 
 /**
  * Hold a request to the address it was checked for, for every caller: a value
@@ -174,22 +175,28 @@ function assertPlainPath(path: string): void {
 }
 
 /**
- * With declared locations, the query names no other location and no chain. The
- * path is held to the same rule by the caller of this function.
+ * The query names no location and no chain beyond the request: with declared
+ * locations only those and no chain, on an Altegio access token only what its
+ * consent covers. The path is held to the same rule by the caller of this
+ * function, and a chain in it decides alone: a location in the query only
+ * narrows what that chain returns.
  */
-function assertQueryInScope(query: string): void {
-  if (!hasDeclaredLocations()) return;
+function assertQueryInScope(query: string, chainLevel: boolean): void {
   for (const [name, value] of new URLSearchParams(query)) {
+    const ids = value
+      .split(',')
+      .map((id) => (/^\d+$/.test(id.trim()) ? Number(id) : NaN));
     if (CHAIN_NAME.test(name)) {
+      if (ids.every(isChainAllowed)) continue;
       throw new AltegioApiError(
-        `This request is confined to its locations by X-Altegio-Company-Id, and a chain reaches beyond them. Leave out \`${name}\`.`,
+        hasDeclaredLocations()
+          ? `This request is confined to its locations by X-Altegio-Company-Id, and a chain reaches beyond them. Leave out \`${name}\`.`
+          : `This connection's Altegio consent does not include the chain in \`${name}\`. Leave it out, or reconnect with access to that chain.`,
         403
       );
     }
-    if (LOCATION_NAME.test(name)) {
-      for (const id of value.split(',')) {
-        assertCompanyAllowed(/^\d+$/.test(id.trim()) ? Number(id) : NaN);
-      }
+    if (LOCATION_NAME.test(name) && !chainLevel) {
+      ids.forEach(assertCompanyAllowed);
     }
   }
 }
@@ -206,9 +213,11 @@ function assertInScope(
 ): void {
   const queryAt = endpoint.indexOf('?');
   assertPlainPath(queryAt < 0 ? endpoint : endpoint.slice(0, queryAt));
-  if (queryAt >= 0) assertQueryInScope(endpoint.slice(queryAt));
   const targetChain =
     scopedCompanyOverride === undefined ? chainIdFromPath(endpoint) : undefined;
+  if (queryAt >= 0) {
+    assertQueryInScope(endpoint.slice(queryAt), targetChain !== undefined);
+  }
   const targetCompany =
     scopedCompanyOverride === undefined
       ? targetChain === undefined

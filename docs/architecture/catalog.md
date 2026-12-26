@@ -171,12 +171,13 @@ tool already owns.
   JSON:API document. Under a declared location scope it also requires and
   validates an explicit `location_id`, `company_id` or `salon_id`; chain-level,
   entity-only and company-less reads are refused because a numeric URL segment
-  is not proof of location ownership. When the scope comes from
-  `X-Altegio-Company-Id`, an operation that names a `chain_id` next to the
-  location is refused too. The client holds the rest of the address for every
-  tool: each location the query names must be one of the declared ones, under
-  any name and documented or not, and a value in the path is one segment,
-  without a slash.
+  is not proof of location ownership. An operation that names a `chain_id` next
+  to the location needs that chain in the consent too, and is refused when the
+  scope comes from `X-Altegio-Company-Id`. The client holds the rest of the
+  address for every tool: each location or chain the query names, under every
+  name Altegio takes for it and documented or not, must be in the same scope,
+  and a value in the path is one segment, without a slash. Under a chain's own
+  address the chain decides, and a location only narrows its rows.
 - `budget.ts` — the overlay `projection` allowlist and the result size budget.
 
 `src/tools/definitions/executor.tools.ts` wraps those in three `defineTool`

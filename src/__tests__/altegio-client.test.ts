@@ -1360,6 +1360,33 @@ describe('AltegioClient', () => {
         }
       );
 
+      // Every name Altegio takes for a location or a chain, in one request
+      // parameter each. It copies one name of a row to the others.
+      it.each([
+        ...['location_id', 'company_id', 'salon_id'],
+        ...['locationId', 'companyId', 'salonId'],
+        ...['location_ids', 'salon_ids', 'salons_ids', 'company_ids'],
+        ...['attached_location_id', 'attached_salon_id', 'attached_company_id'],
+        ...['attached_location_ids', 'attached_salon_ids'],
+        ...['chain_id', 'salon_group_id', 'company_group_id'],
+        ...['chainId', 'salonGroupId', 'companyGroupId'],
+        ...['chain_ids', 'salon_group_ids', 'salon_groups_ids'],
+      ])('knows the name %s', async (name) => {
+        const confined = {
+          identity: null,
+          userToken: 'shared-token',
+          companyIds: new Set([4564]),
+        };
+        for (const spelling of [name, `${name}[]`, `filter[${name}][0]`]) {
+          await expect(
+            runWithContext(confined, () =>
+              client.apiRequest(`/locations/4564/services?${spelling}=999`)
+            )
+          ).rejects.toMatchObject({ statusCode: 403 });
+        }
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
       it('sends a query that stays inside the declared set, or has none', async () => {
         mockOnce({ success: true, data: [] });
         mockOnce({ success: true, data: [] });

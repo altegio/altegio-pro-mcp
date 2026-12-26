@@ -146,6 +146,23 @@ describe('chain listing under an Altegio OAuth token', () => {
     expect(listed.map((c) => c.id)).toEqual([100]);
   });
 
+  it("sends only a covered chain with a client's memberships", async () => {
+    const { http, seen } = fakeHttp((path) =>
+      path.startsWith('/client/')
+        ? { phone: '+1000' }
+        : [{ id: 1, type: { salon_group_id: 200 } }, { id: 2 }]
+    );
+    const list = (chainId: number) =>
+      runWithContext(
+        requestContextFromHeaders({ 'x-altegio-user-token': TOKEN }),
+        () => new MembershipsAdapter(http).listClientMemberships(1, 7, chainId)
+      );
+    await list(100);
+    expect(seen.at(-1)!.path).toContain('chain_id=100');
+    expect((await list(200)).map((m) => m.id)).toEqual([1]);
+    expect(seen.at(-1)!.path).not.toContain('chain_id');
+  });
+
   it('lists every chain when no consent confines the request', async () => {
     const { http } = fakeHttp(() => chains);
     const listed = await new MembershipsAdapter(http).listChains();
