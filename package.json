@@ -97,11 +97,12 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
-    "@types/node": "^24.19.2",
+    "@types/node": "^25.9.12",
     "@types/swagger-schema-official": "^2.0.25",
     "@typescript-eslint/eslint-plugin": "^8.64.0",
     "@typescript-eslint/parser": "^8.64.0",
     "ajv": "^8.17.1",
+    "domutils": "file:vendor/domutils",
     "eslint": "^10.7.0",
     "husky": "^9.1.7",
     "jest": "^30.4.2",
@@ -125,7 +126,11 @@
   "packageManager": "npm@11.20.0",
   "overrides": {
     "css-what": "^8.1.0",
+    "domutils": "$domutils",
     "glob": "^14.0.7",
-    "minimatch": "^11.0.10"
+    "minimatch": "^11.0.10",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
+    "parse5-parser-stream": "^8.1.1"
   }
 }

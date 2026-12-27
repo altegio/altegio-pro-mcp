@@ -4,6 +4,9 @@
 !package.json
 !package-lock.json
 !tsconfig.json
+!vendor/
+!vendor/domutils/
+!vendor/domutils/*
 !src/
 !src/**
 !docs/
