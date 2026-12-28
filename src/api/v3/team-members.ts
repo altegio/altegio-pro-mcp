@@ -1,5 +1,5 @@
 /** Team members of a location in API v3. */
-import { AltegioApiError, failureOf } from '../../utils/errors.js';
+import { failureOf } from '../../utils/errors.js';
 import type { ApiFailure } from '../failure.js';
 import { DELETE_NOT_FOUND } from './errors.js';
 import {
@@ -157,6 +157,8 @@ export async function updateServiceLinks(
   teamMemberId: number,
   links: ReadonlyMap<number, ServiceLinkPatch>
 ): Promise<Map<number, V3ServiceLink>> {
+  const byService = (rows: unknown[]) =>
+    new Map(rows.filter(isServiceLink).map((link) => [link.service_id, link]));
   const rows = await listUnpagedV3<unknown>(
     client,
     'updateTeamMemberServices',
@@ -169,18 +171,13 @@ export async function updateServiceLinks(
       notFound: NO_TEAM_MEMBER,
       forbidden: LINKS_FORBIDDEN,
       invalid: refusedLinks,
+    },
+    (answered) => {
+      const saved = byService(answered);
+      return [...links.keys()].every((id) => saved.has(id));
     }
   );
-  const saved = new Map(
-    rows.filter(isServiceLink).map((link) => [link.service_id, link])
-  );
-  if ([...links.keys()].some((id) => !saved.has(id))) {
-    throw new AltegioApiError(
-      'Altegio answered without the links that were sent.',
-      200
-    );
-  }
-  return saved;
+  return byService(rows);
 }
 
 /** Remove the link to a service; also succeeds when there is none. */

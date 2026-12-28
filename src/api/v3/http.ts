@@ -198,14 +198,16 @@ export async function listV3<T>(
 
 /**
  * Read a list API v3 never pages: its answer has the rows and nothing else.
- * One without them is an error, as in `listV3`.
+ * One without them is an error, as in `listV3`, and so is one `isComplete`
+ * does not accept: a write is proved by the rows it answers with.
  */
 export async function listUnpagedV3<T>(
   client: V3Transport,
   op: V3OperationId,
   call: V3Call,
   context: string,
-  hints?: V3Hints
+  hints?: V3Hints,
+  isComplete: (rows: T[]) => boolean = () => true
 ): Promise<T[]> {
   const { response, body } = await exchange(
     client,
@@ -215,7 +217,9 @@ export async function listUnpagedV3<T>(
     hints
   );
   const rows = (body as { data?: unknown } | null | undefined)?.data;
-  if (!Array.isArray(rows)) throw unusable(response, context);
+  if (!Array.isArray(rows) || !isComplete(rows as T[])) {
+    throw unusable(response, context);
+  }
   return rows as T[];
 }
 
