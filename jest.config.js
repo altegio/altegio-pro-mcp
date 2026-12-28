@@ -1,3 +1,8 @@
+// These packages ship ESM only (some of them only in the newer of two installed
+// majors). Jest runs tests as CommonJS here, so they are compiled to CJS.
+const ESM_ONLY =
+  '(@apidevtools/json-schema-ref-parser|css-what|dom[^/]*|entities|parse5[^/]*)';
+
 export default {
   preset: 'ts-jest/presets/default-esm',
   extensionsToTreatAsEsm: ['.ts'],
@@ -23,10 +28,7 @@ export default {
         },
       },
     ],
-    // @apidevtools/json-schema-ref-parser (via swagger-parser 13) and css-what 8
-    // (via cheerio) ship ESM only. Jest runs tests as CommonJS here, so compile
-    // those packages to CJS.
-    '/node_modules/(@apidevtools/json-schema-ref-parser|css-what)/.+\\.js$': [
+    [`/(node_modules/${ESM_ONLY}|vendor/domutils)/.+\\.js$`]: [
       'ts-jest',
       {
         tsconfig: {
@@ -38,9 +40,7 @@ export default {
       },
     ],
   },
-  transformIgnorePatterns: [
-    '/node_modules/(?!(@apidevtools/json-schema-ref-parser|css-what)/)',
-  ],
+  transformIgnorePatterns: [`/node_modules/(?!${ESM_ONLY}/)`],
   testEnvironment: 'node',
   testMatch: ['**/__tests__/**/*.test.ts'],
   setupFilesAfterEnv: ['<rootDir>/src/__tests__/setup.ts'],

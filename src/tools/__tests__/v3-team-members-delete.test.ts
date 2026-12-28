@@ -62,7 +62,7 @@ it('says what stays behind and what only Altegio can do', async () => {
     'Appointments, future ones too, stay assigned to them: move those first.'
   );
   expect(text).toContain(
-    'They can be restored only in Altegio, and usually not until 30 days have passed.'
+    'They can be restored only in Altegio: within 24 hours, or usually only after 30 days.'
   );
   expect(text).toContain(
     'If they have a login, Altegio may refuse until their access is revoked.'
@@ -87,6 +87,17 @@ it('asks by id when the team member cannot be read', async () => {
   expect(shown.result.structuredContent).toMatchObject({
     status: 'confirmation_required',
   });
+});
+
+it('does not name a person from an answer about someone else', async () => {
+  const shown = await ask({
+    body: { id: 6, object: 'team_member', name: 'Bob', specialization: '' },
+  });
+
+  expect(shown.text).toContain(
+    'Delete team member — team member 5 at location 1.'
+  );
+  expect(shown.text).not.toContain('Bob');
 });
 
 it('says to revoke the access first when the team member has a login', async () => {

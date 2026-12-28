@@ -1,11 +1,12 @@
 # Multi-stage build for optimal image size
-FROM node:26-alpine@sha256:c6ad9e9c1d80f6eb607c26b4b0a132ff7a2344fad1c78ea3baa2a7d4c8de6d94 AS builder
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 
 # Set working directory
 WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
+COPY vendor ./vendor
 COPY tsconfig.json ./
 
 # Install all dependencies (skip prepare scripts - no git in container)
@@ -18,7 +19,7 @@ COPY src ./src
 RUN npm run build
 
 # Production stage
-FROM node:26-alpine@sha256:c6ad9e9c1d80f6eb607c26b4b0a132ff7a2344fad1c78ea3baa2a7d4c8de6d94
+FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init
@@ -43,6 +44,7 @@ WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
+COPY vendor ./vendor
 
 # Install only production dependencies (skip prepare scripts)
 RUN npm ci --omit=dev --ignore-scripts && \

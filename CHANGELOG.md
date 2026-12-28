@@ -48,11 +48,13 @@ sent. The arguments are the same.
   Until now the tool deleted such a team member together with the access.
 - The confirmation says what Altegio does: appointments, future ones too, stay
   assigned to the deleted team member, a seat in the license is freed, and only
-  Altegio can restore them, usually not until 30 days have passed. It names the
-  specialization instead of the position.
+  Altegio can restore them: within 24 hours, or usually only after 30 days. It
+  names the specialization instead of the position.
 
 ### Fixed — refusals after the move to API v3 say what helps
 
+- An answer of API v3 about another object, or one without an id, is an error.
+  A confirmation never names a person or a service from such an answer.
 - A deletion or another confirmed change in a location or chain the consent
   covers without the permission it needs is refused before anyone is asked to
   confirm it. Until now the person confirmed and the call failed after that:

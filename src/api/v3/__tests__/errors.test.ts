@@ -10,6 +10,7 @@ import {
 } from '../../../utils/errors.js';
 import { v3Error, type V3Hints } from '../errors.js';
 import { callV3 } from '../http.js';
+import type { V3OperationId } from '../operations.js';
 
 const problem = (code: string, errors?: unknown[]) => ({
   type: `https://developer.alteg.io/en/b2b-v3/problems#${code}`,
@@ -284,6 +285,61 @@ describe('callV3', () => {
       expect(result?.message).toContain('without the data needed');
     }
   );
+
+  // The confirmation of a deletion names what was read, and a create reports
+  // the new id: neither may come from an answer about something else.
+  it.each<
+    [string, V3OperationId, Record<string, number>, Record<string, unknown>]
+  >([
+    [
+      'another object',
+      'getTeamMember',
+      { location_id: 1, team_member_id: 5 },
+      { id: 6 },
+    ],
+    [
+      'an object without an id',
+      'getTeamMember',
+      { location_id: 1, team_member_id: 5 },
+      {},
+    ],
+    ['a new object without an id', 'createPosition', { location_id: 1 }, {}],
+    [
+      'a new object with an unusable id',
+      'createPosition',
+      { location_id: 1 },
+      { id: '7' },
+    ],
+  ])('does not take %s for the answer', async (_case, op, path, fields) => {
+    const { result } = await withV3Client(
+      [{ status: 200, body: { object: 'thing', name: 'Ann', ...fields } }],
+      (client) =>
+        callV3(client, op, { path }, 'do it').then(
+          () => undefined,
+          (error: unknown) => error as AltegioApiError
+        )
+    );
+
+    expect(result?.message).toContain('without the data needed to do it');
+    expect(result?.failure).toMatchObject({
+      source: 'altegio',
+      http_status: 200,
+    });
+  });
+
+  it('asks for no id where the object has none', async () => {
+    const schedule = { object: 'team_member_schedule', days: [] };
+    const { result } = await withV3Client([{ body: schedule }], (client) =>
+      callV3(
+        client,
+        'getTeamMemberSchedule',
+        { path: { location_id: 1, team_member_id: 5 } },
+        'read the schedule'
+      )
+    );
+
+    expect(result).toEqual(schedule);
+  });
 
   it.each([
     [204, undefined, undefined],
