@@ -38,7 +38,7 @@ same sign-in as the tools below: an older user token is refused before anything
 is sent.
 
 - `duration_seconds` replaces `session_length`: 300 to 86400, in steps of 300.
-  The results carry `duration_seconds` too, as Altegio stored it.
+  The two single-service tools return it as Altegio stored it.
 - `technological_card_id` is gone from the arguments and the results: API v3
   has no Bill of Materials on a link. Set it in Altegio. A change of the
   duration leaves it as it is, so `services_update_team_member_link` no longer
@@ -46,8 +46,9 @@ is sent.
 - **An existing link is left alone** by the two tools that create links. Until
   now they replaced its duration and could detach its Bill of Materials.
   `services_link_team_member` answers with an error that names
-  `services_update_team_member_link`; `team_members_link_services` lists such
-  services in the new `already_linked`, not as failed.
+  `services_update_team_member_link`, except for a package, which has no
+  duration to change; `team_members_link_services` lists such services in the
+  new `already_linked`, not as failed.
 - `team_members_link_services` sends one request for up to 100 services instead
   of one per service. A service the location does not list fails alone; when
   Altegio refuses the request, no service is linked. `errors` has one entry per
@@ -72,11 +73,13 @@ sent. The arguments are the same.
   Until now the tool deleted such a team member together with the access.
 - The confirmation says what Altegio does: appointments, future ones too, stay
   assigned to the deleted team member, a seat in the license is freed, and only
-  Altegio can restore them, usually not until 30 days have passed. It names the
-  specialization instead of the position.
+  Altegio can restore them: within 24 hours, or usually only after 30 days. It
+  names the specialization instead of the position.
 
 ### Fixed — refusals after the move to API v3 say what helps
 
+- An answer of API v3 about another object, or one without an id, is an error.
+  A confirmation never names a person or a service from such an answer.
 - A deletion or another confirmed change in a location or chain the consent
   covers without the permission it needs is refused before anyone is asked to
   confirm it. Until now the person confirmed and the call failed after that:

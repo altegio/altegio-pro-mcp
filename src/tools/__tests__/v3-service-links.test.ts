@@ -210,6 +210,15 @@ describe('services_link_team_member', () => {
     expect(content.error).toMatchObject({ http_status: 503 });
   });
 
+  // Its links would say nothing about the service that was asked for.
+  it('writes nothing after an answer about another service', async () => {
+    const { result, sent, text } = await linkOne([{ body: service(8) }]);
+
+    expect(sent).toEqual(['GET /services/7']);
+    expect(result.isError).toBe(true);
+    expect(text).toContain('Nothing was changed');
+  });
+
   it('explains a position that fixes the services', async () => {
     const { text } = await linkOne([
       { body: service(7) },
@@ -233,7 +242,11 @@ describe('services_link_team_member', () => {
     const { result, content } = await linkOne([{ body: service(7) }, reply]);
 
     expect(result.isError).toBe(true);
-    expect(content.error).toMatchObject({ outcome: 'unknown' });
+    expect(content.error).toMatchObject({
+      source: 'altegio',
+      http_status: 200,
+      outcome: 'unknown',
+    });
     expect(content.next_step).toContain('services_list, passing service_id,');
   });
 
@@ -573,38 +586,47 @@ describe('team_members_link_services', () => {
   describe('reads no more pages than it needs', () => {
     const NEXT = `${LIST}&cursor=abc`;
 
-    it.each<[string, number[], Reply[], string[]]>([
+    it.each<[string, number[], Reply[], string[], number[]]>([
       [
         'all on the first page',
         [7],
         [list([service(7), service(8)], 'abc')],
         [LIST],
+        [7],
       ],
       [
         'one on the second page',
         [7, 12],
         [list([service(7), service(8)], 'abc'), list([service(12)], 'def')],
         [LIST, NEXT],
+        [7, 12],
       ],
       [
         'a missing id the page has passed',
         [6, 7],
         [list([service(7), service(8)], 'abc')],
         [LIST],
+        [7],
       ],
       [
         'a missing id after the end',
         [7, 99],
         [list([service(7)], 'abc'), list([service(8)])],
         [LIST, NEXT],
+        [7],
       ],
-    ])('%s', async (_case, wanted, pages, expected) => {
-      const { sent } = await linkMany(wanted, [
+    ])('%s', async (_case, wanted, pages, reads, found) => {
+      const { sent, write, content } = await linkMany(wanted, [
         ...pages,
-        saved(...wanted.map((id) => link(id))),
+        saved(...found.map((id) => link(id))),
       ]);
 
-      expect(sent.filter((request) => request !== WRITE)).toEqual(expected);
+      expect(sent).toEqual([...reads, WRITE]);
+      expect(Object.keys(write as object).map(Number)).toEqual(found);
+      expect(content).toMatchObject({
+        linked: found,
+        failed: wanted.length - found.length,
+      });
     });
   });
 

@@ -115,6 +115,25 @@ async function exchange(
 }
 
 /**
+ * Whether the answer is the object the call was about. Every object of API v3
+ * names its kind in `object`. One addressed by its id has that id, and a new
+ * one has an id; an object below another, such as a schedule, has none.
+ */
+function isAnswerTo(
+  operation: V3Operation,
+  call: V3Call,
+  body: unknown
+): boolean {
+  const { object, id } = (body ?? {}) as { object?: unknown; id?: unknown };
+  if (typeof object !== 'string') return false;
+  const target = /\{(\w+)\}$/.exec(operation.path)?.[1];
+  if (target !== undefined) return id === call.path?.[target];
+  return (
+    operation.method !== 'post' || (Number.isSafeInteger(id) && Number(id) > 0)
+  );
+}
+
+/**
  * Call one operation and return its JSON; `undefined` for an operation whose
  * success has no body. `context` completes "while trying to …".
  */
@@ -133,12 +152,7 @@ export async function callV3<T>(
     context,
     hints
   );
-  // Every object of API v3 names its kind in `object`.
-  if (
-    !operation.noContent &&
-    typeof (body as { object?: unknown } | null | undefined)?.object !==
-      'string'
-  ) {
+  if (!operation.noContent && !isAnswerTo(operation, call, body)) {
     throw unusable(response, context);
   }
   return body as T;
@@ -184,14 +198,16 @@ export async function listV3<T>(
 
 /**
  * Read a list API v3 never pages: its answer has the rows and nothing else.
- * One without them is an error, as in `listV3`.
+ * One without them is an error, as in `listV3`, and so is one `isComplete`
+ * does not accept: a write is proved by the rows it answers with.
  */
 export async function listUnpagedV3<T>(
   client: V3Transport,
   op: V3OperationId,
   call: V3Call,
   context: string,
-  hints?: V3Hints
+  hints?: V3Hints,
+  isComplete: (rows: T[]) => boolean = () => true
 ): Promise<T[]> {
   const { response, body } = await exchange(
     client,
@@ -201,7 +217,9 @@ export async function listUnpagedV3<T>(
     hints
   );
   const rows = (body as { data?: unknown } | null | undefined)?.data;
-  if (!Array.isArray(rows)) throw unusable(response, context);
+  if (!Array.isArray(rows) || !isComplete(rows as T[])) {
+    throw unusable(response, context);
+  }
   return rows as T[];
 }
 
