@@ -104,6 +104,40 @@ describe('team_members_create', () => {
     expect(text).toContain('not in the work schedule, online booking off');
   });
 
+  it('reports what Altegio stored, not what was passed', async () => {
+    const { text, content } = await create(
+      [
+        member({
+          name: 'Ann L.',
+          specialization: 'Colorist',
+          position_id: null,
+          is_schedulable: false,
+          online_booking_enabled: false,
+        }),
+      ],
+      { position_id: 15 }
+    );
+
+    expect(content).toMatchObject({
+      name: 'Ann L.',
+      specialization: 'Colorist',
+      position_id: null,
+      is_schedulable: false,
+      online_booking_enabled: false,
+    });
+    expect(text).toContain('not in the work schedule, online booking off');
+  });
+
+  it('refuses a contact phone instead of pretending to store it', async () => {
+    const { result, sent, text } = await create([], {
+      phone_number: '15550001234',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(sent).toEqual([]);
+    expect(text).toContain('phone_number');
+  });
+
   // The former tool required position_id and took null for "none".
   it('leaves out an empty position, which API v3 refuses', async () => {
     const { result, sent } = await create([member()], { position_id: null });
@@ -244,6 +278,10 @@ describe('team_members_create', () => {
   it.each([
     ['the server fails', problem(502, 'bad_gateway', 'Bad gateway')],
     ['the answer is empty', { status: 201 }],
+    [
+      'the answer has no id',
+      { status: 201, body: { object: 'team_member', name: 'Ann' } },
+    ],
   ])('may have created the team member when %s', async (_case, reply) => {
     const { result, content } = await create([reply]);
 
