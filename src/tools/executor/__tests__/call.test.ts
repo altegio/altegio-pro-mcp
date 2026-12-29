@@ -4,7 +4,7 @@ import { buildRequest, callOperation, PAYLOAD_BUDGET_CHARS } from '../call.js';
 import { getOperation } from '../catalog.js';
 import { ExecutorRefusalError } from '../../../utils/errors.js';
 import { runWithContext } from '../../../request-context.js';
-import { runOnView } from '../../serving-view.js';
+import { currentView, onServerToken, runOnView } from '../../serving-view.js';
 
 const config: AltegioConfig = {
   partnerToken: 'test-token',
@@ -668,6 +668,17 @@ describe('api_call_operation', () => {
       ).rejects.toThrow(
         /cannot be confined to the declared location scope.*`visits_get` tool/
       );
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it("names a call that works for a list of locations with the server's own token", async () => {
+      await expect(
+        scoped(() =>
+          runOnView(onServerToken(currentView(), true), () =>
+            callOperation(client, 'get_location_list', {})
+          )
+        )
+      ).rejects.toThrow('Call locations_list with location_id instead.');
       expect(global.fetch).not.toHaveBeenCalled();
     });
 

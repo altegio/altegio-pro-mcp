@@ -3,7 +3,9 @@
  * client payer cohorts): a whole-month period and a verified finance boundary.
  */
 import type { AltegioClient } from '../../providers/altegio-client.js';
+import { webReportRefused } from '../../api/http-failure.js';
 import { readUserPermissions } from '../../api/v1/user-permissions.js';
+import { readsWithServerToken } from '../../tools/serving-view.js';
 import {
   AnalyticsAccessError,
   AnalyticsInputError,
@@ -74,6 +76,8 @@ export async function assertFinanceReportAccess(
   client: AltegioClient,
   locationId: number
 ): Promise<Readonly<Record<string, unknown>>> {
+  // No right would open the report, so do not ask anybody for one.
+  if (readsWithServerToken()) throw webReportRefused();
   const rights = (await readUserPermissions(client, locationId)).finances;
   if (!rights) {
     throw new AnalyticsUnavailableError(

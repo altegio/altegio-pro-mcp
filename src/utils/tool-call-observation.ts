@@ -10,7 +10,8 @@
  *
  * It is a leaf module on purpose — no imports — so the error classes and the
  * HTTP client can depend on it without an import cycle. Nothing here is ever
- * logged as-is: the registry emits only fixed diagnostics and counts.
+ * logged as-is: the registry emits only fixed diagnostics, counts and the ids
+ * of locations read with the server's own token.
  *
  * One field travels the other way: `correlation`, the registry's own
  * value-free fields for the call (request, route, session, client), so a tool
@@ -72,6 +73,8 @@ export interface ToolCallObservation {
   acceptedWrites?: number;
   /** Writes that may have been saved although Altegio did not confirm them. */
   unknownWrites?: number;
+  /** The locations the call read with the server's own user token. */
+  serverTokenLocations?: Set<number>;
 }
 
 /** Bounds on what one call may add to its log line. */
@@ -143,6 +146,13 @@ export function noteUpstreamRequest(): void {
   const observation = storage.getStore();
   if (observation)
     observation.upstreamRequests = (observation.upstreamRequests ?? 0) + 1;
+}
+
+/** Note the location of a request that goes out with the server's own token. */
+export function noteServerTokenLocation(locationId: number): void {
+  const observation = storage.getStore();
+  if (observation)
+    (observation.serverTokenLocations ??= new Set()).add(locationId);
 }
 
 /** Capture the owning call: body callbacks can run in another async context. */

@@ -133,6 +133,28 @@ describe('Configuration Schema', () => {
     });
   });
 
+  describe('ALTEGIO_USER_TOKEN_CALLERS', () => {
+    it('names nobody when unset or blank', () => {
+      const required = { ALTEGIO_API_TOKEN: 'token' };
+      expect(EnvSchema.parse(required).ALTEGIO_USER_TOKEN_CALLERS).toEqual([]);
+      expect(
+        EnvSchema.parse({ ...required, ALTEGIO_USER_TOKEN_CALLERS: ' , ' })
+          .ALTEGIO_USER_TOKEN_CALLERS
+      ).toEqual([]);
+    });
+
+    it('reaches the loaded config as a list of names', () => {
+      const config = loadConfig({
+        ALTEGIO_API_TOKEN: 'token',
+        ALTEGIO_USER_TOKEN_CALLERS: 'agent, second-agent',
+      });
+      expect(config.env.ALTEGIO_USER_TOKEN_CALLERS).toEqual([
+        'agent',
+        'second-agent',
+      ]);
+    });
+  });
+
   describe('MCP_DEFAULT_VIEW', () => {
     it('lists the compact listing on /mcp when unset', () => {
       const result = EnvSchema.parse({ ALTEGIO_API_TOKEN: 'test-token' });

@@ -72,6 +72,7 @@ import {
 } from './scopes.js';
 import {
   callToolInstruction,
+  onServerToken,
   runOnView,
   type ServingView,
 } from './serving-view.js';
@@ -898,7 +899,9 @@ export function registerTools(
         // The Altegio agent plugin the connection belongs to, when it names one.
         plugin: logSafeToken(headers?.['x-altegio-plugin']),
       };
-      // Counts, classes and validated names only: never arguments or text.
+      // Counts, classes and validated names only: never arguments or text. A
+      // location is named only when it was read with the server's own token:
+      // such a caller has no Altegio user of its own to trace the read to.
       const fields = () => {
         const operationId =
           call.tool === 'api_call_operation' &&
@@ -928,6 +931,9 @@ export function registerTools(
           ...(observation.pageSizeCapped ? { page_size_capped: true } : {}),
           ...(observation.upstreamRetries
             ? { upstream_retries: observation.upstreamRetries }
+            : {}),
+          ...(observation.serverTokenLocations
+            ? { location_ids: [...observation.serverTokenLocations] }
             : {}),
         };
       };
@@ -973,10 +979,11 @@ export function registerTools(
       };
       const log = createLogger('tool-calls');
       try {
+        const view = client.actsWithServerToken?.()
+          ? onServerToken(replyView, client.userTokenKind() === 'oauth')
+          : replyView;
         const completed = await runObservingToolCall(observation, () =>
-          runOnView(replyView, async () =>
-            withNextStep(await execute(), call.tool)
-          )
+          runOnView(view, async () => withNextStep(await execute(), call.tool))
         );
         // A gate stop other than a plain token request is an error even when
         // its result is a token: the prompt failed, and the call reports it.

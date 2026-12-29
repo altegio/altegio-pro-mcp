@@ -12,6 +12,51 @@ export function isV3Tool(name: string): boolean {
   return Object.hasOwn(apiMapping, name) && apiMapping[name]?.spec === 'v3';
 }
 
+/**
+ * The documented read of an older API closest to a reading tool of v3, for a
+ * connection whose token v3 does not take: `api_call_operation` runs it with
+ * these params. Not always the operation the catalog lists under the tool: it
+ * has to name the location in its path, and the executor has to be able to send
+ * it. The params keep the meaning of the tool: without them the older read
+ * lists the dismissed too, has no prices or is refused. `lacks` is what the
+ * tool returns and this read does not, with the read that has it.
+ */
+export const V3_OLDER_READS: Readonly<
+  Record<string, readonly [operationId: string, params: string, lacks?: string]>
+> = {
+  clients_lookup: [
+    'deprecated_get_client_list',
+    'location_id and one of fullname, phone, email',
+    'fullname finds a first name, not a surname.',
+  ],
+  locations_list: ['get_location', 'location_id'],
+  positions_list: ['list_positions', 'location_id'],
+  resources_list: [
+    'get_resource_list',
+    'location_id',
+    'It has ids and titles only, not the single units.',
+  ],
+  schedules_get: [
+    'get_team_member_schedule_list',
+    'location_id, team_member_id, date_from and date_to',
+  ],
+  service_categories_list: [
+    'list_service_categories',
+    'location_id',
+    'It has ids and titles only, in display order.',
+  ],
+  services_list: [
+    'list_services',
+    'location_id and is_multi=0, which adds prices (is_multi=1 for group events); category_id reads a part of a long list',
+    'It has no duration, online booking or team members: operation_id="get_service" with location_id, service_id and category_id has them for one service; active=1 means online booking.',
+  ],
+  team_members_list: [
+    'list_team_members',
+    'location_id and fired=0, which leaves out the dismissed',
+    'It does not say who takes online bookings or is in the work schedule: operation_id="get_team_member" with location_id and team_member_id says the first for one team member, dismissed too.',
+  ],
+};
+
 /** A tool that stays on an older API although v3 has its operation. */
 export interface V3Exception {
   tool: string;
