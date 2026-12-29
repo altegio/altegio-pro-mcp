@@ -67,6 +67,8 @@ export interface ToolCallObservation {
   rateLimited?: boolean;
   /** The first page was served at the tool's page size ceiling, below the size asked. */
   pageSizeCapped?: boolean;
+  /** Former argument names the call used, as the tool definition spells them. */
+  renamedArguments?: readonly string[];
   /** Upstream requests sent again after a failed attempt. */
   upstreamRetries?: number;
   /** Writes Altegio accepted: a 2xx that does not say `success: false`. */
@@ -131,6 +133,12 @@ export function noteUpstreamResponse(status: number, terminal = true): void {
 export function notePageSizeCapped(): void {
   const observation = storage.getStore();
   if (observation) observation.pageSizeCapped = true;
+}
+
+/** Note the former argument names a call used: our own names, no values. */
+export function noteRenamedArguments(names: readonly string[]): void {
+  const observation = storage.getStore();
+  if (observation) observation.renamedArguments = names;
 }
 
 /** Note that an upstream request is sent again after a failed attempt. */

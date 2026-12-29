@@ -361,6 +361,31 @@ describe('sessionless tool calls, end to end', () => {
     ).toHaveLength(0);
   });
 
+  it('logs that a former argument name was used, never its value', async () => {
+    const { result, fields } = await callOnce(
+      '/mcp',
+      'services_link_team_member',
+      {
+        location_id: LOCATION,
+        service_id: 7,
+        team_member_id: 5,
+        session_length: 98765,
+      }
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain('session_length: ');
+    expect(fields).toMatchObject({
+      tool: 'services_link_team_member',
+      error_class: 'validation',
+      renamed_arguments: ['session_length'],
+    });
+    expect(fields.validation_issues).toContainEqual({
+      code: 'not_multiple_of',
+      path: 'session_length',
+    });
+    expect(JSON.stringify(fields.validation_issues)).not.toContain('98765');
+  });
+
   it('serves an oversized first page at the maximum, says so and logs it without the size', async () => {
     jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);

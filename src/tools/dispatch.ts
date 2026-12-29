@@ -28,7 +28,12 @@ import { DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT } from './dispatch-limits.js';
 import { queryTerms, tokenize, weightedTermScore } from './executor/search.js';
 import { allToolEntries, type ToolEntry } from './inventory.js';
 import { legacyAliasTargets } from './legacy-aliases.js';
-import { currentView, listedOn, listedOnView } from './serving-view.js';
+import {
+  currentView,
+  listedOn,
+  listedOnView,
+  REFRESH_TOOL_LIST,
+} from './serving-view.js';
 import type { ToolResult } from './tool-result.js';
 
 /** A dispatcher that runs a tool: one per risk tier. */
@@ -313,10 +318,6 @@ export function searchTools(
  * it — so a tool released since is served here and still missing there, and a
  * model that is not told so reports the capability as missing.
  */
-const REFRESH_TOOL_LIST =
-  'ask the user to refresh this app’s tools (ChatGPT and Codex: Settings → Apps → this app → ' +
-  'Refresh, or remove and add it again), then start a new chat.';
-
 export const STALE_TOOL_LIST =
   'your app holds a tool list from an older release of this server, which does serve it: ' +
   REFRESH_TOOL_LIST;
