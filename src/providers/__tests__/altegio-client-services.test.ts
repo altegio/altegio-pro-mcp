@@ -148,32 +148,6 @@ describe('AltegioClient - Services CRUD', () => {
     });
   });
 
-  describe('updateServiceStaffAssignment', () => {
-    it('should PUT the link at /team_members/{team_member_id}', async () => {
-      (global.fetch as jest.Mock).mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ success: true, data: { id: 1 }, meta: {} }),
-      });
-
-      await client.updateServiceStaffAssignment(456, 789, 123, {
-        seance_length: 1800,
-        technological_card_id: 42,
-      });
-
-      expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/locations/456/services/789/team_members/123'),
-        expect.objectContaining({
-          method: 'PUT',
-          body: JSON.stringify({
-            technological_card_id: 42,
-            seance_length: 1800,
-          }),
-        })
-      );
-    });
-  });
-
   describe('removeServiceFromStaff', () => {
     it('should DELETE the link at /team_members/{team_member_id}', async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({

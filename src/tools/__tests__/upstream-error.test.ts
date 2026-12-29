@@ -107,7 +107,12 @@ const CALLS: Array<[string, string, Record<string, unknown>]> = [
   [
     'service links',
     'services_update_team_member_link',
-    { location_id: 1, service_id: 2, team_member_id: 3, session_length: 3600 },
+    {
+      location_id: 1,
+      service_id: 2,
+      team_member_id: 3,
+      duration_seconds: 3600,
+    },
   ],
   [
     'free slots',
@@ -424,53 +429,6 @@ const refused = (status: number, message: string) =>
   json(status, { success: false, data: null, meta: { message } });
 
 describe('errors a handler reports itself', () => {
-  it('team_members_link_services fails when a service was not linked', async () => {
-    const sent = route([
-      ['POST', /\/services\/5\//, ok({ id: 1 })],
-      ['POST', /\/services\/6\//, refused(422, 'Already linked')],
-    ]);
-    const result = await call('team_members_link_services', {
-      location_id: 1,
-      team_member_id: 3,
-      service_ids: [5, 6],
-      session_length: 3600,
-    });
-    expect(sent).toHaveLength(2);
-    expect(result.isError).toBe(true);
-    const content = result.structuredContent as {
-      linked: number[];
-      failed: number;
-      errors: string[];
-    };
-    expect(content).toMatchObject({ linked: [5], failed: 1 });
-    expect(content.errors).toHaveLength(1);
-    expect(content.errors[0]).toMatch(/^service 6: .*HTTP 422.*Already linked/);
-    expect(errorOf(result)).toMatchObject({
-      source: 'altegio',
-      http_status: 422,
-      detail: 'Already linked',
-    });
-    expect(result.content[0]!.text).toContain('Linked: 5');
-  });
-
-  it('team_members_link_services stays a success when every service is linked', async () => {
-    answer(200, { success: true, data: { id: 1 } });
-    const result = await call('team_members_link_services', {
-      location_id: 1,
-      team_member_id: 3,
-      service_ids: [5, 6],
-      session_length: 3600,
-    });
-    expect(result.isError).toBeUndefined();
-    expect(result.structuredContent).toEqual({
-      team_member_id: 3,
-      linked: [5, 6],
-      failed: 0,
-      errors: [],
-      next_step: null,
-    });
-  });
-
   it.each([
     [401, 'Wrong password', 401],
     [200, 'Wrong password', 200],

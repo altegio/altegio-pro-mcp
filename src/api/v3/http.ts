@@ -198,22 +198,28 @@ export async function listV3<T>(
 
 /**
  * Read a list API v3 never pages: its answer has the rows and nothing else.
- * One without them is an error, as in `listV3`.
+ * One without them is an error, as in `listV3`, and so is one `isComplete`
+ * does not accept: a write is proved by the rows it answers with.
  */
 export async function listUnpagedV3<T>(
   client: V3Transport,
   op: V3OperationId,
   call: V3Call,
-  context: string
+  context: string,
+  hints?: V3Hints,
+  isComplete: (rows: T[]) => boolean = () => true
 ): Promise<T[]> {
   const { response, body } = await exchange(
     client,
     V3_OPERATIONS[op],
     call,
-    context
+    context,
+    hints
   );
   const rows = (body as { data?: unknown } | null | undefined)?.data;
-  if (!Array.isArray(rows)) throw unusable(response, context);
+  if (!Array.isArray(rows) || !isComplete(rows as T[])) {
+    throw unusable(response, context);
+  }
   return rows as T[];
 }
 
@@ -222,14 +228,15 @@ const FULL_WALK_MAX_PAGES = 50;
 
 /**
  * Read a whole list, for a check that has to see every row (a category with
- * the same name). A list too long to read in full refuses the call: "not
- * found" after a part of it would be a guess.
+ * the same name), or up to the first page `isLast` accepts. A list too long
+ * to read refuses the call: "not found" after a part of it would be a guess.
  */
 export async function listAllV3<T>(
   client: V3Transport,
   op: V3OperationId,
   call: V3Call,
-  context: string
+  context: string,
+  isLast: (page: T[]) => boolean = () => false
 ): Promise<T[]> {
   const rows: T[] = [];
   let cursor: string | undefined;
@@ -241,7 +248,7 @@ export async function listAllV3<T>(
       context
     );
     rows.push(...data);
-    if (next_cursor === null) return rows;
+    if (next_cursor === null || isLast(data)) return rows;
     cursor = next_cursor;
   }
   throw new ToolInputError(

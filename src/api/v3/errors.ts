@@ -26,6 +26,8 @@ export interface V3Hints {
   forbidden?: string;
   /** For `missing_scope`, by the scope: when a new consent cannot grant it. */
   missingScope?: Readonly<Record<string, string>>;
+  /** For a 400 or 422 the arguments cannot fix; undefined for any other. */
+  invalid?: (failure: ApiFailure) => string | undefined;
 }
 
 /** `notFound` of a deletion: v3 answers 404 to a repeat too. */
@@ -125,10 +127,15 @@ export function v3Error(
       failure
     );
   }
-  const message = failureText(guidanceFor(failure, response, call), failure);
+  const invalid = status === 400 || status === 422;
+  const hint = invalid ? call.hints?.invalid?.(failure) : undefined;
+  const message = failureText(
+    hint ?? guidanceFor(failure, response, call),
+    failure
+  );
   return withFailure(
-    status === 400 || status === 422
-      ? new ToolInputError(message)
+    invalid
+      ? new ToolInputError(message, hint === undefined)
       : failure.code === 'subscription_inactive'
         ? new KnownCauseError(message, status)
         : new AltegioApiError(message, status),
