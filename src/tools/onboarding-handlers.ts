@@ -322,11 +322,11 @@ function statusView(state: OnboardingState) {
 }
 
 const LocationIdSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
 });
 
 const StaffBatchArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   team_members: z.union([StaffBatchSchema, z.string()]),
   // The owner's one answer for every row that carries none of its own.
   has_paid_seat: z.boolean().optional(),
@@ -334,32 +334,32 @@ const StaffBatchArgsSchema = z.object({
 });
 
 const ServiceBatchArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   services: z.union([ServiceBatchSchema, z.string()]),
 });
 
 const CategoryArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   categories: CategoryBatchSchema,
 });
 
 const PositionBatchArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   positions: z.union([PositionBatchSchema, z.string()]),
 });
 
 const ScheduleBatchArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   schedules: ScheduleBatchSchema,
 });
 
 const ClientImportArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   clients_csv: z.string(),
 });
 
 const TestBookingsArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   count: z.number().min(1).max(10).default(5),
 });
 
@@ -369,7 +369,7 @@ const PreviewArgsSchema = z.object({
 });
 
 const RollbackArgsSchema = z.object({
-  location_id: z.number(),
+  location_id: z.number().int().positive(),
   phase_name: z.string(),
 });
 
