@@ -89,6 +89,13 @@ export function createServer(options: CreateServerOptions = {}): MCPServer {
   server.version = config.server.version;
   server.facet = facet;
 
+  const hosted =
+    options.http === true &&
+    httpMode(
+      config.env,
+      parseProxyKeys(process.env.MCP_PROXY_BACKEND_KEY).length > 0
+    ) === 'hosted';
+
   // Create Altegio client with validated config
   const altegioClient = new AltegioClient(
     {
@@ -104,14 +111,12 @@ export function createServer(options: CreateServerOptions = {}): MCPServer {
     config.env.CREDENTIALS_DIR,
     {
       rateGate: options.rateGate,
+      // In local mode nothing proves the name of a caller.
+      userTokenCallers: hosted ? config.env.ALTEGIO_USER_TOKEN_CALLERS : [],
       requireDelegatedIdentity:
         config.env.REQUIRE_DELEGATED_IDENTITY ||
         (options.http === true &&
-          (!config.env.MCP_HTTP_ALLOW_SHARED_CREDENTIALS ||
-            httpMode(
-              config.env,
-              parseProxyKeys(process.env.MCP_PROXY_BACKEND_KEY).length > 0
-            ) === 'hosted')),
+          (!config.env.MCP_HTTP_ALLOW_SHARED_CREDENTIALS || hosted)),
     }
   );
 

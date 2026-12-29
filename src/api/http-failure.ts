@@ -19,7 +19,12 @@ import {
   LegacySignInError,
 } from '../utils/errors.js';
 import { failureFromBody, failureText } from './failure.js';
-import { servesPasswordLogin } from '../tools/serving-view.js';
+import {
+  callToolInstruction,
+  readsWithServerToken,
+  servesPasswordLogin,
+} from '../tools/serving-view.js';
+import { V3_OLDER_READS } from '../tools/v3-tools.js';
 
 export { apiMessage, backendMessage } from './failure.js';
 
@@ -42,11 +47,31 @@ export function notSignedIn(action?: string): AuthenticationError {
 }
 
 /**
+ * Why a report of the ERP web part is not read with the server's own user
+ * token: these pages do not go through `AltegioClient.send`, which holds its
+ * limits.
+ */
+export function webReportRefused(): AltegioApiError {
+  return new AltegioApiError(
+    "This report comes from the Altegio web pages, which are not read with the server's own Altegio user. Use another tool for this data.",
+    403
+  );
+}
+
+/**
  * Why `subject` (a tool) refuses the old sign-in: API v3 takes an Altegio
  * OAuth token only. Password login gives the old one, so where it is served
  * the way out is another connection.
  */
 export function legacySignInText(subject: string): string {
+  if (readsWithServerToken()) {
+    return (
+      `${subject} works through Altegio API v3, which does not take the token this connection reads with. Nothing was sent to Altegio. ` +
+      (V3_OLDER_READS[subject]
+        ? callToolInstruction(subject, '')
+        : 'This connection only reads, and only through the older API.')
+    );
+  }
   return (
     `${subject} works through Altegio API v3, and this connection uses the old Altegio sign-in. Nothing was sent to Altegio. ` +
     (servesPasswordLogin()

@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { defineTool } from '../factory.js';
+import { readsWithServerToken } from '../serving-view.js';
 import { sanitizeUntrustedDeep } from '../tool-result.js';
 import { probe } from '../../api/v1/probe.js';
 import { readUserPermissions } from '../../api/v1/user-permissions.js';
@@ -114,16 +115,17 @@ export const diagnoseLocationAccessTool = defineTool({
     const declared =
       application.status === 'ok' ? asRecords(application.data) : [];
 
+    const serverToken = readsWithServerToken();
     const diagnosis =
       location.status === 'forbidden'
         ? 'This partner-and-user credential pair cannot read the location. The API does not identify whether the user, application or partner grant caused this 403.'
         : location.status === 'not_found'
-          ? 'The location was not found for this credential pair. Verify location_id with locations_list.'
+          ? `The location was not found for this credential pair. Verify location_id${serverToken ? '' : ' with locations_list'}.`
           : location.status === 'unavailable'
             ? 'The location could not be read right now; retry before drawing conclusions about access.'
             : permissions.status === 'ok'
               ? 'Compare the checked effective user rights with the failing operation. An application or partner-token restriction may still cause 403.'
-              : 'The API cannot establish the missing right from this credential; ask a location owner to inspect access.';
+              : `The API cannot establish the missing right from this credential; ${serverToken ? 'only the operator of this server can' : 'ask a location owner to'} inspect access.`;
 
     const result = {
       location_id: input.location_id,
