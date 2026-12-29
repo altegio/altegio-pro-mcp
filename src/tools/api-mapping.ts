@@ -382,12 +382,7 @@ export const apiMapping: Record<string, ApiMapping> = {
       'user_id',
     ],
   },
-  team_members_delete: {
-    path: '/locations/{location_id}/team_members/{team_member_id}',
-    method: 'delete',
-    operationId: 'delete_team_member',
-    pathParams: ['location_id', 'team_member_id'],
-  },
+  team_members_delete: v3Mapping('deleteTeamMember'),
 
   // ==========================================
   // Services
@@ -1022,6 +1017,7 @@ export const multiApiMapping: Record<string, ApiMapping[]> = {
   locations_list: [v3Mapping('getLocation')],
   positions_delete: [v3Mapping('getPosition')],
   schedules_delete: [v3Mapping('getTeamMember')],
+  team_members_delete: [v3Mapping('getTeamMember')],
   service_categories_create: [ALL_SERVICE_CATEGORIES],
   service_categories_update: [ALL_SERVICE_CATEGORIES],
   service_categories_delete: [ALL_SERVICE_CATEGORIES],

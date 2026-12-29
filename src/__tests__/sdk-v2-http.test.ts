@@ -256,8 +256,8 @@ it('keeps scope refusal before confirmation and enforces the readonly view', asy
         })
       );
       const result = client.callTool({
-        name: 'team_members_delete',
-        arguments: { location_id: 101, team_member_id: 7 },
+        name: 'appointments_delete',
+        arguments: { location_id: 101, appointment_id: 7 },
       });
       if (path.endsWith('readonly'))
         await expect(result).rejects.toThrow(/read operations only/i);
@@ -287,16 +287,16 @@ it('uses confirmation tokens across independent modern requests', async () => {
         fetch: signedFetch(),
       })
     );
-    const args = { location_id: 101, team_member_id: 7 };
+    const args = { location_id: 101, appointment_id: 7 };
     const gate = await client.callTool({
-      name: 'team_members_delete',
+      name: 'appointments_delete',
       arguments: args,
     });
     const content = gate.structuredContent as Record<string, unknown>;
     expect(content.status).toBe('confirmation_required');
     expect(mutations).toEqual([]);
     const confirmed = await client.callTool({
-      name: 'team_members_delete',
+      name: 'appointments_delete',
       arguments: { ...args, confirmation_token: content.confirmation_token },
     });
     expect(confirmed.isError).not.toBe(true);

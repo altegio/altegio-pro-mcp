@@ -6,6 +6,21 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — `team_members_delete` works through API v3 (breaking)
+
+`team_members_delete` calls API v3 and nothing else, so it needs the same
+sign-in as the tools below: an older user token is refused before anything is
+sent. The arguments are the same.
+
+- **A team member with a login** may be refused. When the deletion would take a
+  user's access to the location away, Altegio asks for a permission this server
+  does not request, and the answer says to revoke the access in Altegio first.
+  Until now the tool deleted such a team member together with the access.
+- The confirmation says what Altegio does: appointments, future ones too, stay
+  assigned to the deleted team member, a seat in the license is freed, and only
+  Altegio can restore them: within 24 hours, or usually only after 30 days. It
+  names the specialization instead of the position.
+
 ### Added — a named machine caller can read with the server's own user token
 
 - `ALTEGIO_USER_TOKEN_CALLERS` lists the machine callers, by the name the proxy
@@ -34,6 +49,8 @@ is declared stable.
 
 ### Fixed — refusals after the move to API v3 say what helps
 
+- An answer of API v3 about another object, or one without an id, is an error.
+  A confirmation never names a person or a service from such an answer.
 - A deletion or another confirmed change in a location or chain the consent
   covers without the permission it needs is refused before anyone is asked to
   confirm it. Until now the person confirmed and the call failed after that:

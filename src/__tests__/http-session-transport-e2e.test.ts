@@ -165,8 +165,8 @@ describe('Streamable HTTP session transport, end to end', () => {
         id: 7,
         method: 'tools/call',
         params: {
-          name: 'team_members_delete',
-          arguments: { location_id: 4564, team_member_id: 123 },
+          name: 'appointments_delete',
+          arguments: { location_id: 4564, appointment_id: 123 },
         },
       },
       sessionId
@@ -192,7 +192,9 @@ describe('Streamable HTTP session transport, end to end', () => {
 
     expect(seen).toEqual(['prompt']);
     expect(result?.result?.isError).not.toBe(true);
-    expect(JSON.stringify(result?.result)).toContain('Deleted team member');
+    expect(JSON.stringify(result?.result)).toContain(
+      'Successfully deleted appointment'
+    );
     expect(upstream).toContainEqual(
       expect.stringMatching(/^DELETE https:\/\/api\.alteg\.io\/.*123/)
     );

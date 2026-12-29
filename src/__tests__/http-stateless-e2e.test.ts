@@ -22,7 +22,7 @@ import { createApp } from '../http-server.js';
 import { createLogger } from '../utils/logger.js';
 
 const LOCATION = 4564;
-const MEMBER = 123;
+const APPOINTMENT = 123;
 
 describe('sessionless tool calls, end to end', () => {
   const nativeFetch = global.fetch;
@@ -60,13 +60,13 @@ describe('sessionless tool calls, end to end', () => {
         return nativeFetch(input, init);
       }
       if (init?.method === 'DELETE') {
-        deletes.push(url);
+        deletes.push(new URL(url).href);
         return Response.json({ success: true, data: null });
       }
-      if (url.includes(`/locations/${LOCATION}/team_members`)) {
+      if (url.includes(`/locations/${LOCATION}/appointments`)) {
         return Response.json({
           success: true,
-          data: [{ id: MEMBER, name: 'Ivan Petrov' }],
+          data: { id: APPOINTMENT, client: { name: 'Ivan Petrov' } },
         });
       }
       return Response.json(
@@ -94,10 +94,10 @@ describe('sessionless tool calls, end to end', () => {
             jsonrpc: '2.0',
             id,
             method: 'tools/call',
-            params: { name: 'team_members_delete', arguments: args },
+            params: { name: 'appointments_delete', arguments: args },
           }),
         });
-      const args = { location_id: LOCATION, team_member_id: MEMBER };
+      const args = { location_id: LOCATION, appointment_id: APPOINTMENT };
 
       const first = await rpcResult(await call(args, 1));
       // Wherever the gate puts it (text or structured), the token is quoted.
@@ -112,14 +112,14 @@ describe('sessionless tool calls, end to end', () => {
       );
       expect(second.isError).toBeFalsy();
       expect(deletes).toEqual([
-        `https://api.alteg.io/api/v1/locations/${LOCATION}/team_members/${MEMBER}`,
+        `https://api.alteg.io/api/v2/locations/${LOCATION}/appointments/${APPOINTMENT}`,
       ]);
 
       const logged = toolLog.mock.calls.map(
         ([fields]) => fields as unknown as Record<string, unknown>
       );
       expect(logged[0]).toMatchObject({
-        tool: 'team_members_delete',
+        tool: 'appointments_delete',
         outcome: 'confirmation_required',
         error_class: 'confirmation_required',
         transport: 'stateless',
@@ -129,7 +129,7 @@ describe('sessionless tool calls, end to end', () => {
       });
       expect(logged[0]).not.toHaveProperty('session');
       expect(logged[1]).toMatchObject({
-        tool: 'team_members_delete',
+        tool: 'appointments_delete',
         outcome: 'success',
         transport: 'stateless',
       });
