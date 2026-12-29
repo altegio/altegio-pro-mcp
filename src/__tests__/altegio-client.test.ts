@@ -1133,6 +1133,264 @@ describe('AltegioClient', () => {
     });
   });
 
+  // A deployment can name machine callers that act with the server's own user
+  // token (`ALTEGIO_USER_TOKEN_CALLERS`). That token may open every location its
+  // user can open, so each rule here is about what never reaches Altegio.
+  describe('machine callers acting with the server token', () => {
+    const agent: RequestIdentity = { kind: 'machine', machineName: 'agent' };
+    const named = { identity: agent, companyIds: new Set([4564]) };
+    const fetchMock = () => fetch as jest.MockedFunction<typeof fetch>;
+    let server: AltegioClient;
+
+    beforeEach(() => {
+      server = new AltegioClient(
+        { ...mockConfig, userToken: 'server-user-token' },
+        testDir,
+        { requireDelegatedIdentity: true, userTokenCallers: ['agent'] }
+      );
+      fetchMock().mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ success: true, data: [] }), {
+            headers: { 'content-type': 'application/json' },
+          })
+      );
+    });
+
+    afterEach(() => {
+      fetchMock().mockReset();
+    });
+
+    it('reads a location the request names with the server token', async () => {
+      await runWithContext(named, () => server.getStaff(4564));
+      expect(fetch).toHaveBeenLastCalledWith(
+        'https://api.alteg.io/api/v1/locations/4564/team_members',
+        expect.objectContaining({
+          headers: {
+            Accept: 'application/vnd.api.v2+json',
+            Authorization: 'Bearer test-partner-token, User server-user-token',
+          },
+        })
+      );
+    });
+
+    it.each<[string, RequestIdentity | null]>([
+      ['another machine', { kind: 'machine', machineName: 'other' }],
+      ['a machine named like it', { kind: 'machine', machineName: 'agent-2' }],
+      ['a machine without a name', { kind: 'machine' }],
+      [
+        'a person who signed in under the name of the machine',
+        { kind: 'user', email: 'agent', sub: 'agent', clientId: 'agent' },
+      ],
+      [
+        'a person whose request also names the machine',
+        { kind: 'user', email: 'a@b.c', machineName: 'agent' },
+      ],
+      ['an anonymous request', null],
+    ])('gives the server token to nobody else: %s', async (_who, identity) => {
+      await expect(
+        runWithContext({ ...named, identity }, () => server.getStaff(4564))
+      ).rejects.toThrow(AuthenticationError);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('gives it to nobody outside a request', async () => {
+      await expect(server.getStaff(4564)).rejects.toThrow(AuthenticationError);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('gives it to nobody when the deployment names no caller', async () => {
+      const unnamed = new AltegioClient(
+        { ...mockConfig, userToken: 'server-user-token' },
+        testDir,
+        { requireDelegatedIdentity: true }
+      );
+      await expect(
+        runWithContext(named, () => unnamed.getStaff(4564))
+      ).rejects.toThrow(AuthenticationError);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('lets a token sent with the request win, with its own rights', async () => {
+      await runWithContext({ identity: agent, userToken: 'own-token' }, () =>
+        server.apiRequest('/locations/4564/services', { method: 'POST' })
+      );
+      expect(fetchMock().mock.calls[0]?.[1]?.headers).toMatchObject({
+        Authorization: 'Bearer test-partner-token, User own-token',
+      });
+    });
+
+    it('signs with the partner token of the server, not of the request', async () => {
+      const partnerToken = 'caller-partner-token';
+      await runWithContext({ ...named, partnerToken }, () =>
+        server.getStaff(4564)
+      );
+      expect(fetchMock().mock.calls[0]?.[1]?.headers).toMatchObject({
+        Authorization: 'Bearer test-partner-token, User server-user-token',
+      });
+    });
+
+    it('counts all requests with the server token in one window', async () => {
+      await runWithContext(named, () => server.getStaff(4564));
+      // Another session of the caller has a client and a window of its own.
+      const rateGate = { admit: jest.fn(async () => {}) };
+      const session = new AltegioClient(
+        { ...mockConfig, userToken: 'server-user-token' },
+        testDir,
+        {
+          rateGate,
+          requireDelegatedIdentity: true,
+          userTokenCallers: ['agent'],
+        }
+      );
+      await runWithContext(named, () => session.getStaff(4564));
+      expect(rateGate.admit).not.toHaveBeenCalled();
+      await runWithContext({ ...named, userToken: 'own-token' }, () =>
+        session.getStaff(4564)
+      );
+      expect(rateGate.admit).toHaveBeenCalledTimes(1);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it.each<[string, ReadonlySet<number> | undefined]>([
+      ['none', undefined],
+      ['no valid one', new Set<number>()],
+    ])(
+      'sends nothing for a request that names its locations: %s',
+      async (_case, companyIds) => {
+        await expect(
+          runWithContext({ identity: agent, companyIds }, () =>
+            server.getCurrentUser()
+          )
+        ).rejects.toThrow(/X-Altegio-Company-Id/);
+        expect(fetch).not.toHaveBeenCalled();
+      }
+    );
+
+    it('sends nothing for a location the request did not name', async () => {
+      await expect(
+        runWithContext(named, () => server.getStaff(999))
+      ).rejects.toThrow(/not in scope/);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    // Altegio would answer each of these with the rights of the server's user.
+    it.each<[string, string, number | null | undefined]>([
+      ['the profile of the user', '/user/data', null],
+      ['a list of locations', '/locations', undefined],
+      ['a list of chains', '/chains', undefined],
+      ['an address without the location', '/documents/77', 4564],
+      ['a document with the number of the location', '/documents/4564', 4564],
+      ['a way out of the location', '/locations/4564/a/../../999', 4564],
+      [
+        'an encoded way out of the location',
+        '/timetable/dates/4564/..%2F..%2F999',
+        undefined,
+      ],
+      [
+        'an encoded backslash',
+        '/timetable/dates/4564/..%5C..%5C999',
+        undefined,
+      ],
+      [
+        'a second location by its public name',
+        '/locations/4564/services?location_id=999',
+        undefined,
+      ],
+      [
+        'a second location',
+        '/locations/4564/booking_forms?company_id=999',
+        undefined,
+      ],
+      [
+        'a second location in a filter',
+        '/locations/4564/services?filter%5Bsalon_ids%5D%5B%5D=999',
+        undefined,
+      ],
+      [
+        'a second location in another spelling',
+        '/locations/4564/services?Location.ID=999',
+        undefined,
+      ],
+      [
+        'a list of locations in the query',
+        '/locations/4564/services?companies%5B%5D=999',
+        undefined,
+      ],
+      [
+        'a second location inside a value',
+        '/locations/4564/services?filter=%7B%22company_id%22%3A999%7D',
+        undefined,
+      ],
+      [
+        'a chain next to the location',
+        '/locations/4564/services?chain_id=4564',
+        undefined,
+      ],
+      [
+        'a chain under the name of the older API',
+        '/locations/4564/services?group_id=777',
+        undefined,
+      ],
+      [
+        'the same chain in another spelling',
+        '/locations/4564/services?group.id=777',
+        undefined,
+      ],
+    ])(
+      'sends nothing that is not one named location: %s',
+      async (_case, path, scopedCompany) => {
+        await expect(
+          runWithContext(named, () =>
+            server.apiRequest(path, {}, scopedCompany)
+          )
+        ).rejects.toThrow(AltegioApiError);
+        expect(fetch).not.toHaveBeenCalled();
+      }
+    );
+
+    it('sends a query that only looks like one', async () => {
+      await runWithContext(named, () =>
+        server.apiRequest(
+          '/locations/4564/services?include=company_links&show_groups=1&term=group+identity'
+        )
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'post'])(
+      'only reads: %s is not sent',
+      async (method) => {
+        await expect(
+          runWithContext(named, () =>
+            server.apiRequest('/locations/4564/services', { method })
+          )
+        ).rejects.toThrow(/only reads/);
+        expect(fetch).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(['server-user-token', `ag_at_${'a'.repeat(48)}`])(
+      'opens no Altegio web page with the server token %s',
+      async (userToken) => {
+        const client = new AltegioClient(
+          { ...mockConfig, userToken },
+          testDir,
+          { requireDelegatedIdentity: true, userTokenCallers: ['agent'] }
+        );
+        // Without a declared location nothing else would stop the report.
+        await expect(
+          runWithContext({ identity: agent }, () =>
+            client.requestLegacyWebReport({ locationId: 4564, path: '/report' })
+          )
+        ).rejects.toThrow(/web pages/);
+        await expect(
+          runWithContext(named, () => client.getCurrentUserLanguageFromWeb())
+        ).rejects.toThrow(/web pages/);
+        expect(fetch).not.toHaveBeenCalled();
+      }
+    );
+  });
+
   // Two-fork, per-request authentication:
   //  - UC1 (human via a generic agent): no X-Altegio-* headers → the server's
   //    own partner token signs upstream calls.
@@ -1306,6 +1564,111 @@ describe('AltegioClient', () => {
           )
         ).rejects.toThrow(/company 720441 is not in scope/);
         expect(fetch).not.toHaveBeenCalled();
+      });
+
+      // `fetch` resolves dots, and a server on the way may decode a slash.
+      it.each([
+        '/timetable/dates/4564/..',
+        '/timetable/dates/4564/../../locations/999',
+        '/timetable/dates/4564/./x',
+        '/timetable/dates/4564/%2E%2e/x',
+        '/timetable/dates/4564/..%2F..%2f999',
+        '/timetable/dates/4564/..%5C999',
+        '/timetable/dates/4564/..\\999',
+        '/../v2/locations/4564/../999/events',
+        '/../v3/locations/999',
+      ])('sends no path that could lead elsewhere: %s', async (path) => {
+        await expect(client.apiRequest(path)).rejects.toMatchObject({
+          statusCode: 400,
+        });
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        '/locations/4564/services?company_id=999',
+        '/locations/4564/services?location_ids=4564,999',
+        '/locations/4564/services?salon_id=4564&salon_id=999',
+        '/locations/4564/services?filter%5Bcompany_ids%5D%5B%5D=999',
+        '/locations/4564/services?salon_id=all',
+        '/locations/4564/services?location_id=0x11d4',
+        '/locations/4564/services?companyId=999',
+        '/locations/4564/services?LOCATION_ID=999',
+        '/locations/4564/services?location.id=999',
+        '/locations/4564/services?salon%20id=999',
+        '/locations/4564/services?companies%5B%5D=999',
+        '/locations/4564/services?locations%5B%5D=999',
+        '/locations/4564/services?salons=999',
+        '/locations/4564/services?chain_id=4564',
+        '/locations/4564/services?business_group_id=7',
+        '/locations/4564/services?Chain_Ids=7',
+        '/locations/4564/services?group.id=7',
+        '/locations/4564/services?chain=7',
+        '/locations/4564/services?chains=7',
+      ])(
+        'sends nothing whose query leaves the declared set: %s',
+        async (path) => {
+          await expect(
+            runWithContext(
+              {
+                identity: null,
+                userToken: 'shared-token',
+                companyIds: new Set([4564, 720441]),
+              },
+              () => client.apiRequest(path, {}, 4564)
+            )
+          ).rejects.toMatchObject({ statusCode: 403 });
+          expect(fetch).not.toHaveBeenCalled();
+        }
+      );
+
+      // Every name Altegio takes for a location or a chain, in one request
+      // parameter each. It copies one name of a row to the others.
+      it.each([
+        ...['location_id', 'company_id', 'salon_id'],
+        ...['locationId', 'companyId', 'salonId'],
+        ...['location_ids', 'salon_ids', 'salons_ids', 'company_ids'],
+        ...['attached_location_id', 'attached_salon_id', 'attached_company_id'],
+        ...['attached_location_ids', 'attached_salon_ids'],
+        ...['chain_id', 'salon_group_id', 'company_group_id'],
+        ...['chainId', 'salonGroupId', 'companyGroupId'],
+        ...['chain_ids', 'salon_group_ids', 'salon_groups_ids'],
+      ])('knows the name %s', async (name) => {
+        const confined = {
+          identity: null,
+          userToken: 'shared-token',
+          companyIds: new Set([4564]),
+        };
+        for (const spelling of [name, `${name}[]`, `filter[${name}][0]`]) {
+          await expect(
+            runWithContext(confined, () =>
+              client.apiRequest(`/locations/4564/services?${spelling}=999`)
+            )
+          ).rejects.toMatchObject({ statusCode: 403 });
+        }
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
+      it('sends a query that stays inside the declared set, or has none', async () => {
+        mockOnce({ success: true, data: [] });
+        mockOnce({ success: true, data: [] });
+        const path =
+          '/locations/4564?company_ids=4564,720441&show_groups=1&include[]=company&title=A%2FB..';
+        await runWithContext(
+          {
+            identity: null,
+            userToken: 'shared-token',
+            companyIds: new Set([4564, 720441]),
+          },
+          () => client.apiRequest(path)
+        );
+        await runWithContext(
+          { identity: null, userToken: 'shared-token' },
+          () =>
+            client.apiRequest(
+              '/locations/4564/services?company_id=999&chain_id=7'
+            )
+        );
+        expect(fetch).toHaveBeenCalledTimes(2);
       });
 
       it('applies no confinement without a declared set (stdio / UC1)', async () => {
