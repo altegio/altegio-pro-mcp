@@ -83,6 +83,12 @@ const ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> = {
     team_member_id: 3,
     duration_seconds: 3600,
   },
+  team_members_create: {
+    location_id: 1,
+    name: 'Ann',
+    specialization: 'Stylist',
+    is_schedulable: true,
+  },
   team_members_delete: { location_id: 1, team_member_id: 2 },
   team_members_link_services: {
     location_id: 1,

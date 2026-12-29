@@ -1,39 +1,26 @@
 /**
- * The paid-seat and work-schedule choice for a new team member.
+ * The choice about the license and the work schedule for a new team member,
+ * which this server never makes: a default would either spend the owner's
+ * money or silently keep someone off the schedule.
  *
- * Quick-create takes two switches this server never defaults:
- * `has_paid_seat` (does the team member take a paid seat) and
- * `has_schedule_access` (are they in the work schedule, so they can have
- * working hours and take appointments). On per-seat licensing a paid seat is
- * billed, the API refuses an active team member without `has_paid_seat` and a
- * non-paid one with schedule access; elsewhere the API ignores `has_paid_seat`
- * and leaves schedule access off. A default would either spend the owner's
- * money or silently keep someone off the schedule, so both are asked of the
- * owner — `team_members_create` and `onboarding_add_team_members_batch` refuse a missing
- * value instead of guessing one.
+ * `team_members_create` works through API v3, where it is one switch:
+ * `is_schedulable` puts the team member in the work schedule and takes a seat
+ * in the license. `onboarding_add_team_members_batch` still uses the quick
+ * create of API v1 with two: `has_paid_seat` and `has_schedule_access`. On
+ * per-seat licensing that one refuses an active team member without a paid
+ * seat and a non-paid one with schedule access; elsewhere it ignores
+ * `has_paid_seat` and leaves schedule access off. Both tools refuse a missing
+ * answer.
  */
 import { z } from 'zod';
 
-export const PAID_SEAT_MISSING =
-  'Missing. Ask the location owner whether this team member takes a paid seat — on per-seat licensing a paid seat is billed, so never choose it for them — then pass true or false.';
-
-export const SCHEDULE_ACCESS_MISSING =
-  'Missing. Ask the location owner whether this team member should be in the work schedule, able to have working hours and take appointments — on per-seat licensing only a paid team member can — then pass true or false.';
-
-/** Our message for an absent value; zod's own for a wrong type. */
-function missingMessage(message: string) {
-  return (issue: { input?: unknown }) =>
-    issue.input === undefined ? message : undefined;
-}
-
-/** A required `has_paid_seat` whose absence tells the model to ask. */
-export const paidSeatChoice = z.boolean({
-  error: missingMessage(PAID_SEAT_MISSING),
-});
-
-/** A required `has_schedule_access` whose absence tells the model to ask. */
-export const scheduleAccessChoice = z.boolean({
-  error: missingMessage(SCHEDULE_ACCESS_MISSING),
+/** A required `is_schedulable` whose absence tells the model to ask. */
+export const schedulableChoice = z.boolean({
+  // Our message for an absent value; zod's own for a wrong type.
+  error: (issue) =>
+    issue.input === undefined
+      ? 'Missing. Ask the location owner whether this team member should be in the work schedule, able to have working hours and take appointments — it takes a paid seat in the license, so never choose it for them — then pass true or false.'
+      : undefined,
 });
 
 export interface MissingSeatChoice {

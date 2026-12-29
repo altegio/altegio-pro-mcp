@@ -359,22 +359,9 @@ export const apiMapping: Record<string, ApiMapping> = {
   team_members_list: v3Mapping('listTeamMembers', {
     queryParams: ['limit', 'cursor'],
   }),
-  team_members_create: {
-    path: '/locations/{location_id}/team_members/quick',
-    method: 'post',
-    operationId: 'create_team_member_quick',
-    pathParams: ['location_id'],
-    bodyParams: [
-      'name',
-      'specialization',
-      'position_id',
-      'user_email',
-      'user_phone',
-      'is_user_invite',
-      'has_timetable_access',
-      'is_paid_staff',
-    ],
-  },
+  team_members_create: v3Mapping('createTeamMember', {
+    bodyParams: ['name', 'specialization', 'is_schedulable', 'position_id'],
+  }),
   team_members_update: {
     path: '/locations/{location_id}/team_members/{team_member_id}',
     method: 'put',

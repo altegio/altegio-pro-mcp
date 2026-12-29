@@ -140,6 +140,16 @@ operations:
     facets: [catalog, onboarding]
     tool_name: team_members_create
     write_allowed: false
+    notes: >
+      The curated tool calls API v3 (`createTeamMember`);
+      onboarding_add_team_members_batch creates through this one.
+  createTeamMember:
+    domain: team_members
+    tier: core
+    facets: [catalog, onboarding]
+    tool_name: team_members_create
+    write_allowed: false
+    notes: Links and invites no user; that is done in Altegio.
   update_team_member:
     domain: team_members
     tier: core
