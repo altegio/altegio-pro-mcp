@@ -14,11 +14,15 @@ import {
   ExecutorRefusalError,
   failureOf,
   InvalidParamsError,
+  KnownCauseError,
   ToolInputError,
 } from '../utils/errors.js';
 import {
   callToolInstruction,
   reachableTool,
+  readsWithServerToken,
+  SERVER_USER_FORBIDDEN,
+  SERVER_USER_REFUSED,
   signInInstruction,
 } from './serving-view.js';
 import {
@@ -430,6 +434,17 @@ export async function withErrorHandling(
         error instanceof ToolInputError && !error.correctable
           ? null
           : `${guidanceOf(message)} ${callToolInstruction(toolName, 'with the corrected arguments')}`;
+    } else if (
+      readsWithServerToken() &&
+      (failure.http_status === 401 || failure.http_status === 403) &&
+      !(error instanceof KnownCauseError)
+    ) {
+      // A tool's own advice is to ask for the right.
+      next_step =
+        failure.http_status === 401
+          ? SERVER_USER_REFUSED
+          : SERVER_USER_FORBIDDEN;
+      message = failureText(next_step, failure);
     } else if (error instanceof AltegioApiError) {
       message = error.message;
       next_step =

@@ -5,6 +5,7 @@
  */
 import {
   AltegioApiError,
+  KnownCauseError,
   ToolInputError,
   type AuthenticationError,
 } from '../../utils/errors.js';
@@ -135,7 +136,9 @@ export function v3Error(
   return withFailure(
     invalid
       ? new ToolInputError(message, hint === undefined)
-      : new AltegioApiError(message, status),
+      : failure.code === 'subscription_inactive'
+        ? new KnownCauseError(message, status)
+        : new AltegioApiError(message, status),
     failure
   );
 }

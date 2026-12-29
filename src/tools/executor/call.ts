@@ -15,6 +15,7 @@ import {
   AuthenticationError,
   ExecutorRefusalError,
   failureOf,
+  KnownCauseError,
 } from '../../utils/errors.js';
 import {
   curatedToolFor,
@@ -41,7 +42,11 @@ import {
   UNTRUSTED_NOTE,
   type UntrustedField,
 } from '../tool-result.js';
-import { elsewhereClause } from '../serving-view.js';
+import {
+  callToolInstruction,
+  elsewhereClause,
+  readsWithServerToken,
+} from '../serving-view.js';
 import { curatedToolInstruction } from '../dispatch.js';
 import { CONTACTS_WITHHELD_NOTICE } from '../contacts.js';
 import {
@@ -58,7 +63,6 @@ import {
   assertCompanyAllowed,
   getRequestCompanyIds,
   getRequestScopes,
-  hasDeclaredLocations,
   runWithRequiredScopes,
 } from '../../request-context.js';
 import { CONTACT_SCOPE, checkToolScopes, type ToolScope } from '../scopes.js';
@@ -576,7 +580,7 @@ function usedChainId(
  */
 const SCOPED_ALTERNATIVES: Readonly<Record<string, string>> = {
   get_loyalty_card_list_by_client_id:
-    'Call `get_client_loyalty_summary` with location_id and client_id instead: it lists the loyalty cards valid at the location, with the client’s memberships and gift cards. `get_loyalty_card_list_by_phone` with the phone, chain_id and location_id lists the cards too.',
+    'Call `get_client_loyalty_summary` with location_id and client_id instead: it lists the loyalty cards valid at the location, with the client’s memberships and gift cards. `get_loyalty_card_list_by_phone` with the phone, chain_id and location_id lists the cards too, where the connection covers the chain.',
   get_visit:
     'Use the `visits_get` tool with location_id and visit_id (or appointment_id) instead.',
   get_document_product_transactions:
@@ -585,6 +589,13 @@ const SCOPED_ALTERNATIVES: Readonly<Record<string, string>> = {
     'Use the `financial_transactions_list` tool with location_id and the document’s dates instead; each transaction names its document_id.',
   get_location_list: 'Use the `locations_list` tool instead.',
 };
+
+function scopedAlternative(operationId: string): string | undefined {
+  // The list of locations is a tool of v3, closed to the server's own token.
+  return operationId === 'get_location_list' && readsWithServerToken()
+    ? callToolInstruction('locations_list', 'with location_id instead')
+    : SCOPED_ALTERNATIVES[operationId];
+}
 
 /**
  * Resolve and enforce the location dimension from catalog metadata.
@@ -611,9 +622,7 @@ function enforceCatalogCompanyScope(
     const value = Number(params[usedName]);
     assertCompanyAllowed(value);
     const chainId = usedChainId(op, params);
-    if (chainId !== undefined && hasDeclaredLocations()) {
-      assertChainAllowed(chainId);
-    }
+    if (chainId !== undefined) assertChainAllowed(chainId);
     return value;
   }
 
@@ -632,7 +641,7 @@ function enforceCatalogCompanyScope(
     throw new ExecutorRefusalError(
       `\`${op.operationId}\` cannot be confined to the declared location scope of ` +
         'this connection: the operation names neither a location nor a chain, so it is refused every time. ' +
-        (SCOPED_ALTERNATIVES[op.operationId] ??
+        (scopedAlternative(op.operationId) ??
           'Use a curated tool that takes a location_id or chain_id for this data.'),
       { operationId: op.operationId, reason: 'unscoped_catalog_operation' }
     );
@@ -814,7 +823,9 @@ export function explainedFailure(
   if (
     !(error instanceof AltegioApiError) ||
     error instanceof AuthenticationError ||
-    error.statusCode === undefined
+    error.statusCode === undefined ||
+    // Refused by this server, which says why itself: Altegio answered nothing.
+    failureOf(error) === undefined
   ) {
     return error;
   }
@@ -829,7 +840,7 @@ export function explainedFailure(
       : ` The curated tool \`${curated}\` covers this operation, but this address does not serve it; ${elsewhere}.`;
   const guidance = `Failed to call ${op.method} ${endpoint} (HTTP ${error.statusCode}). ${meaning}${pointer}`;
   const failure = failureOf(error);
-  const explained = new AltegioApiError(
+  const explained = new KnownCauseError(
     failure ? failureText(guidance, failure) : guidance,
     error.statusCode,
     error.response
@@ -891,8 +902,17 @@ export async function callOperation(
   const endpoint =
     (route.source === 'v2' ? v2Path(built.path) : built.path) +
     (search ? `?${search}` : '');
+  // A location that comes first in the path is read there by the client. It is
+  // told one only when the path names something else first.
+  const [, first = ''] = /\{([^}]+)\}/.exec(route.path) ?? [];
+  const inPath = LOCATION_PARAMETER_NAMES.has(first.toLowerCase());
   const response = await runWithRequiredScopes(required, () =>
-    client.request('GET', endpoint, undefined, scopedCompany)
+    client.request(
+      'GET',
+      endpoint,
+      undefined,
+      inPath ? undefined : scopedCompany
+    )
   ).catch((error: unknown) => {
     throw explainedFailure(op, endpoint, error);
   });

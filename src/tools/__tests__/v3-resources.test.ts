@@ -1,5 +1,6 @@
 /** `resources_list` over API v3: the request, the shape of the answer, errors. */
 import { getResourcesTool } from '../definitions/index.js';
+import { currentView, onServerToken, runOnView } from '../serving-view.js';
 import { callV3Tool, V3_TOKEN } from './helpers/v3.js';
 
 const room = {
@@ -94,20 +95,25 @@ it('answers an empty list in the same shape', async () => {
   });
 });
 
-it('says that the licence of the location ended', async () => {
-  const { result } = await callV3Tool(getResourcesTool, { location_id: 1 }, [
-    {
-      status: 403,
-      body: {
-        type: 'about:blank',
-        title: 'Forbidden',
+it.each([
+  ['a person', currentView()],
+  ["the server's own user", onServerToken(currentView(), true)],
+])('tells %s that the licence of the location ended', async (_who, view) => {
+  const { result } = await runOnView(view, () =>
+    callV3Tool(getResourcesTool, { location_id: 1 }, [
+      {
         status: 403,
-        code: 'subscription_inactive',
-        detail: 'The Location has no active license.',
-        instance: 'urn:altegio:request:req_1',
+        body: {
+          type: 'about:blank',
+          title: 'Forbidden',
+          status: 403,
+          code: 'subscription_inactive',
+          detail: 'The Location has no active license.',
+          instance: 'urn:altegio:request:req_1',
+        },
       },
-    },
-  ]);
+    ])
+  );
 
   expect(result.isError).toBe(true);
   expect(result.content[0]?.text).toContain('no active Altegio licence');
