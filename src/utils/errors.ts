@@ -136,6 +136,13 @@ export class AltegioApiError extends Error implements AltegioError {
   }
 }
 
+/**
+ * A refusal whose status reads as a missing right or sign-in, but whose message
+ * names another cause: a module or a licence that is off, a read that serves
+ * only its own user.
+ */
+export class KnownCauseError extends AltegioApiError {}
+
 /** Errors wrap errors a few levels deep; a longer chain is a cycle. */
 const MAX_CAUSES = 10;
 

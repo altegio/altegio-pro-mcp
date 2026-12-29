@@ -4,7 +4,7 @@ import { buildRequest, callOperation, PAYLOAD_BUDGET_CHARS } from '../call.js';
 import { getOperation } from '../catalog.js';
 import { ExecutorRefusalError } from '../../../utils/errors.js';
 import { runWithContext } from '../../../request-context.js';
-import { runOnView } from '../../serving-view.js';
+import { currentView, onServerToken, runOnView } from '../../serving-view.js';
 
 const config: AltegioConfig = {
   partnerToken: 'test-token',
@@ -671,6 +671,17 @@ describe('api_call_operation', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it("names a call that works for a list of locations with the server's own token", async () => {
+      await expect(
+        scoped(() =>
+          runOnView(onServerToken(currentView(), true), () =>
+            callOperation(client, 'get_location_list', {})
+          )
+        )
+      ).rejects.toThrow('Call locations_list with location_id instead.');
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
     it('names the location-scoped route for client loyalty cards (regression: retried 1700 times)', async () => {
       let message = '';
       try {
@@ -888,6 +899,55 @@ describe('api_call_operation', () => {
       expect(JSON.stringify(included.structuredContent)).toContain(
         'reviewer@example.test'
       );
+    });
+
+    it('withholds the sign-in name of a user like a contact', async () => {
+      const users = [{ id: 7, firstname: 'Anna', login: '+420700000002' }];
+      mockOk({ success: true, data: users });
+      const withheld = await callOperation(
+        client,
+        'deprecated_get_location_users',
+        { location_id: 4564 }
+      );
+      expect(withheld.text).not.toContain('+420700000002');
+      expect(JSON.stringify(withheld.structuredContent)).not.toContain(
+        '+420700000002'
+      );
+      expect(withheld.text).toContain('Contacts withheld by default');
+
+      mockOk({ success: true, data: users });
+      const included = await callOperation(
+        client,
+        'deprecated_get_location_users',
+        { location_id: 4564 },
+        { includeContacts: true }
+      );
+      expect(included.text).toContain('+420700000002');
+    });
+
+    it('leaves the internal fields out of tip settings, contacts or not', async () => {
+      mockOk({
+        success: true,
+        data: [
+          {
+            id: 1,
+            staff_id: 5,
+            hash: 'tip-key',
+            landing_external: 'https://example.test/4564/tip-key',
+            is_enabled: true,
+          },
+        ],
+      });
+      const result = await callOperation(
+        client,
+        'get_team_member_tip_settings',
+        { location_id: 4564 },
+        { includeContacts: true }
+      );
+      expect(result.structuredContent.data).toEqual([
+        { id: 1, team_member_id: 5, is_enabled: true },
+      ]);
+      expect(result.text).not.toContain('tip-key');
     });
 
     it('keeps a location’s own phone on a location read', async () => {

@@ -6,6 +6,32 @@ is declared stable.
 
 ## [Unreleased]
 
+### Added — a named machine caller can read with the server's own user token
+
+- `ALTEGIO_USER_TOKEN_CALLERS` lists the machine callers, by the name the proxy
+  signs for them, that act with the server's `ALTEGIO_USER_TOKEN`. An agent that
+  works across locations has no Altegio sign-in of its own, and a machine caller
+  that sends no user token could not read anything. Empty by default: nothing
+  changes for an existing deployment, and nobody but the listed callers gets that
+  token.
+- Such a caller only reads, and only the locations its request names in
+  `X-Altegio-Company-Id`. A request other than GET, a request without the header,
+  a call that is not about one of those locations (a chain, a list of locations,
+  the profile of the server's user) and an ERP web report, which takes the token
+  in its URL, are refused before anything is sent to Altegio. Local mode, where
+  nothing proves the name of a caller, ignores the variable.
+- Its refusals say what it can do itself. A tool of API v3, which does not take
+  an older user token, names the closest `api_call_operation` read, its params
+  and what that read does not return. A missing permission, a token Altegio no
+  longer takes and an HTTP 403 for a missing right are left to the operator of
+  the server: the agent asks nobody to sign in, to reconnect or to grant access.
+- Everything sent with that token counts against one request window, across
+  sessions, and goes out with the server's own partner token.
+- The `tool_call` log line of such a call lists the locations it read in
+  `location_ids`. No other call logs a location.
+- Set the variable only where the proxy and this server alone know the signing
+  key: a backend that shares it could sign the name of a listed caller.
+
 ### Fixed — refusals after the move to API v3 say what helps
 
 - A deletion or another confirmed change in a location or chain the consent
@@ -19,6 +45,13 @@ is declared stable.
 - A consent that covers no location no longer asks the user to choose a
   location when signing in: the Altegio consent screen has no such choice and
   grants every location where the user has the rights asked for.
+
+### Changed — `api_call_operation` returns less of two reads
+
+- `deprecated_get_location_users` gives the sign-in name of a user (`login`, a
+  phone or an email) only with `include_contacts: true`, like every contact.
+- `get_team_member_tip_settings` no longer returns `hash` and
+  `landing_external`: they serve the settings page and answer no question.
 
 ### Fixed — `appointments_find_free_slots` works again over Altegio OAuth
 
