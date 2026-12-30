@@ -158,7 +158,8 @@ export const EnvSchema = z.object({
   ALTEGIO_USER_TOKEN: z.string().optional(),
   // Machine callers, by the name the signing proxy gives them, that act with
   // ALTEGIO_USER_TOKEN (comma-separated). They only read, and only in the
-  // locations their request names (`AltegioClient.send`).
+  // locations their request names (`AltegioClient.send`). A name can carry the
+  // only operations it may run: `support-agent:get_location+list_services`.
   ALTEGIO_USER_TOKEN_CALLERS: z
     .string()
     .default('')

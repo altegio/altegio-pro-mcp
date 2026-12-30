@@ -635,6 +635,70 @@ describe('a machine caller acting with the server token, end to end', () => {
     });
   });
 
+  it('runs only the operations listed for its name', async () => {
+    const operations = [
+      'get_location',
+      'list_services',
+      'get_service',
+      'list_team_members',
+      'get_team_member',
+    ];
+    const callers = `other,agent:${operations.join('+')}`;
+    await withServer({ ALTEGIO_USER_TOKEN_CALLERS: callers }, async (at) => {
+      const run = async (name: string, args: object) => {
+        upstream = [];
+        const { body } = await call(
+          { ...AGENT, ...LOCATION },
+          { name, arguments: args },
+          { at }
+        );
+        return {
+          body,
+          refused: body.includes('"isError":true'),
+          sent: upstream.length,
+        };
+      };
+      const operation = (operation_id: string, params: object = {}) =>
+        run('api_call_operation', {
+          operation_id,
+          params: { location_id: 4564, ...params },
+        });
+
+      // With the filters that send a call to the older twin of an operation.
+      const reads: Array<[string, object]> = [
+        ['get_location', {}],
+        ['list_services', { title: 'Cut' }],
+        ['get_service', { service_id: 1, team_member_id: 5 }],
+        ['list_team_members', { name: 'Anna' }],
+        ['get_team_member', { team_member_id: 5 }],
+      ];
+      expect(reads.map(([id]) => id)).toEqual(operations);
+      for (const [id, params] of reads) {
+        const { refused, sent } = await operation(id, params);
+        expect([id, refused, sent]).toEqual([id, false, 1]);
+      }
+
+      for (const attempt of [
+        await operation('list_positions'),
+        await operation('list_service_categories'),
+        await operation('get_resource_list'),
+        await run(READ.name, READ.arguments),
+        await run('team_members_list', { location_id: 4564 }),
+      ]) {
+        expect(attempt.refused).toBe(true);
+        expect(attempt.sent).toBe(0);
+      }
+      const { body } = await operation('list_positions');
+      expect(body).toContain(operations.join(', '));
+
+      // This tool reports a refusal as its finding instead of failing.
+      const inspected = await run('locations_diagnose_access', {
+        location_id: 4564,
+      });
+      expect(inspected.sent).toBe(0);
+    });
+  });
+
   it('reads through API v3 once the token of the server is an OAuth one', async () => {
     const token = `ag_at_${'a'.repeat(48)}`;
     await withServer({ ALTEGIO_USER_TOKEN: token }, async (at) => {

@@ -10,6 +10,7 @@ import { AltegioClient } from '../providers/altegio-client.js';
 import { AuthenticationError, AltegioApiError } from '../utils/errors.js';
 import { CredentialManager } from '../providers/credential-manager.js';
 import {
+  runAsOperation,
   runWithIdentity,
   runWithContext,
   type RequestIdentity,
@@ -1355,6 +1356,61 @@ describe('AltegioClient', () => {
         )
       );
       expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    describe('held to a list of operations', () => {
+      const held = (entry: string) =>
+        new AltegioClient(
+          { ...mockConfig, userToken: 'server-user-token' },
+          testDir,
+          { requireDelegatedIdentity: true, userTokenCallers: [entry] }
+        );
+      const read = (client: AltegioClient, operation?: string) =>
+        runWithContext(named, () =>
+          operation === undefined
+            ? client.getStaff(4564)
+            : runAsOperation(operation, () => client.getStaff(4564))
+        );
+
+      it.each(['list_team_members', 'get_location'])(
+        'sends an operation on the list: %s',
+        async (operation) => {
+          await read(held('agent:get_location+ list_team_members'), operation);
+          expect(fetch).toHaveBeenCalledTimes(1);
+        }
+      );
+
+      it.each<[string, string, string | undefined]>([
+        ['another operation', 'agent:get_location', 'list_team_members'],
+        ['a longer name', 'agent:get_location', 'get_location_list'],
+        ['a tool that runs no operation', 'agent:get_location', undefined],
+        ['anything when the list is empty', 'agent:', 'get_location'],
+      ])('does not send %s', async (_case, entry, operation) => {
+        await expect(read(held(entry), operation)).rejects.toThrow(
+          /only the api_call_operation reads its operator listed/
+        );
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
+      it('holds only the caller that has the list', async () => {
+        const client = new AltegioClient(
+          { ...mockConfig, userToken: 'server-user-token' },
+          testDir,
+          {
+            requireDelegatedIdentity: true,
+            userTokenCallers: ['other:get_location', 'agent'],
+          }
+        );
+        await read(client);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not hold a request with a token of its own', async () => {
+        await runWithContext({ ...named, userToken: 'own-token' }, () =>
+          held('agent:get_location').getStaff(4564)
+        );
+        expect(fetch).toHaveBeenCalledTimes(1);
+      });
     });
 
     it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'post'])(
