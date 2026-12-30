@@ -90,6 +90,10 @@ sent. The arguments are the same.
   the profile of the server's user) and an ERP web report, which takes the token
   in its URL, are refused before anything is sent to Altegio. Local mode, where
   nothing proves the name of a caller, ignores the variable.
+- A name can carry the only operations its caller may run:
+  `support-agent:get_location+list_services`. Everything else that would ask
+  Altegio, other tools included, is refused before it is sent. Without a list the
+  caller reads whatever its scopes cover.
 - Its refusals say what it can do itself. A tool of API v3, which does not take
   an older user token, names the closest `api_call_operation` read, its params
   and what that read does not return. A missing permission, a token Altegio no

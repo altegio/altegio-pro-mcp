@@ -63,6 +63,7 @@ import {
   assertCompanyAllowed,
   getRequestCompanyIds,
   getRequestScopes,
+  runAsOperation,
   runWithRequiredScopes,
 } from '../../request-context.js';
 import { CONTACT_SCOPE, checkToolScopes, type ToolScope } from '../scopes.js';
@@ -907,11 +908,13 @@ export async function callOperation(
   const [, first = ''] = /\{([^}]+)\}/.exec(route.path) ?? [];
   const inPath = LOCATION_PARAMETER_NAMES.has(first.toLowerCase());
   const response = await runWithRequiredScopes(required, () =>
-    client.request(
-      'GET',
-      endpoint,
-      undefined,
-      inPath ? undefined : scopedCompany
+    runAsOperation(op.operationId, () =>
+      client.request(
+        'GET',
+        endpoint,
+        undefined,
+        inPath ? undefined : scopedCompany
+      )
     )
   ).catch((error: unknown) => {
     throw explainedFailure(op, endpoint, error);

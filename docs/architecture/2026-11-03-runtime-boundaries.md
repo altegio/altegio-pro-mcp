@@ -38,6 +38,11 @@ caller, and only to an address whose path names a location declared in
 web page with that token, because those take it in the URL. The requests of all
 sessions share one window and carry the server's own partner token.
 
+A name can carry a list of operations (`name:operation+operation`). The API
+client then sends a request only while `api_call_operation` runs one of them, so
+a new tool or a wider scope does not widen what the caller reads. The operation
+is the one the catalog resolved, not the id the caller wrote.
+
 The header is not signed: it is the caller's own statement, which keeps one
 conversation of an agent out of another customer's location but does not limit
 what the agent's code may ask for. Scopes and the read-only view apply as to any
