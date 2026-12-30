@@ -311,6 +311,22 @@ export function getRequiredScopes(): readonly ToolScope[] {
   return requiredScopesStorage.getStore() ?? [];
 }
 
+/** The catalog operation the running `api_call_operation` sends. */
+const operationStorage = new AsyncLocalStorage<string>();
+
+/**
+ * Run `fn` as the catalog operation `operationId`, so the API client can tell
+ * its request from those of every other tool.
+ */
+export function runAsOperation<T>(operationId: string, fn: () => T): T {
+  return operationStorage.run(operationId, fn);
+}
+
+/** The running catalog operation; `undefined` in every other tool. */
+export function getRunningOperation(): string | undefined {
+  return operationStorage.getStore();
+}
+
 /** The grants of the current request's Altegio access token, if any. */
 export function getRequestGrants(): OauthGrants | undefined {
   return storage.getStore()?.grants;

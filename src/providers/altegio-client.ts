@@ -73,6 +73,7 @@ import {
   assertCompanyAllowed,
   getRequestCompanyIds,
   getRequestGrants,
+  getRunningOperation,
   getRequestIdentity,
   getRequestPartnerToken,
   getRequestUserToken,
@@ -253,12 +254,17 @@ const SERVER_TOKEN_VALUE =
  * a chain. The URL is checked as `fetch` sends it, with `..` resolved. An
  * encoded slash is refused: a server on the way could read it as a path.
  *
+ * A caller with a list of operations sends nothing but those, whichever tool
+ * asks: a tool that is not `api_call_operation` runs no operation.
+ *
+ * @param operations  the operations the caller may run; `undefined` for all.
  * @param unnamed  the location the caller gave apart from the address, which
  *                 then names something else first (`AltegioHttp.request`).
  * @returns the location the request reads.
  */
 function assertServerTokenRead(
   url: string,
+  operations: ReadonlySet<string> | undefined,
   method = 'GET',
   unnamed?: number | null
 ): number {
@@ -282,6 +288,14 @@ function assertServerTokenRead(
   ) {
     throw new AltegioApiError(
       "This connection acts as the server's own Altegio user, so it reads only the locations named in the X-Altegio-Company-Id header, one location per call. This call is not such a read and was not sent.",
+      403
+    );
+  }
+  const operation = getRunningOperation();
+  if (operations && (!operation || !operations.has(operation))) {
+    const allowed = [...operations].join(', ') || 'none';
+    throw new AltegioApiError(
+      `This connection acts as the server's own Altegio user and runs only the api_call_operation reads its operator listed: ${allowed}. This call is not one of them and was not sent.`,
       403
     );
   }
@@ -395,9 +409,28 @@ export interface AltegioClientOptions {
   requireDelegatedIdentity?: boolean;
   /**
    * Machine callers, by the name the proxy signs for them, that act with the
-   * server's own user token instead of a sign-in of their own.
+   * server's own user token instead of a sign-in of their own. `name` alone
+   * may read whatever its scopes cover; `name:operation+operation` runs only
+   * those operations of `api_call_operation`, and `name:` none.
    */
   userTokenCallers?: readonly string[];
+}
+
+/** Each caller of `userTokenCallers` with the operations it is held to. */
+function parseUserTokenCallers(
+  entries: readonly string[]
+): ReadonlyMap<string, ReadonlySet<string> | undefined> {
+  return new Map(
+    entries.map((entry) => {
+      const [name = '', ...list] = entry.split(':');
+      const operations = list
+        .join(':')
+        .split('+')
+        .map((operation) => operation.trim())
+        .filter(Boolean);
+      return [name.trim(), list.length > 0 ? new Set(operations) : undefined];
+    })
+  );
 }
 
 export type LegacyWebQueryValue =
@@ -420,7 +453,10 @@ export class AltegioClient implements AltegioTransport {
   private userToken?: string;
   private credentials: CredentialManager;
   private requireDelegatedIdentity: boolean;
-  private readonly userTokenCallers: readonly string[];
+  private readonly userTokenCallers: ReadonlyMap<
+    string,
+    ReadonlySet<string> | undefined
+  >;
   /** Per-identity token cache backing the credential files (HTTP mode). */
   private tokenCache = new Map<string, string>();
   private readonly timeoutMs: number;
@@ -457,7 +493,9 @@ export class AltegioClient implements AltegioTransport {
     this.userToken = config.userToken;
     this.credentials = new CredentialManager(credentialsDir);
     this.requireDelegatedIdentity = options?.requireDelegatedIdentity ?? false;
-    this.userTokenCallers = options?.userTokenCallers ?? [];
+    this.userTokenCallers = parseUserTokenCallers(
+      options?.userTokenCallers ?? []
+    );
     // NOTE: credentials are resolved per request (see resolveUserToken), never
     // loaded into shared global state at construction time.
   }
@@ -523,7 +561,7 @@ export class AltegioClient implements AltegioTransport {
     return (
       identity?.kind === 'machine' &&
       identity.machineName !== undefined &&
-      this.userTokenCallers.includes(identity.machineName) &&
+      this.userTokenCallers.has(identity.machineName) &&
       !getRequestUserToken()
     );
   }
@@ -534,7 +572,7 @@ export class AltegioClient implements AltegioTransport {
    */
   private resolveLegacyToken(): string | undefined {
     // A server that names the callers of its token shares it with nobody else.
-    if (this.userTokenCallers.length > 0) return undefined;
+    if (this.userTokenCallers.size > 0) return undefined;
     if (this.userToken) {
       return this.userToken;
     }
@@ -650,6 +688,7 @@ export class AltegioClient implements AltegioTransport {
     if (this.actsWithServerToken()) {
       serverTokenLocation = assertServerTokenRead(
         url,
+        this.userTokenCallers.get(getRequestIdentity()?.machineName ?? ''),
         options.method,
         scopedCompany
       );

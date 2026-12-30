@@ -159,7 +159,14 @@ such a caller is refused, before anything is sent, when:
   agent's code, never from the model's output;
 - the call is not about one location from that header: it asks for another
   location, a chain, a list of locations or the profile of the server's user;
-- the data comes from an ERP web report, which takes the token in its URL.
+- the data comes from an ERP web report, which takes the token in its URL;
+- the caller has a list of operations and the call is not one of them.
+
+The list follows the name after a colon:
+`ALTEGIO_USER_TOKEN_CALLERS=support-agent:get_location+list_services`. Such a
+caller reads only through `api_call_operation`, and only with those operation
+ids; every other tool that would ask Altegio is refused. Give each caller the
+list its code needs: without one, it reads everything its scopes cover.
 
 Tools of API v3 (while the token is an older user token), client searches and
 visit histories, which Altegio serves by POST, therefore do not work for it.
