@@ -6,6 +6,22 @@ is declared stable.
 
 ## [Unreleased]
 
+### Changed — a former argument name is taken at least until 2027-03-31
+
+An app may keep the tool list of an older release for hours or weeks, and then
+cannot send an argument that list does not have, whatever the refusal says. Two
+arguments that only changed their name are therefore taken under the former one
+as well:
+
+- `session_length` as `duration_seconds` in `services_link_team_member`,
+  `services_update_team_member_link` and `team_members_link_services`;
+- `slots` as `intervals` in `schedules_create` and `schedules_update`.
+
+The values are checked as before, the result says that the app holds an older
+tool list, and a call with both names is refused. The published schemas have the
+current names only. Arguments whose meaning changed, such as
+`has_schedule_access`, are still refused with a hint.
+
 ### Changed — `team_members_create` works through API v3 (breaking)
 
 `team_members_create` calls API v3 and nothing else, so it needs the same
@@ -38,6 +54,7 @@ same sign-in as the tools below: an older user token is refused before anything
 is sent.
 
 - `duration_seconds` replaces `session_length`: 300 to 86400, in steps of 300.
+  The former name is still taken for now, see above.
   The two single-service tools return it as Altegio stored it.
 - `technological_card_id` is gone from the arguments and the results: API v3
   has no Bill of Materials on a link. Set it in Altegio. A change of the
@@ -231,7 +248,7 @@ below says about sign-in and about who sees what applies to them too.
 `schedules_create`, `schedules_update`, `schedules_delete`, `clients_delete` and
 `locations_update` call API v3 and nothing else. They need the same sign-in as
 the read tools below. A former argument name is refused with the new one named,
-and nothing is sent.
+and nothing is sent; only `slots` is still taken for now, see above.
 
 - **Service categories** take `name` and `weight` instead of `title` and
   `sort_weight`, and return `id`, `name`, `weight` and `chain_id`. A change sends

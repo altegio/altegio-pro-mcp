@@ -457,8 +457,8 @@ const linkDurationArg = z
   .describe('For this team member, in steps of 300.');
 
 /** Arguments of the v1 tools; a null Bill of Materials meant "none". */
+const renamedLinkArgs = { session_length: 'duration_seconds' };
 const retiredLinkArgs = {
-  session_length: 'Pass duration_seconds instead.',
   technological_card_id: 'Removed: set the Bill of Materials in Altegio.',
 };
 const harmlessLinkArgs = { technological_card_id: null };
@@ -539,6 +539,7 @@ export const linkServiceTeamMemberTool = defineTool({
   },
   verifyWith: 'services_list',
   verifyArgument: 'service_id',
+  renamed: renamedLinkArgs,
   retired: retiredLinkArgs,
   harmless: harmlessLinkArgs,
   input: z.object({
@@ -593,8 +594,8 @@ export const updateServiceTeamMemberTool = defineTool({
   },
   verifyWith: 'services_list',
   verifyArgument: 'service_id',
+  renamed: renamedLinkArgs,
   retired: {
-    ...retiredLinkArgs,
     // null used to detach it, so it is not harmless here.
     technological_card_id:
       'Removed: change the Bill of Materials in Altegio; this tool leaves it as it is.',
@@ -697,6 +698,7 @@ export const linkTeamMemberServicesTool = defineTool({
     idempotentHint: false,
   },
   verifyWith: 'services_list',
+  renamed: renamedLinkArgs,
   retired: retiredLinkArgs,
   harmless: harmlessLinkArgs,
   input: z.object({

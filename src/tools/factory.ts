@@ -12,7 +12,7 @@
  * JSON Schema is generated from the Zod schema via zod 4's native
  * `z.toJSONSchema`, so the definition is the single source of truth.
  */
-import { z, type ZodError, type ZodType } from 'zod';
+import { z, ZodError, type ZodType } from 'zod';
 import type { AltegioClient } from '../providers/altegio-client.js';
 import {
   prepareConfirmation,
@@ -40,10 +40,17 @@ import {
   acceptedKeysAt,
   capPageSize,
   coerceIdStrings,
+  FORMER_NAMES_UNTIL,
+  issuesAsSent,
+  renameFormer,
   compactJsonSchema,
   type PageSizeCap,
 } from './input-normalization.js';
-import { notePageSizeCapped } from '../utils/tool-call-observation.js';
+import {
+  notePageSizeCapped,
+  noteRenamedArguments,
+} from '../utils/tool-call-observation.js';
+import { REFRESH_TOOL_LIST } from './serving-view.js';
 import { isV3Tool } from './v3-tools.js';
 
 export interface ToolAnnotations {
@@ -108,6 +115,12 @@ export interface ToolDefinition<T extends ZodType> {
    * read by cursor does this with `page: 1` by itself.
    */
   harmless?: Readonly<Record<string, unknown>>;
+  /**
+   * Former argument names → the current ones, for an argument that takes the
+   * same values as before. Taken until `FORMER_NAMES_UNTIL` and not published;
+   * an argument whose meaning changed goes to `retired` instead.
+   */
+  renamed?: Readonly<Record<string, string>>;
   /**
    * For a write: the read-only tool that shows whether it was saved. Named to
    * the agent when Altegio did not confirm the write.
@@ -206,6 +219,25 @@ function pageSizeCapNotice(cap: PageSizeCap, byCursor: boolean): ToolContent {
   };
 }
 
+/**
+ * Says that a former name was taken. It does not ask for the current one: the
+ * caller's tool list may lack it, and then its value arrives as a string.
+ */
+function formerNamesNotice(
+  used: readonly string[],
+  renamed: Readonly<Record<string, string>>
+): ToolContent {
+  const names = used.map(
+    (name) => `"${name}" is the former name of "${renamed[name]}"`
+  );
+  return {
+    type: 'text',
+    text:
+      `${names.join('; ')}, taken at least until ${FORMER_NAMES_UNTIL}: your app holds a tool list ` +
+      `from an older release of this server. When this task is done, ${REFRESH_TOOL_LIST}`,
+  };
+}
+
 /** What replaced the page number of a list that now continues by cursor. */
 const PAGE_RETIRED =
   'results are read by cursor. Pass pagination.next_cursor as cursor.';
@@ -232,8 +264,15 @@ export function defineTool<T extends ZodType>(
     def.input instanceof z.ZodObject ? def.input.strict() : def.input;
   const inputKeys = acceptedKeysAt(schema, []) ?? [];
   const byCursor = inputKeys.includes('cursor') && !inputKeys.includes('page');
+  const renamed = def.renamed ?? {};
   const retired = {
     ...(byCursor ? { page: PAGE_RETIRED } : {}),
+    ...Object.fromEntries(
+      Object.entries(renamed).map(([former, current]) => [
+        former,
+        `Pass ${current} instead.`,
+      ])
+    ),
     ...def.retired,
   };
   const harmless = Object.entries({
@@ -243,10 +282,13 @@ export function defineTool<T extends ZodType>(
   /**
    * The arguments as the schema should judge them: the confirmation token
    * removed (the handler never sees it), what a cached schema adds without
-   * asking for anything (`harmless`) dropped, id digit strings turned into ids
-   * and an oversized first page lowered to the ceiling (`cap` says so).
+   * asking for anything (`harmless`) dropped, former names replaced (`former`
+   * lists them), id digit strings turned into ids and an oversized first page
+   * lowered to the ceiling (`cap` says so).
    */
-  const prepared = (args: unknown): { value: unknown; cap?: PageSizeCap } => {
+  const prepared = (
+    args: unknown
+  ): { value: unknown; cap?: PageSizeCap; former: string[] } => {
     let input: unknown = args ?? {};
     if (
       def.confirm &&
@@ -270,7 +312,11 @@ export function defineTool<T extends ZodType>(
       }
       input = rest;
     }
-    return capPageSize(schema, coerceIdStrings(schema, input));
+    const { value, used } = renameFormer(input, renamed);
+    return {
+      ...capPageSize(schema, coerceIdStrings(schema, value)),
+      former: used,
+    };
   };
   const normalized = (args: unknown): unknown => prepared(args).value;
   // An unknown top-level key is answered with the keys the tool does take.
@@ -302,8 +348,11 @@ export function defineTool<T extends ZodType>(
       : {}),
 
     inputIssues: (args) => {
-      const parsed = schema.safeParse(normalized(args));
-      return parsed.success ? undefined : parsed.error.issues;
+      const { value, former } = prepared(args);
+      const parsed = schema.safeParse(value);
+      return parsed.success
+        ? undefined
+        : issuesAsSent(parsed.error.issues, former, renamed);
     },
 
     createHandler:
@@ -312,8 +361,15 @@ export function defineTool<T extends ZodType>(
         withErrorHandling(
           def.name,
           async () => {
-            const { value, cap } = prepared(args);
-            const input = schema.parse(value) as z.infer<T>;
+            const { value, cap, former } = prepared(args);
+            if (former.length > 0) noteRenamedArguments(former);
+            const parsed = schema.safeParse(value);
+            if (!parsed.success) {
+              throw new ZodError(
+                issuesAsSent(parsed.error.issues, former, renamed)
+              );
+            }
+            const input = parsed.data as z.infer<T>;
             if (cap) notePageSizeCapped();
             const {
               text,
@@ -331,6 +387,9 @@ export function defineTool<T extends ZodType>(
               content: [
                 { type: 'text' as const, text },
                 ...(cap ? [pageSizeCapNotice(cap, byCursor)] : []),
+                ...(former.length > 0
+                  ? [formerNamesNotice(former, renamed)]
+                  : []),
                 ...(extraContent ?? []),
               ],
             };

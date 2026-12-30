@@ -57,7 +57,7 @@ const intervalsInput = z
     'Local hours in 5-minute steps, up to 24:00. They replace the whole day and may not overlap or touch: 09:00-18:00, not 09:00-13:00 and 13:00-18:00.'
   );
 
-const RETIRED_SLOTS = { slots: 'Pass intervals instead.' };
+const RENAMED_SLOTS = { slots: 'intervals' };
 
 /** A date is a key of the request, so one sent twice counts once. */
 const unique = (dates: readonly string[]): string[] => [...new Set(dates)];
@@ -188,7 +188,7 @@ export const createScheduleTool = defineTool({
     dates: datesInput,
     intervals: intervalsInput,
   }),
-  retired: RETIRED_SLOTS,
+  renamed: RENAMED_SLOTS,
   outputSchema: scheduleWriteOutput,
   handler: async ({ input, client }) => setHours(client, input),
 });
@@ -211,7 +211,7 @@ export const updateScheduleTool = defineTool({
     dates: datesInput,
     intervals: intervalsInput,
   }),
-  retired: RETIRED_SLOTS,
+  renamed: RENAMED_SLOTS,
   outputSchema: scheduleWriteOutput,
   handler: async ({ input, client }) => setHours(client, input),
 });

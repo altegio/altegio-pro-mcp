@@ -9,6 +9,9 @@
  *   An integer-typed argument whose key names an id (`id`, `*_id`, `*_ids`)
  *   accepts a canonical digit string. Nothing else is loosened: `"12abc"`,
  *   `"1.5"`, a page number as a string and every non-id field stay strict.
+ * - **Former names.** An argument that only changed its name is still taken
+ *   under the former one (`renameFormer`): a host keeps its tool list for hours
+ *   or weeks, and cannot send an argument that list does not have.
  * - **First-page size.** A first page asked above the tool's `page_size`
  *   ceiling is served at the ceiling and says so (`capPageSize`).
  * - **Accepted keys.** The strict top-level object refuses an unknown key; the
@@ -108,6 +111,53 @@ export function coerceIdStrings(
     return out;
   }
   return value;
+}
+
+/**
+ * Until when, at the least, a former argument name is taken. Nothing expires by
+ * itself: to stop taking a name, move it from `renamed` to `retired` once
+ * `renamed_arguments` in the call log shows that nobody sends it.
+ */
+export const FORMER_NAMES_UNTIL = '2027-03-31';
+
+/**
+ * `value` with the former argument names in `renamed` (former → current)
+ * replaced, and the former names that were used. A call that sends both names
+ * is left as it is, for the strict schema to refuse: neither value is chosen.
+ */
+export function renameFormer(
+  value: unknown,
+  renamed: Readonly<Record<string, string>>
+): { value: unknown; used: string[] } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { value, used: [] };
+  }
+  const args = { ...(value as Record<string, unknown>) };
+  const used: string[] = [];
+  for (const [former, current] of Object.entries(renamed)) {
+    if (args[former] === undefined || args[current] !== undefined) continue;
+    args[current] = args[former];
+    delete args[former];
+    used.push(former);
+  }
+  return used.length > 0 ? { value: args, used } : { value, used };
+}
+
+/**
+ * The issues as the caller can act on them: a value sent under a former name
+ * is named by it, since the current name may be missing from the caller's list.
+ */
+export function issuesAsSent<T extends { path: PropertyKey[] }>(
+  issues: readonly T[],
+  used: readonly string[],
+  renamed: Readonly<Record<string, string>>
+): T[] {
+  return issues.map((issue) => {
+    const former = used.find((name) => renamed[name] === issue.path[0]);
+    return former === undefined
+      ? issue
+      : { ...issue, path: [former, ...issue.path.slice(1)] };
+  });
 }
 
 /** A first page asked larger than the tool serves: what was asked and served. */

@@ -353,7 +353,11 @@ describe.each([
       'intervals.0.from: ',
     ],
     ['no interval', { intervals: [] }, 'intervals: Too small'],
-    ['slots', { slots: args.intervals }, 'Pass intervals instead.'],
+    [
+      'slots next to intervals',
+      { slots: args.intervals },
+      'Pass intervals instead.',
+    ],
   ])('refuses %s without a request', async (_case, change, reason) => {
     const { result, sent } = await callV3Tool(
       write,
@@ -364,6 +368,17 @@ describe.each([
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain(reason);
     expect(sent).toEqual([]);
+  });
+
+  it('sends the same hours by their former name', async () => {
+    const { intervals, ...rest } = args;
+    const now = await callV3Tool(write, args, [problem(422, 'x', 'x', [])]);
+    const before = await callV3Tool(write, { ...rest, slots: intervals }, [
+      problem(422, 'x', 'x', []),
+    ]);
+
+    expect(now.sent).toHaveLength(1);
+    expect(before.sent[0]?.body).toEqual(now.sent[0]?.body);
   });
 
   it('shows which date Altegio refused', async () => {

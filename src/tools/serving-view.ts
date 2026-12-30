@@ -140,6 +140,11 @@ export function callToolInstruction(
     : `Call ${toolName} ${argumentsNote}.`;
 }
 
+/** How a user gets the current tool list: reconnecting does not reload it. */
+export const REFRESH_TOOL_LIST =
+  'ask the user to refresh this app’s tools (ChatGPT and Codex: Settings → Apps → this app → ' +
+  'Refresh, or remove and add it again), then start a new chat.';
+
 /**
  * A tool to look something up with, named the way the view reaches it, or
  * `undefined` when the view does not serve it.

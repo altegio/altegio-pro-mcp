@@ -52,6 +52,88 @@ describe('id coercion', () => {
   });
 });
 
+describe('former argument names', () => {
+  const seen: unknown[] = [];
+  const tool = defineTool({
+    name: 'demo_link',
+    category: 'Demo',
+    description: 'demo',
+    renamed: { session_length: 'duration_seconds' },
+    input: z.object({
+      location_id: z.number().int().positive(),
+      duration_seconds: z.number().int().multipleOf(300),
+    }),
+    handler: async ({ input }) => {
+      seen.push(input);
+      return { text: 'Done.' };
+    },
+  });
+  const call = async (args: Record<string, unknown>) => {
+    const result = await tool.createHandler({} as never)(args);
+    return { result, text: result.content.map((c) => c.text).join('\n') };
+  };
+  beforeEach(() => {
+    seen.length = 0;
+  });
+
+  it('takes the value under its former name and says so', async () => {
+    const { result, text } = await call({
+      location_id: 1,
+      session_length: 3600,
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(seen).toEqual([{ location_id: 1, duration_seconds: 3600 }]);
+    expect(text).toContain('Done.');
+    expect(text).toContain(
+      '"session_length" is the former name of "duration_seconds"'
+    );
+    expect(text).toContain('at least until 2027-03-31');
+    expect(text).toContain('ask the user to refresh this app’s tools');
+  });
+
+  it('says nothing when the current name is used', async () => {
+    const { result } = await call({ location_id: 1, duration_seconds: 3600 });
+
+    expect(result.content).toEqual([{ type: 'text', text: 'Done.' }]);
+  });
+
+  it('names a wrong value as the caller sent it, here and in the log', async () => {
+    const { result, text } = await call({
+      location_id: 1,
+      session_length: 3500,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(text).toContain('session_length: ');
+    expect(text).not.toContain('duration_seconds');
+    expect(
+      tool.inputIssues({ location_id: 1, session_length: 3500 })
+    ).toMatchObject([{ path: ['session_length'] }]);
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses both names together: neither value is chosen', async () => {
+    const { result, text } = await call({
+      location_id: 1,
+      session_length: 3600,
+      duration_seconds: 3600,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(text).toContain(
+      '"session_length" is retired: Pass duration_seconds instead.'
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('is not in the published schema', () => {
+    expect(JSON.stringify(tool.toMcpTool().inputSchema)).not.toContain(
+      'session_length'
+    );
+  });
+});
+
 describe('curated tool arguments', () => {
   const tool = defineTool({
     name: 'demo_delete',

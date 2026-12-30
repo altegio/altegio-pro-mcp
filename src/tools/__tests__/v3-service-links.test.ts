@@ -272,6 +272,18 @@ describe('services_link_team_member', () => {
     );
   });
 
+  it('links by the former name of the duration', async () => {
+    const { result, sent, write, text } = await linkOne(
+      [{ body: service(7) }, saved(link(7))],
+      { duration_seconds: undefined, session_length: 3600 }
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(sent).toEqual(['GET /services/7', WRITE]);
+    expect(write).toEqual({ '7': { duration_seconds: 3600, ...FLAGS } });
+    expect(text).toContain('former name of "duration_seconds"');
+  });
+
   it('takes the empty Bill of Materials an older tool list sends', async () => {
     const { result, write } = await linkOne(
       [{ body: service(7) }, saved(link(7))],
@@ -313,6 +325,23 @@ describe('services_update_team_member_link', () => {
     expect(text).toBe(
       'Updated the link of team member 5 to service 7: 90 min, online booking off.'
     );
+  });
+
+  it('changes the duration by its former name, not the Bill of Materials', async () => {
+    const old = { duration_seconds: undefined, session_length: 5400 };
+    const done = await update(
+      [saved(link(7, { duration_seconds: 5400 }))],
+      old
+    );
+    expect(done.write).toEqual({ '7': { duration_seconds: 5400 } });
+
+    // null used to detach it: asked for, so it is refused, not dropped.
+    const { result, sent } = await update([], {
+      ...old,
+      technological_card_id: null,
+    });
+    expect(result.isError).toBe(true);
+    expect(sent).toEqual([]);
   });
 
   it('says how to create a link that is not there', async () => {
@@ -635,6 +664,17 @@ describe('team_members_link_services', () => {
 
     expect(result.isError).toBe(true);
     expect(sent).toEqual([]);
+  });
+
+  it('links by the former name of the duration', async () => {
+    const { result, write } = await linkMany(
+      [7],
+      [list([service(7)]), saved(link(7))],
+      { duration_seconds: undefined, session_length: 3600 }
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(write).toEqual({ '7': { duration_seconds: 3600, ...FLAGS } });
   });
 
   it('names what replaced the former arguments', async () => {
