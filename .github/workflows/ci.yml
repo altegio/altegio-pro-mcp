@@ -35,7 +35,7 @@ jobs:
       - run: npm run format:check
       - name: Check scripts, configuration and public guides
         run: >-
-          npx prettier --check .github scripts/catalog scripts/smoke scripts/quality
+          npx prettier --check .github scripts/catalog scripts/live scripts/smoke scripts/quality
           eslint.config.js jest.config.js README.md CONTRIBUTING.md CI-CD.md
           RELEASING.md TESTING.md OPENAPI.md CLAUDE_DESKTOP_SETUP.md examples SECURITY.md
       - run: npm run typecheck

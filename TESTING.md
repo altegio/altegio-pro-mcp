@@ -85,18 +85,18 @@ ALTEGIO_E2E=1 CREDENTIALS_DIR=/tmp/altegio-mcp-live \
 Credentials and fixture ids come from the environment, never from a file in
 this public repository:
 
-| Variable                                               | What it is                                                                             |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `ALTEGIO_API_TOKEN`, `ALTEGIO_USER_TOKEN`              | Partner and user tokens with rights at the location                                    |
-| `ALTEGIO_E2E_LOCATION_ID`                              | The disposable test location                                                           |
-| `ALTEGIO_E2E_CLIENT_ID`                                | A client with no reachable phone or email: arrived appointments can message the client |
-| `ALTEGIO_E2E_TEAM_MEMBER_ID`, `ALTEGIO_E2E_SERVICE_ID` | A team member who provides a priced service with no Bill of Materials                  |
-| `ALTEGIO_E2E_OPERATION_TEAM_MEMBER_ID`                 | A team member who may record inventory operations                                      |
-| `ALTEGIO_E2E_PRODUCT_ID`, `ALTEGIO_E2E_INVENTORY_ID`   | A cheap plain product and a sale inventory that holds it                               |
-| `ALTEGIO_E2E_CONSUMABLES_INVENTORY_ID`                 | The consumables inventory                                                              |
-| `ALTEGIO_E2E_ACCOUNT_ID`                               | A cash register used only by tests                                                     |
-| `ALTEGIO_E2E_EVENT_SERVICE_ID`                         | Optional: a service the team member runs as group events                               |
-| `ALTEGIO_E2E_MEMBERSHIP_PRODUCT_ID`                    | Optional: a product that sells a membership activated on the first visit               |
+| Variable                                               | What it is                                                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `ALTEGIO_API_TOKEN`, `ALTEGIO_USER_TOKEN`              | Partner token of the MCP platform and an OAuth access token (`ag_at_…`) of a user with rights at the location |
+| `ALTEGIO_E2E_LOCATION_ID`                              | The disposable test location                                                                                  |
+| `ALTEGIO_E2E_CLIENT_ID`                                | A client with no reachable phone or email: arrived appointments can message the client                        |
+| `ALTEGIO_E2E_TEAM_MEMBER_ID`, `ALTEGIO_E2E_SERVICE_ID` | A team member who provides a priced service with no Bill of Materials                                         |
+| `ALTEGIO_E2E_OPERATION_TEAM_MEMBER_ID`                 | A team member who may record inventory operations                                                             |
+| `ALTEGIO_E2E_PRODUCT_ID`, `ALTEGIO_E2E_INVENTORY_ID`   | A cheap plain product and a sale inventory that holds it                                                      |
+| `ALTEGIO_E2E_CONSUMABLES_INVENTORY_ID`                 | The consumables inventory                                                                                     |
+| `ALTEGIO_E2E_ACCOUNT_ID`                               | A cash register used only by tests                                                                            |
+| `ALTEGIO_E2E_EVENT_SERVICE_ID`                         | Optional: a service the team member runs as group events                                                      |
+| `ALTEGIO_E2E_MEMBERSHIP_PRODUCT_ID`                    | Optional: a product that sells a membership activated on the first visit                                      |
 
 Without an optional id, the runs that need it are skipped.
 
@@ -130,9 +130,46 @@ for a pull request. It stays inert until a maintainer:
 
 1. creates the `live-e2e` environment, with deployments allowed from `main`
    only;
-2. adds the environment secrets `ALTEGIO_E2E_PARTNER_TOKEN`,
-   `ALTEGIO_E2E_USER_TOKEN` and every `ALTEGIO_E2E_*` id in the table above;
-3. sets the repository variable `LIVE_E2E_ENABLED` to `true`.
+2. prepares the sign-in of the test user, described below;
+3. adds every `ALTEGIO_E2E_*` id in the table above as an environment secret;
+4. sets the repository variable `LIVE_E2E_ENABLED` to `true`.
+
+The run signs in the way a customer of `/pro` does: with an OAuth access token
+of the test user, sent together with the partner token of the MCP platform, the
+only partner whose calls Altegio accepts with such a token. An installation
+token of a Developer Hub app does not fit: Altegio lets it create inventory
+documents through API v1 but not delete them, so the suites could not revert
+their writes.
+
+Both secrets stay in Google Secret Manager. `scripts/live/run.mjs` reads them as
+the workflow itself through Workload Identity Federation, renews the sign-in,
+saves the new refresh token and starts Jest with tokens that last an hour. Set
+up once:
+
+- a dedicated pool and provider, restricted to this repository's and the owner's
+  numeric IDs, `ref == refs/heads/main`, `environment == live-e2e` and
+  `workflow_ref` of `live.yml` on `main`;
+- for its principal, `roles/secretmanager.secretAccessor` on both secrets, and
+  `roles/secretmanager.secretVersionManager` on the sign-in secret only;
+- these secrets of the `live-e2e` environment:
+
+| Name                         | Value                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| `ALTEGIO_E2E_WIF_PROVIDER`   | `projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER` |
+| `ALTEGIO_E2E_PARTNER_SECRET` | `projects/PROJECT/secrets/NAME` of the partner token                             |
+| `ALTEGIO_E2E_SIGN_IN_SECRET` | `projects/PROJECT/secrets/NAME` of the sign-in                                   |
+
+Then sign the test user in. The user needs administrator rights at the test
+location and should have no other location:
+
+```sh
+node scripts/live/sign-in.mjs --location ID --secret projects/PROJECT/secrets/NAME
+```
+
+A sign-in lasts 90 days at most, and ends after 30 days without a run. The run
+then fails with `The sign-in of the test user has ended`: run the same command
+again. Never use the stored refresh token elsewhere: Altegio accepts each one
+once, and a second use ends the sign-in.
 
 The log and the job summary are public. Jest runs silent and
 `src/__tests__/helpers/live-reporter.cjs` prints test names and short, masked
