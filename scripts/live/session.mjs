@@ -4,10 +4,12 @@
  * token of the MCP platform.
  *
  * Altegio replaces the refresh token on every exchange and revokes the whole
- * sign-in when a used one comes back. So the partner token is read before the
- * refresh token is spent, the exchange is never repeated, and the new refresh
- * token is saved before the access token is used. The workflow runs one job at
- * a time, so two runs never spend the same token.
+ * sign-in when a used one comes back later. So the partner token is read before
+ * the refresh token is spent, and the new refresh token is saved before the
+ * access token is used. Only an exchange whose answer was lost is repeated, once
+ * and at once: Altegio answers such a retry for a minute, and without it the
+ * sign-in would be lost anyway. The workflow runs one job at a time, so two runs
+ * never spend the same token.
  */
 import assert from 'node:assert/strict';
 
@@ -46,8 +48,12 @@ async function ask(request, url, options = {}) {
 
 const isText = (value) => typeof value === 'string' && value.length > 0;
 
-/** A Google access token for the workflow's own identity; no stored key. */
+/**
+ * A Google access token for the workflow's own identity; no stored key. On a
+ * maintainer's machine LIVE_GOOGLE_TOKEN takes its place.
+ */
 async function googleToken(env, request) {
+  if (env.LIVE_GOOGLE_TOKEN) return env.LIVE_GOOGLE_TOKEN;
   const provider = env.LIVE_WIF_PROVIDER;
   const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   assert.equal(url.protocol, 'https:');
@@ -104,10 +110,8 @@ function parseSignIn(value) {
 }
 
 async function refresh(request, signIn) {
-  const { ok, status, body } = await ask(
-    request,
-    `${ALTEGIO_ORIGIN}/oauth/token`,
-    {
+  const exchange = () =>
+    ask(request, `${ALTEGIO_ORIGIN}/oauth/token`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -119,8 +123,10 @@ async function refresh(request, signIn) {
         refresh_token: signIn.refresh_token,
         resource: RESOURCE,
       }).toString(),
-    }
-  );
+    });
+  let answer = await exchange();
+  if (answer.status === 0 || answer.status >= 500) answer = await exchange();
+  const { ok, status, body } = answer;
   if (['invalid_grant', 'invalid_client'].includes(body.error)) {
     throw new LiveSessionError(
       `The sign-in of the test user has ended (${body.error}). Run scripts/live/sign-in.mjs.`
@@ -141,7 +147,9 @@ export async function openSession({
   sleep = wait,
   warn = (message) => console.log(`::warning::${message}`),
 } = {}) {
-  assert.match(env.LIVE_WIF_PROVIDER ?? '', PROVIDER_NAME);
+  if (!env.LIVE_GOOGLE_TOKEN) {
+    assert.match(env.LIVE_WIF_PROVIDER ?? '', PROVIDER_NAME);
+  }
   assert.match(env.LIVE_PARTNER_SECRET ?? '', SECRET_NAME);
   assert.match(env.LIVE_SIGN_IN_SECRET ?? '', SECRET_NAME);
   const token = await googleToken(env, request);

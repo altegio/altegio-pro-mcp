@@ -168,8 +168,22 @@ node scripts/live/sign-in.mjs --location ID --secret projects/PROJECT/secrets/NA
 
 A sign-in lasts 90 days at most, and ends after 30 days without a run. The run
 then fails with `The sign-in of the test user has ended`: run the same command
-again. Never use the stored refresh token elsewhere: Altegio accepts each one
-once, and a second use ends the sign-in.
+again. Wait a few minutes after a sign-in or a run before you start the next
+run, because Google may still serve the previous version of the secret, and do
+not sign in during a run. Never copy the stored refresh token: Altegio accepts
+each one once, and a later second use ends the sign-in.
+
+To see the details of a failure, run the suite on your machine with a sign-in of
+your own, stored in another secret by the same `sign-in.mjs`. Set the
+`ALTEGIO_E2E_*` ids as above:
+
+```sh
+ALTEGIO_E2E=1 CREDENTIALS_DIR=/tmp/altegio-mcp-live \
+  LIVE_GOOGLE_TOKEN="$(gcloud auth print-access-token)" \
+  LIVE_PARTNER_SECRET=projects/PROJECT/secrets/NAME \
+  LIVE_SIGN_IN_SECRET=projects/PROJECT/secrets/YOUR_OWN \
+  node scripts/live/run.mjs --runInBand --testPathPatterns='finance-live'
+```
 
 The log and the job summary are public. Jest runs silent and
 `src/__tests__/helpers/live-reporter.cjs` prints test names and short, masked

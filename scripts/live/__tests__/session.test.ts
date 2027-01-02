@@ -38,6 +38,7 @@ const env = {
 const base64 = (text) => Buffer.from(text).toString('base64');
 let signIn = JSON.stringify({client_id: 'fixture-client', refresh_token: 'fixture-old'});
 const steps = [], saved = [], warnings = [], fail = {};
+let google = 'fixture-google';
 const request = async (address, options) => {
   assert.equal(options.redirect, 'error');
   const url = new URL(address);
@@ -73,7 +74,7 @@ const request = async (address, options) => {
     });
     return Response.json({access_token: 'fixture-access', refresh_token: 'fixture-new'});
   }
-  assert.equal(options.headers.Authorization, 'Bearer fixture-google');
+  assert.equal(options.headers.Authorization, 'Bearer ' + google);
   if (step === 'partner') return Response.json({name: PARTNER + '/versions/1', payload: {data: base64('fixture-partner\\n')}});
   if (step === 'sign-in') return Response.json({name: SIGN_IN + '/versions/7', payload: {data: base64(signIn)}});
   if (step === 'save') saved.push(JSON.parse(Buffer.from(JSON.parse(options.body).payload.data, 'base64').toString()));
@@ -108,31 +109,58 @@ describe('the session of the scheduled live run', () => {
       'the sign-in has ended',
       `Response.json({error: 'invalid_grant'}, {status: 400})`,
       'has ended (invalid_grant)',
+      1,
     ],
     [
       'Altegio answers with a page',
       `new Response('<html>', {status: 503})`,
       'HTTP 503',
+      2,
     ],
     [
       'the connection breaks',
       `(() => { throw new Error('https://private.invalid') })()`,
       'HTTP 0',
+      2,
+    ],
+    [
+      'too many requests were sent',
+      `Response.json({}, {status: 429})`,
+      'HTTP 429',
+      1,
     ],
     [
       'no new refresh token comes',
       `Response.json({access_token: 'fixture-access'})`,
       'HTTP 200',
+      1,
     ],
-  ])('asks Altegio once when %s', (_case, answer, message) => {
+  ])('fails and saves nothing when %s', (_case, answer, message, asked) => {
     run(`${fixture}
       fail.refresh = () => ${answer};
       await assert.rejects(open(), (error) =>
         error instanceof LiveSessionError && error.message.includes(${JSON.stringify(message)})
         && !/fixture-|private/.test(error.message));
-      assert.equal(steps.filter((name) => name === 'refresh').length, 1);
+      assert.equal(steps.filter((name) => name === 'refresh').length, ${asked});
       assert.equal(steps.includes('save'), false);
       assert.equal(steps.includes('destroy'), false);
+    `);
+  });
+
+  it('repeats an exchange whose answer was lost', () => {
+    run(`${fixture}
+      fail.refresh = (attempt) => { if (attempt === 1) throw new Error('reset'); };
+      assert.equal((await open()).userToken, 'fixture-access');
+      assert.deepEqual(saved, [{client_id: 'fixture-client', refresh_token: 'fixture-new'}]);
+    `);
+  });
+
+  it('takes a Google token from a maintainer instead of the run identity', () => {
+    run(`${fixture}
+      google = env.LIVE_GOOGLE_TOKEN = 'fixture-maintainer';
+      for (const name of ['LIVE_WIF_PROVIDER', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN']) delete env[name];
+      await open();
+      assert.deepEqual(steps, ['partner', 'sign-in', 'refresh', 'save', 'destroy']);
     `);
   });
 
