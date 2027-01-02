@@ -27,10 +27,12 @@ on:
 
 permissions:
   contents: read
+  # The run reads its two Google secrets as itself; no cloud key is stored.
+  id-token: write
 
 concurrency:
   # The suites share one location; two runs at once would see each other's
-  # stock and payments.
+  # stock and payments, and would spend the same one-time refresh token.
   group: live-e2e
   cancel-in-progress: false
 
@@ -55,14 +57,17 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        # No install script runs: it could ask for this job's identity.
+        run: npm ci --ignore-scripts
 
       - name: Run the live suites
         env:
           ALTEGIO_E2E: '1'
           CREDENTIALS_DIR: ${{ runner.temp }}/altegio-live
-          ALTEGIO_API_TOKEN: ${{ secrets.ALTEGIO_E2E_PARTNER_TOKEN }}
-          ALTEGIO_USER_TOKEN: ${{ secrets.ALTEGIO_E2E_USER_TOKEN }}
+          # Resource names, not values: scripts/live/session.mjs reads them.
+          LIVE_WIF_PROVIDER: ${{ secrets.ALTEGIO_E2E_WIF_PROVIDER }}
+          LIVE_PARTNER_SECRET: ${{ secrets.ALTEGIO_E2E_PARTNER_SECRET }}
+          LIVE_SIGN_IN_SECRET: ${{ secrets.ALTEGIO_E2E_SIGN_IN_SECRET }}
           ALTEGIO_E2E_LOCATION_ID: ${{ secrets.ALTEGIO_E2E_LOCATION_ID }}
           ALTEGIO_E2E_CLIENT_ID: ${{ secrets.ALTEGIO_E2E_CLIENT_ID }}
           ALTEGIO_E2E_TEAM_MEMBER_ID: ${{ secrets.ALTEGIO_E2E_TEAM_MEMBER_ID }}
@@ -77,7 +82,7 @@ jobs:
           ALTEGIO_E2E_MEMBERSHIP_PRODUCT_ID: ${{ secrets.ALTEGIO_E2E_MEMBERSHIP_PRODUCT_ID }}
         run: |
           missing=""
-          for name in ALTEGIO_API_TOKEN ALTEGIO_USER_TOKEN \
+          for name in LIVE_WIF_PROVIDER LIVE_PARTNER_SECRET LIVE_SIGN_IN_SECRET \
             ALTEGIO_E2E_LOCATION_ID ALTEGIO_E2E_CLIENT_ID \
             ALTEGIO_E2E_TEAM_MEMBER_ID ALTEGIO_E2E_OPERATION_TEAM_MEMBER_ID \
             ALTEGIO_E2E_SERVICE_ID ALTEGIO_E2E_PRODUCT_ID \
@@ -89,6 +94,6 @@ jobs:
             echo "::error::Not set in the live-e2e environment:$missing"
             exit 1
           fi
-          npx jest --runInBand --silent --coverage=false \
+          node scripts/live/run.mjs --runInBand --silent --coverage=false \
             --testPathPatterns='-live\.test\.ts$' \
             --reporters=./src/__tests__/helpers/live-reporter.cjs
