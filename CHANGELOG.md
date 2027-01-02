@@ -6,6 +6,14 @@ is declared stable.
 
 ## [Unreleased]
 
+### Fixed — a new session no longer rebuilds the tool list
+
+Every `initialize`, and every request without a session, turned all tool schemas
+into JSON Schema again: about 0.1 s of CPU each time. Clients that open a session
+for almost every call could keep the hosted server at its CPU limit for minutes,
+and then every other request waited too. The list is now built once per view and
+shared. What `tools/list` returns is the same.
+
 ### Changed — a former argument name is taken at least until 2027-03-31
 
 An app may keep the tool list of an older release for hours or weeks, and then
