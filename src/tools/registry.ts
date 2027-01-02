@@ -656,7 +656,7 @@ export function registerTools(
     onboarding_rollback_phase: (args) => onboarding.rollbackPhase(args),
   };
 
-  // One deterministic list per view, computed once at startup
+  // One deterministic list per view, built once and shared by all sessions
   // (`./listing.ts`, which the byte budget measures too).
   const facet = options.facet ?? DEFAULT_FACET;
   const publicBaseUrl = options.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL;

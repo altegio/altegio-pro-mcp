@@ -82,8 +82,7 @@ function compareToolEntries(a: ToolEntry, b: ToolEntry): number {
   return 0;
 }
 
-/** Every defined tool, disabled ones included, in `tools/list` order. */
-export function allToolEntries(): ToolInventoryEntry[] {
+function buildToolEntries(): ToolInventoryEntry[] {
   const factoryEntries = collectDefinedTools().map((tool) => ({
     spec: tool.toMcpTool(),
     category: tool.meta.category,
@@ -110,9 +109,23 @@ export function allToolEntries(): ToolInventoryEntry[] {
     }));
 }
 
+let allEntries: readonly ToolInventoryEntry[] | undefined;
+let servedEntries: readonly ToolEntry[] | undefined;
+
+/**
+ * Every defined tool, disabled ones included, in `tools/list` order.
+ *
+ * Built by the first caller and shared by all sessions: turning every Zod
+ * schema into JSON Schema takes about 0.1 s of CPU, and a new session needs
+ * the same list. Do not change what it returns.
+ */
+export function allToolEntries(): readonly ToolInventoryEntry[] {
+  return (allEntries ??= buildToolEntries());
+}
+
 /** The ordered tool list exactly as `tools/list` returns it on the `all` view. */
-export function orderedToolEntries(): ToolEntry[] {
-  return allToolEntries()
+export function orderedToolEntries(): readonly ToolEntry[] {
+  return (servedEntries ??= allToolEntries()
     .filter((entry) => !entry.disabled)
-    .map((entry) => ({ spec: entry.spec, category: entry.category }));
+    .map((entry) => ({ spec: entry.spec, category: entry.category })));
 }

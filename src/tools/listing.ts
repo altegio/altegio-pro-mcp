@@ -72,11 +72,38 @@ export function addressesServing(
   ];
 }
 
-/** The listing of one view, from the served tools in `tools/list` order. */
+const listings = new Map<string, ViewListing>();
+
+/**
+ * The listing of one view, from the served tools in `tools/list` order.
+ *
+ * Each view is built once per set of deployment options and shared by all
+ * sessions. A caller that passes its own `entries` gets a fresh listing.
+ */
 export function listView(
   view: FacetKey,
   options: ViewListingOptions = {},
-  entries: readonly ToolEntry[] = orderedToolEntries()
+  entries?: readonly ToolEntry[]
+): ViewListing {
+  if (entries) return buildListing(view, options, entries);
+  const key = JSON.stringify([
+    view,
+    options.exposePasswordLogin,
+    options.defaultListing,
+    options.publicBaseUrl,
+  ]);
+  let listing = listings.get(key);
+  if (!listing) {
+    listing = buildListing(view, options, orderedToolEntries());
+    listings.set(key, listing);
+  }
+  return listing;
+}
+
+function buildListing(
+  view: FacetKey,
+  options: ViewListingOptions,
+  entries: readonly ToolEntry[]
 ): ViewListing {
   const publicBaseUrl = options.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL;
   const facetIndex = buildFacetIndex(
